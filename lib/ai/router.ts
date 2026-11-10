@@ -1,0 +1,91 @@
+import 'server-only'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import { decryptSecret } from '@/lib/crypto'
+import { PROVIDERS, type Provider, type Tier } from './catalog'
+import { callProvider, ProviderError, type ChatMessage } from './providers'
+import { redact } from './redact'
+
+export type AIResult = {
+  ok: boolean
+  text?: string
+  model?: string
+  tier?: Tier
+  /** Every model tried, in order, and why it was skipped or failed. Shown to admins in the test panel. */
+  trail: { label: string; tier: Tier; outcome: 'used' | 'skipped_budget' | 'no_key' | 'rate_limited' | 'quota' | 'error'; detail?: string }[]
+}
+
+/**
+ * Runs a prompt through the organisation's model chain.
+ * free_first: free models in priority order, then paid. A free model that is rate limited, out of quota or over the
+ * organisation's monthly free budget is skipped, and the next model is tried. Paid models stop at the paid USD cap.
+ * Callers MUST have authorised the user (ai.use) before calling this.
+ */
+export async function runAI(opts: {
+  orgId: string; userId: string | null; purpose: string; messages: ChatMessage[]
+}): Promise<AIResult> {
+  const admin = supabaseAdmin()
+  const { orgId, userId, purpose } = opts
+  const trail: AIResult['trail'] = []
+
+  const [{ data: s }, { data: cfgs }, { data: usage }] = await Promise.all([
+    admin.from('ai_settings').select('*').eq('org_id', orgId).maybeSingle(),
+    admin.from('ai_model_configs').select('*').eq('org_id', orgId).eq('enabled', true).order('priority'),
+    admin.rpc('ai_usage_this_month', { p_org: orgId }),
+  ])
+  const strategy: string = s?.strategy ?? 'free_first'
+  const redactPii: boolean = s?.redact_pii ?? true
+  const freeBudget: number | null = s?.free_monthly_token_budget ?? null
+  const paidBudget: number = Number(s?.paid_monthly_budget_usd ?? 50)
+  const used = { free: 0, paid: 0, paidCost: 0 }
+  for (const u of (usage ?? []) as { tier: Tier; tokens: number; cost_usd: number }[]) {
+    if (u.tier === 'free') used.free = Number(u.tokens)
+    else { used.paid = Number(u.tokens); used.paidCost = Number(u.cost_usd) }
+  }
+
+  let chain = (cfgs ?? []) as Record<string, any>[]  // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (strategy === 'free_only') chain = chain.filter(c => c.tier === 'free')
+  else if (strategy === 'paid_only') chain = chain.filter(c => c.tier === 'paid')
+  else chain = [...chain.filter(c => c.tier === 'free'), ...chain.filter(c => c.tier === 'paid')]
+
+  const messages = redactPii ? opts.messages.map(m => ({ ...m, content: redact(m.content) })) : opts.messages
+  const log = (c: Record<string, any>, status: string, extra: Record<string, unknown> = {}) =>   // eslint-disable-line @typescript-eslint/no-explicit-any
+    admin.from('ai_usage').insert({ org_id: orgId, user_id: userId, model_config_id: c.id, provider: c.provider, model: c.model, tier: c.tier, purpose, status, ...extra })
+
+  let freeExhaustedNotified = false
+  for (const c of chain) {
+    if (c.tier === 'free' && freeBudget !== null && used.free >= freeBudget) {
+      trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: 'Monthly free token budget reached' })
+      await log(c, 'skipped_budget')
+      if (!freeExhaustedNotified) {
+        freeExhaustedNotified = true
+        await admin.rpc('notify_permission', { p_org: orgId, p_perm: 'ai.manage', p_type: 'ai.free_quota_exhausted', p_title: 'Free AI quota used up', p_body: 'Requests now fall back to paid models.', p_link: null, p_severity: 'warning' })
+      }
+      continue
+    }
+    if (c.tier === 'paid' && used.paidCost >= paidBudget) {
+      trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: `Monthly paid cap of $${paidBudget} reached` })
+      await log(c, 'skipped_budget')
+      continue
+    }
+    let key: string | undefined
+    try { key = c.api_key_encrypted ? decryptSecret(c.api_key_encrypted) : process.env[PROVIDERS.find(p => p.id === c.provider)!.keyEnv] } catch { key = undefined }
+    if (!key) {
+      trail.push({ label: c.label, tier: c.tier, outcome: 'no_key', detail: 'No API key configured' })
+      continue
+    }
+    try {
+      const r = await callProvider(c.provider as Provider, c.model, key, messages, c.max_output_tokens ?? 1024)
+      const cost = c.tier === 'paid'
+        ? (r.promptTokens * Number(c.input_cost_per_mtok ?? 0) + r.completionTokens * Number(c.output_cost_per_mtok ?? 0)) / 1e6
+        : 0
+      await log(c, 'ok', { prompt_tokens: r.promptTokens, completion_tokens: r.completionTokens, cost_usd: cost })
+      trail.push({ label: c.label, tier: c.tier, outcome: 'used' })
+      return { ok: true, text: r.text, model: `${c.provider}/${c.model}`, tier: c.tier, trail }
+    } catch (e) {
+      const pe = e instanceof ProviderError ? e : new ProviderError('error', (e as Error).message)
+      await log(c, pe.kind, { error: pe.message.slice(0, 500) })
+      trail.push({ label: c.label, tier: c.tier, outcome: pe.kind, detail: pe.message.slice(0, 160) })
+    }
+  }
+  return { ok: false, trail }
+}

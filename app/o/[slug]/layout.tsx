@@ -1,0 +1,37 @@
+import { loadOrg, can } from '@/lib/auth'
+import { NAV } from '@/lib/permissions'
+import { NavLink } from '@/components/NavLink'
+import { Bell } from '@/components/Bell'
+import { signOut } from '@/app/login/actions'
+
+export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
+  const { slug } = await params
+  const ctx = await loadOrg(slug, `/o/${slug}`)
+  const { data: notes } = await ctx.sb.from('notifications').select('id,title,body,link,severity,read_at,created_at')
+    .eq('user_id', ctx.user.id).eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(30)
+  const groups = [...new Set(NAV.map(n => n.group))]
+  return (
+    <div className="shell">
+      <aside className="side">
+        <div className="brand"><b>Nemus CRM</b><span>{ctx.org.name}</span></div>
+        {groups.map(g => (
+          <div key={g}>
+            <div className="grp">{g}</div>
+            {NAV.filter(n => n.group === g && can(ctx, n.perm)).map(n => <NavLink key={n.href} href={`/o/${slug}${n.href}`}>{n.label}</NavLink>)}
+          </div>
+        ))}
+      </aside>
+      <div className="content">
+        <div className="top">
+          <div><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
+          <div className="row">
+            <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
+            <form action={signOut}><button className="btn" type="submit">Sign out</button></form>
+          </div>
+        </div>
+        {ctx.org.status === 'suspended' && <div className="flash error" role="alert">This organisation is suspended. Contact your platform administrator.</div>}
+        {children}
+      </div>
+    </div>
+  )
+}
