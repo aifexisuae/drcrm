@@ -1,6 +1,7 @@
 'use server'
 import { z } from 'zod'
 import { requirePlatformAdmin, back } from '@/lib/auth'
+import { createAccessLink, emailAccessLink } from '@/lib/invite'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 
@@ -21,16 +22,14 @@ export async function inviteOrgUser(orgId: string, formData: FormData) {
   const { sb } = await requirePlatformAdmin()
   const p = z.object({ email: z.string().email().max(254).transform(s => s.toLowerCase()), role: z.string().min(2).max(60) }).safeParse(Object.fromEntries(formData))
   if (!p.success) back(path, 'error', 'Enter a valid email and role.')
-  const admin = supabaseAdmin()
-  const { data: inv, error: ie } = await admin.auth.admin.inviteUserByEmail(p.data.email, { redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/confirm?next=/set-password` })
-  let uid = inv?.user?.id
-  if (ie) {
-    const { data: prof } = await admin.from('profiles').select('id').eq('email', p.data.email).maybeSingle()
-    if (!prof) back(path, 'error', 'Could not send the invitation: ' + ie.message)
-    uid = prof!.id
-  }
-  const { error } = await sb.rpc('platform_add_member', { p_org: orgId, p_user: uid, p_role_name: p.data.role })
+  const link = await createAccessLink(p.data.email)
+  if (!link.ok) back(path, 'error', 'Could not prepare the invitation: ' + link.error)
+  const { error } = await sb.rpc('platform_add_member', { p_org: orgId, p_user: link.userId, p_role_name: p.data.role })
   if (error) back(path, 'error', error.message)
+  const { data: org } = await sb.rpc('platform_org_stats')
+  const orgName = (org ?? []).find((o: { org_id: string }) => o.org_id === orgId)?.name ?? 'Nemus CRM'
+  const sent = await emailAccessLink(p.data.email, orgName, link.url, link.kind)
+  if (!sent.ok) back(path, 'error', `User linked, but the email failed: ${sent.error}`)
   back(path, 'ok', `Invitation sent to ${p.data.email}.`)
 }
 

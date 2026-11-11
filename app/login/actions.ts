@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { supabaseServer } from '@/lib/supabase/server'
 import { back } from '@/lib/auth'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import { emailAccessLink } from '@/lib/invite'
 
 const Creds = z.object({ email: z.string().email().max(254), password: z.string().min(1).max(200), next: z.string().optional() })
 
@@ -35,8 +37,19 @@ export async function signIn(formData: FormData) {
 export async function sendReset(formData: FormData) {
   const email = z.string().email().safeParse(formData.get('email'))
   if (email.success) {
-    const sb = await supabaseServer()
-    await sb.auth.resetPasswordForEmail(email.data, { redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/confirm?next=/set-password` })
+    const addr = email.data.toLowerCase()
+    const admin = supabaseAdmin()
+    const { data: prof } = await admin.from('profiles').select('id').eq('email', addr).maybeSingle()
+    if (prof) {   // only existing accounts; the response below is identical either way
+      const { data: m } = await admin.from('memberships').select('organization:organizations(name)').eq('user_id', prof.id).limit(1).maybeSingle()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const orgName = ((m as any)?.organization?.name as string) ?? 'Nemus CRM'
+      const { data, error } = await admin.auth.admin.generateLink({ type: 'recovery', email: addr })
+      if (!error && data?.properties?.hashed_token) {
+        const url = `${process.env.NEXT_PUBLIC_SITE_URL}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=recovery&next=/set-password`
+        await emailAccessLink(addr, orgName, url, 'recovery')
+      }
+    }
   }
   back('/forgot-password', 'ok', 'If that email has an account, a reset link is on its way.')
 }
