@@ -1,0 +1,84 @@
+'use server'
+import { z } from 'zod'
+import { loadOrg, assertPerm, back } from '@/lib/auth'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import { encryptSecret } from '@/lib/crypto'
+import { runAI } from '@/lib/ai/router'
+
+const num = z.preprocess(v => (v === '' || v == null ? null : Number(v)), z.number().min(0).nullable())
+
+export async function saveSettings(slug: string, formData: FormData) {
+  const path = `/o/${slug}/ai`
+  const { sb, org, user } = await loadOrg(slug, path)
+  const p = z.object({ strategy: z.enum(['free_first', 'paid_only', 'free_only']), free: num, paid: z.preprocess(Number, z.number().min(0).max(1_000_000)) })
+    .safeParse({ strategy: formData.get('strategy'), free: formData.get('free'), paid: formData.get('paid') })
+  if (!p.success) back(path, 'error', 'Check the numbers you entered.')
+  const { error } = await sb.from('ai_settings').upsert({
+    org_id: org.id, strategy: p.data.strategy, free_monthly_token_budget: p.data.free, paid_monthly_budget_usd: p.data.paid,
+    redact_pii: formData.get('redact') === 'on', updated_by: user.id, updated_at: new Date().toISOString(),
+  })
+  if (error) back(path, 'error', error.message)
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.settings_changed', p_entity: 'ai_settings', p_entity_id: org.id, p_details: { strategy: p.data.strategy } })
+  back(path, 'ok', 'AI settings saved.')
+}
+
+export async function addModel(slug: string, formData: FormData) {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  const p = z.object({
+    label: z.string().trim().min(1).max(80), tier: z.enum(['free', 'paid']), provider: z.enum(['openrouter', 'anthropic', 'openai', 'google']),
+    model: z.string().trim().min(1).max(200), priority: z.preprocess(Number, z.number().int().min(1).max(1000)),
+    inp: num, out: num, key: z.string().max(500).optional(),
+  }).safeParse({ ...Object.fromEntries(formData), inp: formData.get('inp'), out: formData.get('out') })
+  if (!p.success) back(path, 'error', 'Check the model details.')
+  try { await assertPerm(sb, org.id, 'ai.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data, error } = await sb.from('ai_model_configs').insert({
+    org_id: org.id, label: p.data.label, tier: p.data.tier, provider: p.data.provider, model: p.data.model, priority: p.data.priority,
+    input_cost_per_mtok: p.data.inp, output_cost_per_mtok: p.data.out,
+  }).select('id').single()
+  if (error) back(path, 'error', error.message)
+  if (p.data.key?.trim()) await supabaseAdmin().from('ai_model_configs').update({ api_key_encrypted: encryptSecret(p.data.key.trim()) }).eq('id', data.id).eq('org_id', org.id)
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.model_added', p_entity: 'ai_model_config', p_entity_id: data.id, p_details: { label: p.data.label, key_set: !!p.data.key?.trim() } })
+  back(path, 'ok', 'Model added.')
+}
+
+export async function setKey(slug: string, id: string, formData: FormData) {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'ai.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const key = String(formData.get('key') ?? '').trim()
+  if (key.length < 8 || key.length > 500) back(path, 'error', 'Enter a valid API key.')
+  const { data: own } = await sb.from('ai_model_configs').select('id').eq('id', id).eq('org_id', org.id).maybeSingle()
+  if (!own) back(path, 'error', 'Model not found.')
+  await supabaseAdmin().from('ai_model_configs').update({ api_key_encrypted: encryptSecret(key) }).eq('id', id).eq('org_id', org.id)
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.key_rotated', p_entity: 'ai_model_config', p_entity_id: id, p_details: {} })
+  back(path, 'ok', 'API key stored (encrypted).')
+}
+
+export async function toggleModel(slug: string, id: string, enabled: boolean) {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  const { error } = await sb.from('ai_model_configs').update({ enabled }).eq('id', id).eq('org_id', org.id)
+  if (error) back(path, 'error', error.message)
+  back(path, 'ok', enabled ? 'Model enabled.' : 'Model disabled.')
+}
+
+export async function deleteModel(slug: string, id: string) {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  const { error } = await sb.from('ai_model_configs').delete().eq('id', id).eq('org_id', org.id)
+  if (error) back(path, 'error', error.message)
+  back(path, 'ok', 'Model removed.')
+}
+
+export async function testAI(slug: string, formData: FormData) {
+  const path = `/o/${slug}/ai`
+  const { sb, org, user } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'ai.use') } catch (e) { back(path, 'error', (e as Error).message) }
+  const prompt = String(formData.get('prompt') ?? '').slice(0, 2000)
+  if (!prompt.trim()) back(path, 'error', 'Enter a prompt.')
+  const r = await runAI({ orgId: org.id, userId: user.id, purpose: 'test', messages: [{ role: 'user', content: prompt }] })
+  const trail = r.trail.map(t => `${t.label} (${t.tier}): ${t.outcome}`).join(' → ')
+  if (!r.ok) back(path, 'error', `No model could answer. ${trail}`)
+  back(path, 'ok', `${r.model} (${r.tier}) replied: ${(r.text ?? '').slice(0, 250)} | Trail: ${trail}`)
+}
