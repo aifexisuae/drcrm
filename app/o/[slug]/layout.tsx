@@ -24,7 +24,7 @@ export default async function OrgLayout({ children, params }: { children: React.
       <div className="content">
         <div className="top">
           <div><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
-          <div className="row">
+          <div className="sp">
             <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
             <form action={signOut}><button className="btn" type="submit">Sign out</button></form>
           </div>
