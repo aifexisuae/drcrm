@@ -51,7 +51,10 @@ export function parseTable(kind: Kind, table: unknown[][]): Parsed {
   const header = (table[hi] ?? []).map(h)
   const idx: Record<string, number> = {}
   for (const c of spec.columns) {
-    const i = header.findIndex(x => c.synonyms.map(normalizeName).includes(x))
+    // A header may carry a hint after the name, e.g. "Aliases (separate with ;)", so also accept "<name> ...".
+    const syn = c.synonyms.map(normalizeName)
+    let i = header.findIndex(x => syn.includes(x))
+    if (i < 0) i = header.findIndex(x => syn.some(y => x.startsWith(y + ' ')))
     if (i >= 0) idx[c.key] = i
   }
   const rows: Parsed['rows'] = []

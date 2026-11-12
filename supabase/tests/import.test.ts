@@ -11,6 +11,12 @@ describe('bulk import parsing', () => {
       expect(p.rows).toHaveLength(1)
     }
   })
+  it('the template headers (with their hints) map to every column', () => {
+    const p = parseTable('pharmacies', parseCsv(templateCsv('pharmacies')))
+    expect(p.rows[0].v.aliases).toMatch(/Alnoor/)
+    expect(p.rows[0].v.tax_id).toBe('100123456700003')
+    expect(parseTable('doctors', parseCsv(templateCsv('doctors'))).rows[0].v.mr_email).toBe('mr@nemus.com')
+  })
   it('finds the header below a title row and accepts alternate column names', () => {
     const t = [['Pharmacy master'], [], ['Pharmacy Name', 'GSTIN', 'Other names'], ['Al Noor Pharmacy', '29ABCDE1234F1Z5', 'Alnoor; Al-Noor']]
     const p = parseTable('pharmacies', t)
