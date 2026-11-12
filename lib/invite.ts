@@ -3,22 +3,32 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { sendEmail } from '@/lib/notify'
 
 /**
- * Creates (or finds) the auth user and a one-time link, WITHOUT sending anything.
- * New email -> invite link. Existing user -> recovery link (lets them set a password).
+ * Creates (or finds) the auth user and a one-time sign-in link WITHOUT any email from Supabase.
+ * Supabase's own "invite" generator sends its default email, so we never use it: the user is created confirmed,
+ * and the link is a recovery link that lets them set a password. Our own email (Resend) carries the link.
  */
 export async function createAccessLink(email: string): Promise<{ ok: true; userId: string; url: string; kind: 'invite' | 'recovery' } | { ok: false; error: string }> {
   const admin = supabaseAdmin()
   const site = process.env.NEXT_PUBLIC_SITE_URL
   if (!site) return { ok: false, error: 'NEXT_PUBLIC_SITE_URL is not configured' }
-  for (const kind of ['invite', 'recovery'] as const) {
-    const { data, error } = await admin.auth.admin.generateLink({ type: kind, email } as Parameters<typeof admin.auth.admin.generateLink>[0])
-    if (!error && data?.properties?.hashed_token && data.user?.id) {
-      const url = `${site}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=${kind}&next=/set-password`
-      return { ok: true, userId: data.user.id, url, kind }
-    }
-    if (kind === 'recovery') return { ok: false, error: error?.message ?? 'Could not create the link' }
+
+  let userId: string | undefined
+  let kind: 'invite' | 'recovery' = 'invite'
+  const created = await admin.auth.admin.createUser({ email, email_confirm: true })
+  if (created.data?.user?.id) {
+    userId = created.data.user.id
+  } else {
+    // Already registered: reuse the account
+    kind = 'recovery'
+    const { data: prof } = await admin.from('profiles').select('id').eq('email', email).maybeSingle()
+    userId = prof?.id
+    if (!userId) return { ok: false, error: created.error?.message ?? 'Could not create the user' }
   }
-  return { ok: false, error: 'Could not create the link' }
+
+  const { data, error } = await admin.auth.admin.generateLink({ type: 'recovery', email })
+  if (error || !data?.properties?.hashed_token) return { ok: false, error: error?.message ?? 'Could not create the link' }
+  const url = `${site}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=recovery&next=/set-password`
+  return { ok: true, userId, url, kind }
 }
 
 export async function emailAccessLink(email: string, orgName: string, url: string, kind: 'invite' | 'recovery') {
