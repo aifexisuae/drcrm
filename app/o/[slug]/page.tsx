@@ -1,5 +1,7 @@
 import Link from 'next/link'
 import { loadOrg, can, flash } from '@/lib/auth'
+import { money } from '@/lib/format'
+import { defaultRange, loadReport } from '@/lib/reports'
 
 export default async function Dashboard({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -19,6 +21,8 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
     can(ctx, 'advances.approve') ? sb.from('advances').select('id', head).eq('org_id', org.id).eq('status', 'pending') : Promise.resolve({ count: 0 }),
     can(ctx, 'exceptions.view') ? sb.from('match_exceptions').select('id', head).eq('org_id', org.id).eq('status', 'open') : Promise.resolve({ count: 0 }),
   ])
+  const rng = defaultRange()
+  const rep = can(ctx, 'settlements.view') ? await loadReport(ctx, rng.from, rng.to) : null
   const by: Record<string, number> = {}
   for (const x of (s.data ?? []) as { status: string }[]) by[x.status] = (by[x.status] ?? 0) + 1
   const tok = (t: string) => ((ai.data ?? []) as { tier: string; tokens: number }[]).find(u => u.tier === t)?.tokens ?? 0
@@ -49,7 +53,24 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
         </div>
       )}
       {can(ctx, 'ai.view') && <div className="card"><h2>AI usage this month</h2><p className="sub">Free tokens {tok('free').toLocaleString()} · Paid tokens {tok('paid').toLocaleString()}</p></div>}
-      <div className="card"><h2>Next modules</h2><p className="sub">PDF extraction with AI, ASM/MR verification and the settlement workflow arrive in the next phases. The database for them is already in place and tested.</p></div>
+      {rep && (
+        <>
+          <h2 style={{ margin: '8px 0 12px' }}>Business this year ({rng.from.slice(0, 4)})</h2>
+          <div className="kpis">
+            <div className="kpi"><div className="l">Eligible business</div><div className="v">{money(rep.totals.eligible, rep.currency)}</div><div className="s">across calculated settlements</div></div>
+            <div className="kpi"><div className="l">Doctor entitlement</div><div className="v">{money(rep.totals.entitlement, rep.currency)}</div><div className="s">advances deducted {money(rep.totals.advancesDeducted, rep.currency)}</div></div>
+            <div className="kpi"><div className="l">Advances outstanding</div><div className="v">{money(rep.balances.reduce((a, b) => a + b.remaining, 0), rep.currency)}</div><div className="s">approved, not yet deducted</div></div>
+            <div className="kpi"><div className="l">Settled</div><div className="v">{money(rep.totals.paid, rep.currency)}</div><div className="s">{rep.counts.paid} paid</div></div>
+          </div>
+          <div className="card">
+            <h2>Settlement pipeline</h2>
+            <p className="sub">
+              <Link href={`/o/${slug}/settlements?status=draft`}>{rep.counts.draft} draft</Link> · <Link href={`/o/${slug}/settlements?status=pending_verification`}>{rep.counts.pendingVerification} awaiting ASM / MR verification</Link> · <Link href={`/o/${slug}/settlements?status=verified`}>{rep.counts.pendingApproval} awaiting approval</Link> · <Link href={`/o/${slug}/settlements?status=approved`}>{rep.counts.pendingPayment} awaiting payment</Link> · <Link href={`/o/${slug}/settlements?status=on_hold`}>{rep.counts.onHold} on hold</Link>
+            </p>
+            <p><Link href={`/o/${slug}/reports`}>Open the full reports →</Link></p>
+          </div>
+        </>
+      )}
     </main>
   )
 }

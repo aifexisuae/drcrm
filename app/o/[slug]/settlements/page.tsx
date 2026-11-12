@@ -1,0 +1,87 @@
+import Link from 'next/link'
+import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { chipClass, day, money } from '@/lib/format'
+import { calculateSettlement } from './actions'
+
+export const maxDuration = 60
+
+const STATUS_CHIP: Record<string, string> = { draft: 'chip', pending_verification: 'chip amber', verified: 'chip blue', approved: 'chip green', on_hold: 'chip red', paid: 'chip green', void: 'chip' }
+const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
+
+export default async function Settlements({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
+  const { slug } = await params
+  const sp = await searchParams
+  const f = flash(sp)
+  const ctx = await loadOrg(slug, `/o/${slug}/settlements`)
+  requirePerm(ctx, 'settlements.view')
+  const calc = can(ctx, 'settlements.calculate')
+  const status = sp.status && LABEL[sp.status] ? sp.status : ''
+  let q = ctx.sb.from('settlements').select('id,doctor_id,period_start,period_end,status,eligible_business,percentage,entitlement,advances_applied,payable,currency,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200)
+  if (status) q = q.eq('status', status)
+  const [{ data: rows }, { data: docs }] = await Promise.all([
+    q,
+    ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
+  ])
+  const dn = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
+  const thisMonth = new Date().toISOString().slice(0, 7)
+  return (
+    <main>
+      <h1>Settlements</h1>
+      <p className="sub">One settlement per doctor and period: eligible business × commitment %, less advances, verified by the doctor’s ASM and MR, approved, authorised and paid by three different people.</p>
+      {f.error && <div className="flash error" role="alert">{f.error}</div>}
+      {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+
+      {calc && (
+        <form className="card" action={calculateSettlement.bind(null, slug)}>
+          <h2>Calculate a settlement</h2>
+          <p className="sub">Uses only matched statement lines for pharmacies with an approved mapping, the active business rule and the doctor’s approved commitment.</p>
+          <div className="row">
+            <label className="lbl">Doctor
+              <select className="fld" name="doctor_id" required defaultValue="">
+                <option value="" disabled>Choose…</option>
+                {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+              </select>
+            </label>
+            <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
+            <button className="btn pri auto" type="submit">Calculate draft</button>
+          </div>
+          <details style={{ marginTop: 12 }}><summary>Use a custom period instead</summary>
+            <div className="row" style={{ marginTop: 10 }}>
+              <label className="lbl">From<input className="fld" type="date" name="period_start" /></label>
+              <label className="lbl">To<input className="fld" type="date" name="period_end" /></label>
+            </div>
+            <small>If you fill both dates, clear the Month field above.</small>
+          </details>
+        </form>
+      )}
+
+      <div className="card scroll">
+        <div className="row" style={{ marginBottom: 10 }}>
+          <h2 style={{ margin: 0 }}>All settlements</h2>
+          <div className="auto">
+            {['', ...Object.keys(LABEL)].map(s => (
+              <Link key={s} className={`btn sm ${status === s ? 'pri' : ''}`} style={{ marginRight: 6 }} href={s ? `/o/${slug}/settlements?status=${s}` : `/o/${slug}/settlements`}>{s ? LABEL[s] : 'All'}</Link>
+            ))}
+          </div>
+        </div>
+        {!rows?.length ? <div className="empty">No settlements{status ? ' in this state' : ' yet'}.</div> : (
+          <table>
+            <thead><tr><th>Doctor</th><th>Period</th><th>Eligible business</th><th>%</th><th>Entitlement</th><th>Advances</th><th>Payable</th><th>Status</th></tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.id}>
+                  <td><Link href={`/o/${slug}/settlements/${r.id}`}>{dn(r.doctor_id)}</Link></td>
+                  <td>{day(r.period_start)} – {day(r.period_end)}</td>
+                  <td>{money(r.eligible_business, r.currency)}</td><td>{Number(r.percentage)}%</td>
+                  <td>{money(r.entitlement, r.currency)}</td><td>{money(r.advances_applied, r.currency)}</td>
+                  <td><b>{money(r.payable, r.currency)}</b></td>
+                  <td><span className={STATUS_CHIP[r.status] ?? chipClass(r.status)}>{LABEL[r.status] ?? r.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </main>
+  )
+}

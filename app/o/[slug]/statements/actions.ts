@@ -4,6 +4,9 @@ import { z } from 'zod'
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
+import { runAI } from '@/lib/ai/router'
+import { pdfToText } from '@/lib/statements/pdf-read'
+import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, autoMap, detectHeaderRow, extractLines, missingRequired, toSavedMap, type ColumnMap, type DateOrder, type Field } from '@/lib/statements/parse'
@@ -56,7 +59,7 @@ export async function uploadStatement(slug: string, fd: FormData) {
     id, org_id: org.id, distributor_id: p.data.distributor_id, filename: file.name, storage_path, sha256: sha,
     period_start: p.data.period_start, period_end: p.data.period_end,
     status: kind === 'pdf' ? 'needs_review' : 'uploaded',
-    error: kind === 'pdf' ? 'PDF statements need AI extraction, which is not switched on yet. The original is stored safely.' : null,
+    error: kind === 'pdf' ? 'This is a PDF. Use “Read PDF with AI” on the next screen to turn it into rows you can review.' : null,
   })
   if (error) back(path, 'error', friendly(error.message))
   redirect(`/o/${slug}/statements/${id}?ok=${encodeURIComponent('Uploaded. Check the column mapping below, then extract.')}`)
@@ -73,7 +76,7 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
   const { data: file } = await sb.from('statement_files').select('*').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file) back(path, 'error', 'File not found.')
   if (file.row_count) back(path, 'error', 'This file has already been extracted.')
-  if (kindOf(file.filename) === 'pdf') back(path, 'error', 'PDF extraction is not switched on yet.')
+  if (kindOf(file.filename) === 'pdf') back(path, 'error', 'Read the PDF with AI first, then confirm the columns.')
 
   const raw = fields(fd)
   const order = MapForm.parse({ date_order: raw.date_order }).date_order as DateOrder
@@ -146,10 +149,55 @@ export async function downloadOriginal(slug: string, fileId: string) {
   const path = `/o/${slug}/statements/${fileId}`
   const { sb, org } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'statements.view') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { data: file } = await sb.from('statement_files').select('id,filename,storage_path').eq('id', fileId).eq('org_id', org.id).maybeSingle()
+  const { data: file } = await sb.from('statement_files').select('id,filename,storage_path,original_path').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file) back(path, 'error', 'File not found.')
-  const signed = await supabaseAdmin().storage.from(BUCKET).createSignedUrl(file.storage_path, 60, { download: file.filename })
+  const signed = await supabaseAdmin().storage.from(BUCKET).createSignedUrl(file.original_path ?? file.storage_path, 60, { download: file.original_path ? file.filename.replace(/\.extracted\.csv$/i, '') : file.filename })
   if (signed.error || !signed.data) back(path, 'error', 'Could not prepare the download.')
   await sb.rpc('log_event', { p_org: org.id, p_action: 'download', p_entity: 'statement_file', p_entity_id: file.id, p_details: { filename: file.filename } })
   redirect(signed.data.signedUrl)
+}
+
+// ---------------------------------------------------------------- PDF → rows (AI)
+
+export async function convertPdf(slug: string, fileId: string) {
+  const path = `/o/${slug}/statements/${fileId}`
+  const { sb, org, user } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'statements.upload'); await assertPerm(sb, org.id, 'ai.use') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: file } = await sb.from('statement_files').select('*').eq('id', fileId).eq('org_id', org.id).maybeSingle()
+  if (!file || kindOf(file.filename) !== 'pdf') back(path, 'error', 'This file is not a PDF.')
+  const admin = supabaseAdmin()
+  const dl = await admin.storage.from(BUCKET).download(file.storage_path)
+  if (dl.error || !dl.data) back(path, 'error', 'Could not read the stored file.')
+  let text = ''
+  try { text = await pdfToText(Buffer.from(await dl.data.arrayBuffer())) } catch { back(path, 'error', 'The PDF could not be opened. It may be damaged or password protected.') }
+  if (text.replace(/\s/g, '').length < 40) back(path, 'error', 'This PDF has no readable text (it is probably a scan). Ask the distributor for an Excel / CSV file, or a text-based PDF.')
+
+  const { chunks, truncated } = chunkText(text)
+  const results = await Promise.all(chunks.map(c => runAI({
+    orgId: org.id, userId: user.id, purpose: 'statement_pdf', light: true,
+    messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt(c) }],
+  })))
+  const failed = results.filter(r => !r.ok).length
+  if (failed === results.length) {
+    const why = results[0]?.trail.map(t => `${t.label}: ${t.outcome}${t.detail ? ' (' + t.detail + ')' : ''}`).join('; ') || 'no model configured'
+    back(path, 'error', 'No AI model could read the PDF. ' + why.slice(0, 250))
+  }
+  const proposed = results.flatMap(r => (r.ok ? parseAiRows(r.text ?? '') : []))
+  const { ok, rejected } = verifyRows(proposed, text)
+  if (!ok.length) back(path, 'error', 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.')
+
+  const csvName = `${file.filename}.extracted.csv`
+  const csvPath = `${org.id}/${String(file.sha256).slice(0, 16)}/${csvName.replace(/[^A-Za-z0-9._-]+/g, '_')}`
+  const up = await admin.storage.from(BUCKET).upload(csvPath, Buffer.from(rowsToCsv(ok), 'utf8'), { contentType: 'text/csv', upsert: true })
+  if (up.error) back(path, 'error', 'Could not store the converted rows: ' + up.error.message)
+  const note = [
+    `Read from the PDF with AI: ${ok.length} row(s) kept.`,
+    rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
+    failed ? `${failed} part(s) of the PDF could not be read.` : '',
+    truncated ? 'The PDF is long: only the first part was read.' : '',
+    'Compare the preview with the PDF before extracting.',
+  ].filter(Boolean).join(' ')
+  const { error } = await sb.from('statement_files').update({ original_path: file.storage_path, storage_path: csvPath, filename: csvName, status: 'uploaded', error: note }).eq('id', file.id).eq('org_id', org.id)
+  if (error) back(path, 'error', friendly(error.message))
+  back(path, 'ok', 'PDF read. Check the rows below against the original, then extract.')
 }

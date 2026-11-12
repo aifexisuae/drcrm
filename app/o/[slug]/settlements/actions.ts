@@ -1,0 +1,241 @@
+'use server'
+import { z } from 'zod'
+import { redirect } from 'next/navigation'
+import { loadOrg, assertPerm, back } from '@/lib/auth'
+import { fields, friendly } from '@/lib/forms'
+import { monthRange } from '@/lib/settlements/calc'
+import { buildSettlement, saveSettlement } from '@/lib/settlements/service'
+import { storeEvidence } from '@/lib/evidence'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+
+const Id = z.string().uuid()
+const Date_ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+const list = (slug: string) => `/o/${slug}/settlements`
+const one = (slug: string, id: string) => `/o/${slug}/settlements/${id}`
+
+export async function calculateSettlement(slug: string, fd: FormData) {
+  const path = list(slug)
+  const { sb, org } = await loadOrg(slug, path)
+  const raw = fields(fd)
+  const doctorId = Id.safeParse(raw.doctor_id)
+  let start = raw.period_start, end = raw.period_end
+  if (raw.month) { const r = monthRange(raw.month); if (r) { start = r.start; end = r.end } }
+  if (!doctorId.success || !Date_.safeParse(start).success || !Date_.safeParse(end).success) back(path, 'error', 'Choose a doctor and a month (or a start and end date).')
+  try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: dup } = await sb.from('settlements').select('id,status').eq('org_id', org.id).eq('doctor_id', doctorId.data).eq('period_start', start).eq('period_end', end).neq('status', 'void').maybeSingle()
+  if (dup) redirect(`${one(slug, dup.id)}?error=${encodeURIComponent('A settlement for this doctor and period already exists. Opened it for you.')}`)
+  let id: string
+  try {
+    const built = await buildSettlement({ sb, org } as never, { doctorId: doctorId.data, start, end })
+    id = await saveSettlement({ sb, org } as never, { doctorId: doctorId.data, start, end }, built)
+  } catch (e) { back(path, 'error', friendly((e as Error).message)) }
+  redirect(`${one(slug, id)}?ok=${encodeURIComponent('Draft settlement calculated. Review the figures, then submit for verification.')}`)
+}
+
+export async function recalculate(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const id = Id.safeParse(fd.get('id'))
+  if (!id.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, id.data)
+  try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: s } = await sb.from('settlements').select('doctor_id,period_start,period_end,status').eq('id', id.data).eq('org_id', org.id).maybeSingle()
+  if (!s) back(list(slug), 'error', 'Settlement not found.')
+  if (s.status !== 'draft') back(path, 'error', 'Only a draft can be recalculated.')
+  try {
+    const o = { doctorId: s.doctor_id, start: s.period_start, end: s.period_end, settlementId: id.data }
+    await saveSettlement({ sb, org } as never, o, await buildSettlement({ sb, org } as never, o))
+  } catch (e) { back(path, 'error', friendly((e as Error).message)) }
+  back(path, 'ok', 'Recalculated with the latest approved data.')
+}
+
+export async function submitSettlement(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const id = Id.safeParse(fd.get('id'))
+  if (!id.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, id.data)
+  const { data: s } = await sb.from('settlements').select('payable,status,doctor_id').eq('id', id.data).eq('org_id', org.id).maybeSingle()
+  if (!s || s.status !== 'draft') back(path, 'error', 'Only a draft can be submitted.')
+  if (Number(s.payable) < 0) back(path, 'error', 'The payable amount is negative. Review the adjustments first.')
+  const { data: d } = await sb.from('doctors').select('mr_user_id,asm_user_id').eq('id', s.doctor_id).maybeSingle()
+  if (!d?.mr_user_id || !d?.asm_user_id) back(path, 'error', 'This doctor needs both an MR and an ASM assigned (Doctors screen) so the business can be verified.')
+  const { error, count } = await sb.from('settlements').update({ status: 'pending_verification' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'draft')
+  if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', 'Not permitted or no longer a draft.')
+  back(path, 'ok', 'Submitted. The doctor’s MR and ASM have been asked to confirm the business.')
+}
+
+export async function returnToDraft(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const id = Id.safeParse(fd.get('id'))
+  if (!id.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, id.data)
+  const { error, count } = await sb.from('settlements').update({ status: 'draft' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'pending_verification')
+  if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', 'Not permitted or not awaiting verification.')
+  back(path, 'ok', 'Returned to draft. Earlier confirmations no longer count, so both parties must confirm again after you resubmit.')
+}
+
+export async function voidSettlement(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const id = Id.safeParse(fd.get('id'))
+  if (!id.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, id.data)
+  const { data: s } = await sb.from('settlements').select('status').eq('id', id.data).eq('org_id', org.id).maybeSingle()
+  if (!s || !['draft', 'pending_verification'].includes(s.status)) back(path, 'error', 'Only a draft or a settlement awaiting verification can be voided.')
+  // Release the statement lines and advances so they can be used in another settlement.
+  await sb.from('advance_applications').delete().eq('settlement_id', id.data).eq('org_id', org.id)
+  await sb.from('settlement_lines').delete().eq('settlement_id', id.data).eq('org_id', org.id)
+  const { error, count } = await sb.from('settlements').update({ status: 'void' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id)
+  if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', 'Not permitted.')
+  back(list(slug), 'ok', 'Settlement voided. Its statement lines and advances are free to use again.')
+}
+
+const Verify = z.object({ id: Id, step: z.enum(['asm', 'mr']), decision: z.enum(['approved', 'rejected', 'discrepancy']), comment: z.string().max(500).optional() })
+export async function verifySettlement(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, list(slug))
+  const p = Verify.safeParse(fields(fd))
+  if (!p.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, p.data.id)
+  if (p.data.decision !== 'approved' && (p.data.comment ?? '').length < 3) back(path, 'error', 'Please say what is wrong. A comment is required when you do not confirm.')
+  try { await assertPerm(sb, org.id, p.data.step === 'asm' ? 'settlements.verify_asm' : 'settlements.verify_mr') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: s } = await sb.from('settlements').select('doctor_id,status').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()
+  if (!s || s.status !== 'pending_verification') back(path, 'error', 'This settlement is not awaiting verification.')
+  const { data: d } = await sb.from('doctors').select('mr_user_id,asm_user_id').eq('id', s.doctor_id).maybeSingle()
+  const assigned = p.data.step === 'asm' ? d?.asm_user_id : d?.mr_user_id
+  if (assigned !== user.id) back(path, 'error', `Only the doctor’s assigned ${p.data.step.toUpperCase()} can confirm this step.`)
+  const { error } = await sb.from('settlement_approvals').insert({ org_id: org.id, settlement_id: p.data.id, step: p.data.step, decision: p.data.decision, user_id: user.id, comment: p.data.comment ?? null })
+  if (error) back(path, 'error', friendly(error.message))
+  back(path, 'ok', p.data.decision === 'approved' ? 'Your confirmation is recorded.' : 'Recorded. The settlement has been returned to draft with your comment.')
+}
+
+export async function approveSettlement(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const id = Id.safeParse(fd.get('id'))
+  if (!id.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, id.data)
+  try { await assertPerm(sb, org.id, 'settlements.approve') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { error, count } = await sb.from('settlements').update({ status: 'approved' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'verified')
+  if (error) back(path, 'error', friendly(error.message, { 'Maker-checker': 'You created this settlement, so someone else must approve it.', 'Compliance gate': error.message.replace('Compliance gate: ', 'Compliance gate: ') + '. Ask the Compliance Officer to approve the country rule pack.' }))
+  if (!count) back(path, 'error', 'Not permitted or not in the verified state.')
+  back(path, 'ok', 'Approved. A third person with payment-authorisation rights must now authorise the payment.')
+}
+
+export async function holdSettlement(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const p = z.object({ id: Id, reason: z.string().min(5).max(400) }).safeParse(fields(fd))
+  if (!p.success) back(list(slug), 'error', 'Give a reason of at least a few words for the hold.')
+  const path = one(slug, p.data.id)
+  const { error, count } = await sb.from('settlements').update({ status: 'on_hold', hold_reason: p.data.reason }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).in('status', ['verified', 'approved'])
+  if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', 'Not permitted or cannot be held in this state.')
+  back(path, 'ok', 'Settlement placed on hold.')
+}
+
+export async function releaseSettlement(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const id = Id.safeParse(fd.get('id'))
+  if (!id.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, id.data)
+  const { error, count } = await sb.from('settlements').update({ status: 'verified', hold_reason: null }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'on_hold')
+  if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', 'Not permitted or not on hold.')
+  back(path, 'ok', 'Released. It returns to “verified” and needs approval again.')
+}
+
+export async function authorisePayment(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, list(slug))
+  const id = Id.safeParse(fd.get('id'))
+  if (!id.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, id.data)
+  try { await assertPerm(sb, org.id, 'settlements.authorise_payment') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { error, count } = await sb.from('settlements').update({ authorised_by: user.id }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'approved').is('authorised_by', null)
+  if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', 'Not permitted, not approved, or already authorised.')
+  back(path, 'ok', 'Payment authorised. Finance can now pay and record the payment reference.')
+}
+
+const Pay = z.object({ id: Id, payment_reference: z.string().min(3).max(80), payment_mode: z.enum(['Bank transfer', 'Cheque', 'Cash', 'UPI / online', 'Other']), paid_on: Date_ })
+export async function recordPayment(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const p = Pay.safeParse(fields(fd))
+  if (!p.success) back(list(slug), 'error', 'Enter the payment reference, mode and date.')
+  const path = one(slug, p.data.id)
+  try { await assertPerm(sb, org.id, 'settlements.record_payment') } catch (e) { back(path, 'error', (e as Error).message) }
+  let ack: string | null = null
+  const file = fd.get('ack')
+  if (file instanceof File && file.size > 0) {
+    try { ack = await storeEvidence(org.id, `ack/${p.data.id}`, file) } catch (e) { back(path, 'error', (e as Error).message) }
+  }
+  const { error, count } = await sb.from('settlements').update({
+    status: 'paid', payment_reference: p.data.payment_reference, payment_mode: p.data.payment_mode, paid_on: p.data.paid_on, acknowledgement_path: ack,
+  }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).eq('status', 'approved')
+  if (error) back(path, 'error', friendly(error.message, { 'not been authorised': 'Payment must be authorised by a third person first.' }))
+  if (!count) back(path, 'error', 'Not permitted or not in the approved state.')
+  back(path, 'ok', 'Payment recorded. The settlement is now final.')
+}
+
+// ---- manual adjustments (draft only) ----
+const Adj = z.object({ id: Id, amount: z.coerce.number().refine(n => n !== 0 && Math.abs(n) < 1e9), reason: z.string().min(5).max(400) })
+export async function proposeAdjustment(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const p = Adj.safeParse(fields(fd))
+  if (!p.success) back(list(slug), 'error', 'Enter an amount (not zero) and a reason of at least 5 characters.')
+  const path = one(slug, p.data.id)
+  const file = fd.get('evidence')
+  if (!(file instanceof File) || file.size === 0) back(path, 'error', 'Attach the supporting evidence (a document or image).')
+  try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: s } = await sb.from('settlements').select('status').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()
+  if (!s || s.status !== 'draft') back(path, 'error', 'Adjustments can only be proposed while the settlement is a draft.')
+  let evidence: string
+  try { evidence = await storeEvidence(org.id, `adj/${p.data.id}`, file) } catch (e) { back(path, 'error', (e as Error).message) }
+  const { error } = await sb.from('manual_adjustments').insert({ org_id: org.id, settlement_id: p.data.id, amount: p.data.amount, reason: p.data.reason, evidence_path: evidence })
+  if (error) back(path, 'error', friendly(error.message))
+  back(path, 'ok', 'Adjustment proposed. A different person with approval rights must approve it before it counts.')
+}
+
+export async function decideAdjustment(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const p = z.object({ id: Id, settlement_id: Id, decision: z.enum(['approved', 'rejected']) }).safeParse(fields(fd))
+  if (!p.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, p.data.settlement_id)
+  try { await assertPerm(sb, org.id, 'settlements.approve') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: s } = await sb.from('settlements').select('status').eq('id', p.data.settlement_id).eq('org_id', org.id).maybeSingle()
+  if (!s || s.status !== 'draft') back(path, 'error', 'Adjustments can only be decided while the settlement is a draft.')
+  const patch: Record<string, string> = { status: p.data.decision }
+  const { error, count } = await sb.from('manual_adjustments').update(patch, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).eq('status', 'pending')
+  if (error) back(path, 'error', friendly(error.message, { 'check constraint': 'You proposed this adjustment, so someone else must approve it.' }))
+  if (!count) back(path, 'error', 'Not permitted, already decided, or not found.')
+  if (p.data.decision === 'approved') {
+    // The approver may not hold the calculate permission, so re-figure with the service role after the permission check above.
+    const admin = supabaseAdmin()
+    const { data: adj } = await admin.from('manual_adjustments').select('amount').eq('settlement_id', p.data.settlement_id).eq('status', 'approved')
+    const other = Math.round((adj ?? []).reduce((a, x) => a + Number(x.amount), 0) * 100) / 100
+    const { data: cur } = await admin.from('settlements').select('entitlement,advances_applied').eq('id', p.data.settlement_id).single()
+    const payable = Math.round((Number(cur!.entitlement) - Number(cur!.advances_applied) - other) * 100) / 100
+    const { error: e2 } = await admin.from('settlements').update({ other_deductions: other, payable }).eq('id', p.data.settlement_id).eq('status', 'draft')
+    if (e2) back(path, 'error', friendly(e2.message))
+  }
+  back(path, 'ok', p.data.decision === 'approved' ? 'Adjustment approved and included in the payable amount.' : 'Adjustment rejected.')
+}
+
+export async function openEvidence(slug: string, fd: FormData) {
+  const { sb, org } = await loadOrg(slug, list(slug))
+  const p = z.object({ settlement_id: Id, kind: z.enum(['adj', 'ack']), id: z.string().optional() }).safeParse(fields(fd))
+  if (!p.success) back(list(slug), 'error', 'Invalid input.')
+  const path = one(slug, p.data.settlement_id)
+  const { data: s } = await sb.from('settlements').select('id,acknowledgement_path').eq('id', p.data.settlement_id).eq('org_id', org.id).maybeSingle()
+  if (!s) back(list(slug), 'error', 'Not found.')
+  let target: string | null = null
+  if (p.data.kind === 'ack') target = s.acknowledgement_path
+  else {
+    const { data: a } = await sb.from('manual_adjustments').select('evidence_path').eq('id', p.data.id ?? '').eq('settlement_id', s.id).maybeSingle()
+    target = a?.evidence_path ?? null
+  }
+  if (!target) back(path, 'error', 'No file attached.')
+  const { data, error } = await supabaseAdmin().storage.from('statements').createSignedUrl(target, 60)
+  if (error || !data) back(path, 'error', 'Could not open the file.')
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'download', p_entity: 'settlements', p_entity_id: s.id, p_details: { kind: p.data.kind } })
+  redirect(data.signedUrl)
+}

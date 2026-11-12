@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { decryptSecret } from '@/lib/crypto'
 import { PROVIDERS, type Provider, type Tier } from './catalog'
 import { callProvider, ProviderError, type ChatMessage } from './providers'
-import { redact } from './redact'
+import { redact, redactLight } from './redact'
 
 export type AIResult = {
   ok: boolean
@@ -21,7 +21,7 @@ export type AIResult = {
  * Callers MUST have authorised the user (ai.use) before calling this.
  */
 export async function runAI(opts: {
-  orgId: string; userId: string | null; purpose: string; messages: ChatMessage[]
+  orgId: string; userId: string | null; purpose: string; messages: ChatMessage[]; light?: boolean
 }): Promise<AIResult> {
   const admin = supabaseAdmin()
   const { orgId, userId, purpose } = opts
@@ -47,7 +47,7 @@ export async function runAI(opts: {
   else if (strategy === 'paid_only') chain = chain.filter(c => c.tier === 'paid')
   else chain = [...chain.filter(c => c.tier === 'free'), ...chain.filter(c => c.tier === 'paid')]
 
-  const messages = redactPii ? opts.messages.map(m => ({ ...m, content: redact(m.content) })) : opts.messages
+  const messages = redactPii ? opts.messages.map(m => ({ ...m, content: (opts.light ? redactLight : redact)(m.content) })) : opts.messages
   const log = (c: Record<string, any>, status: string, extra: Record<string, unknown> = {}) =>   // eslint-disable-line @typescript-eslint/no-explicit-any
     admin.from('ai_usage').insert({ org_id: orgId, user_id: userId, model_config_id: c.id, provider: c.provider, model: c.model, tier: c.tier, purpose, status, ...extra })
 

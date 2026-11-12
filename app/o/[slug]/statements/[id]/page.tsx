@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { day, money } from '@/lib/format'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
-import { extractStatement, downloadOriginal } from '../actions'
+import { extractStatement, downloadOriginal, convertPdf } from '../actions'
 
 export const maxDuration = 60
 
@@ -68,7 +68,14 @@ export default async function StatementDetail({ params, searchParams }: { params
       {file.error && <div className="flash error" role="status">{file.error}</div>}
       <form action={downloadOriginal.bind(null, slug, id)} style={{ marginBottom: 18 }}><button className="btn sm" type="submit">Download original file</button></form>
 
-      {isPdf && <div className="card"><h2>PDF statement</h2><p className="sub">The original is stored. Reading PDFs needs the AI extraction step, which comes next. In the meantime, ask the distributor for an Excel or CSV version.</p></div>}
+      {isPdf && !extracted && (
+        <div className="card"><h2>PDF statement</h2>
+          <p className="sub">Text-based PDFs can be read with AI. The AI only proposes rows: each one is checked against the PDF text, and you review the result before anything is imported. Scanned images are not supported; ask the distributor for Excel or CSV.</p>
+          {can(ctx, 'statements.upload') && can(ctx, 'ai.use')
+            ? <form action={convertPdf.bind(null, slug, id)}><button className="btn pri" type="submit">Read PDF with AI</button></form>
+            : <p><small>You need statement-upload and AI-use permissions to do this.</small></p>}
+        </div>
+      )}
 
       {canExtract && readError && <div className="flash error" role="alert">{readError}</div>}
       {canExtract && !readError && (
