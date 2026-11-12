@@ -1,0 +1,134 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import { day, money } from '@/lib/format'
+import { kindOf, readTable } from '@/lib/statements/read'
+import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
+import { extractStatement, downloadOriginal } from '../actions'
+
+export const maxDuration = 60
+
+const FIELDS = Object.keys(FIELD_LABEL) as Field[]
+const mchip = (s: string) => s === 'matched' ? 'chip green' : s === 'exception' ? 'chip amber' : s === 'excluded' ? 'chip' : 'chip blue'
+
+export default async function StatementDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
+  const { slug, id } = await params
+  const f = flash(await searchParams)
+  const ctx = await loadOrg(slug, `/o/${slug}/statements/${id}`)
+  requirePerm(ctx, 'statements.view')
+  const { data: file } = await ctx.sb.from('statement_files').select('*').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
+  if (!file) notFound()
+  const { data: dist } = await ctx.sb.from('distributors').select('name,statement_map').eq('id', file.distributor_id).maybeSingle()
+  const cur = ctx.org.reporting_currency as string
+  const extracted = (file.row_count ?? 0) > 0
+  const isPdf = kindOf(file.filename) === 'pdf'
+  const canExtract = can(ctx, 'statements.upload') && !extracted && !isPdf
+
+  // Preview and mapping (only before extraction).
+  let headers: string[] = [], preview: string[][] = [], headerIdx = -1, map: ColumnMap = {}, readError = ''
+  if (canExtract) {
+    try {
+      const dl = await supabaseAdmin().storage.from('statements').download(file.storage_path)
+      if (dl.error || !dl.data) throw new Error('The stored file could not be read.')
+      const rows = (await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename)).map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? ''))))
+      headerIdx = detectHeaderRow(rows)
+      if (headerIdx < 0) throw new Error('Could not recognise a header row. Check that the file has column titles such as Invoice No, Date, Customer and Amount.')
+      headers = rows[headerIdx]
+      preview = rows.slice(headerIdx + 1, headerIdx + 9)
+      const saved = (dist?.statement_map ?? null) as SavedMap | null
+      map = { ...autoMap(headers), ...mapFromSaved(headers, saved) }
+    } catch (e) { readError = (e as Error).message }
+  }
+  const dateOrder = ((dist?.statement_map as SavedMap | null)?.dateOrder ?? 'dmy') as string
+  const missing = missingRequired(map)
+
+  // Extracted lines.
+  let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, totals = { matched: 0, exception: 0, excluded: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (extracted) {
+    const [{ data: l }, { data: all }, { data: ph }] = await Promise.all([
+      ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id').eq('file_id', id).order('line_no').limit(300),
+      ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).limit(50000),
+      ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id),
+    ])
+    lines = l ?? []
+    for (const p of ph ?? []) phName[p.id] = p.registered_name
+    for (const x of all ?? []) {
+      if (x.match_status === 'matched') totals.matched++; else if (x.match_status === 'excluded') totals.excluded++; else totals.exception++
+      totals.value += Number(x.value)
+    }
+  }
+  return (
+    <main>
+      <p className="sub"><Link href={`/o/${slug}/statements`}>← All statements</Link></p>
+      <h1>{file.filename}</h1>
+      <p className="sub">{dist?.name} · {day(file.period_start)} to {day(file.period_end)} · <span className="mono">sha256 {String(file.sha256).slice(0, 12)}…</span></p>
+      {f.error && <div className="flash error" role="alert">{f.error}</div>}
+      {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+      {file.error && <div className="flash error" role="status">{file.error}</div>}
+      <form action={downloadOriginal.bind(null, slug, id)} style={{ marginBottom: 18 }}><button className="btn sm" type="submit">Download original file</button></form>
+
+      {isPdf && <div className="card"><h2>PDF statement</h2><p className="sub">The original is stored. Reading PDFs needs the AI extraction step, which comes next. In the meantime, ask the distributor for an Excel or CSV version.</p></div>}
+
+      {canExtract && readError && <div className="flash error" role="alert">{readError}</div>}
+      {canExtract && !readError && (
+        <form className="card" action={extractStatement.bind(null, slug, id)}>
+          <h2>Confirm the columns</h2>
+          <p className="sub">We matched the columns below automatically{dist?.statement_map ? ', using what you confirmed last time for this distributor' : ''}. Fix any that are wrong. Nothing is imported until you click Extract.</p>
+          <input type="hidden" name="header_row" value={headerIdx} />
+          <div className="row">
+            {FIELDS.map(fld => (
+              <label className="lbl" key={fld}>{FIELD_LABEL[fld]}{REQUIRED.includes(fld) ? ' *' : ''}
+                <select className="fld" name={`col_${fld}`} defaultValue={map[fld] !== undefined ? String(map[fld]) : ''}>
+                  <option value="">{REQUIRED.includes(fld) ? '— choose —' : '— not in this file —'}</option>
+                  {headers.map((h, i) => <option key={i} value={i}>{h || `(column ${i + 1})`}</option>)}
+                </select>
+              </label>
+            ))}
+            <label className="lbl">Date format
+              <select className="fld" name="date_order" defaultValue={dateOrder}>
+                <option value="dmy">Day / Month / Year (05/08/2026 = 5 Aug)</option>
+                <option value="mdy">Month / Day / Year (05/08/2026 = 8 May)</option>
+              </select>
+            </label>
+          </div>
+          {missing.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missing.map(m => FIELD_LABEL[m]).join(', ')}.</p>}
+          <h2 style={{ marginTop: 20 }}>First rows of the file</h2>
+          <div className="scroll"><table>
+            <thead><tr>{headers.map((h, i) => <th key={i}>{h || `col ${i + 1}`}</th>)}</tr></thead>
+            <tbody>{preview.map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{r[j] ?? ''}</td>)}</tr>)}</tbody>
+          </table></div>
+          <div style={{ marginTop: 16 }}><button className="btn pri" type="submit">Extract and match</button></div>
+        </form>
+      )}
+
+      {extracted && (
+        <>
+          <div className="kpis">
+            <div className="kpi"><span>Lines</span><b>{file.row_count}</b></div>
+            <div className="kpi"><span>Matched</span><b>{totals.matched}</b></div>
+            <div className="kpi"><span>Need review</span><b>{totals.exception}</b></div>
+            <div className="kpi"><span>Net value</span><b>{money(totals.value, cur)}</b></div>
+          </div>
+          {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
+          <div className="card scroll">
+            <table>
+              <thead><tr><th>Row</th><th>Invoice</th><th>Date</th><th>Type</th><th>Name on statement</th><th>Pharmacy</th><th>Value</th><th>Match</th></tr></thead>
+              <tbody>
+                {lines.map(l => (
+                  <tr key={l.id}>
+                    <td>{l.line_no}</td><td>{l.invoice_ref}{l.line_ref !== '1' ? <><br /><small>{l.line_ref}</small></> : null}</td><td>{day(l.txn_date)}</td>
+                    <td>{l.doc_type.replace('_', ' ')}</td><td>{l.pharmacy_name_raw}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : '—'}</td>
+                    <td>{money(l.value, cur)}</td>
+                    <td><span className={mchip(l.match_status)}>{l.match_status}</span>{l.match_method ? <><br /><small>{l.match_method}{l.match_confidence ? ` ${Number(l.match_confidence)}%` : ''}</small></> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(file.row_count ?? 0) > lines.length && <p className="sub" style={{ marginTop: 12 }}>Showing the first {lines.length} of {file.row_count} lines.</p>}
+          </div>
+        </>
+      )}
+    </main>
+  )
+}

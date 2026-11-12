@@ -1,0 +1,78 @@
+import Link from 'next/link'
+import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { day, money, when } from '@/lib/format'
+import { assignException, excludeException, acknowledgeException } from './actions'
+
+const KIND: Record<string, { label: string; cls: string }> = {
+  unmatched: { label: 'Not matched', cls: 'chip red' }, low_confidence: { label: 'Low confidence', cls: 'chip amber' },
+  conflict: { label: 'Conflict', cls: 'chip red' }, duplicate: { label: 'Duplicate', cls: 'chip blue' },
+}
+
+export default async function Exceptions({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
+  const { slug } = await params
+  const f = flash(await searchParams)
+  const ctx = await loadOrg(slug, `/o/${slug}/exceptions`)
+  requirePerm(ctx, 'exceptions.view')
+  const resolve = can(ctx, 'exceptions.resolve')
+  const cur = ctx.org.reporting_currency as string
+  const { data: exs } = await ctx.sb.from('match_exceptions').select('id,line_id,kind,suggested_pharmacy_id,confidence,detail,created_at').eq('org_id', ctx.org.id).eq('status', 'open').order('created_at').limit(200)
+  const lineIds = (exs ?? []).map(e => e.line_id).filter(Boolean) as string[]
+  const [{ data: lines }, { data: phs }] = await Promise.all([
+    lineIds.length ? ctx.sb.from('statement_lines').select('id,file_id,invoice_ref,txn_date,pharmacy_name_raw,pharmacy_tax_id_raw,value').in('id', lineIds) : Promise.resolve({ data: [] as Record<string, any>[] }),   // eslint-disable-line @typescript-eslint/no-explicit-any
+    ctx.sb.from('pharmacies').select('id,code,registered_name').eq('org_id', ctx.org.id).eq('active', true).order('registered_name'),
+  ])
+  const L = (id: string | null) => (lines ?? []).find(l => l.id === id)
+  const P = (id: string | null) => phs?.find(p => p.id === id)
+  return (
+    <main>
+      <h1>Exceptions</h1>
+      <p className="sub">Lines the system could not safely match to a pharmacy. Nothing here counts towards any doctor until a person resolves it. Assigning a pharmacy can also save the statement’s spelling as an alias, so it matches automatically next time.</p>
+      {f.error && <div className="flash error" role="alert">{f.error}</div>}
+      {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+      {!exs?.length ? <div className="card"><div className="empty">Nothing waiting. All extracted lines are matched.</div></div> : exs.map(e => {
+        const l = L(e.line_id); const sug = P(e.suggested_pharmacy_id); const k = KIND[e.kind] ?? { label: e.kind, cls: 'chip' }
+        return (
+          <div className="card" key={e.id}>
+            <div className="row" style={{ alignItems: 'center' }}>
+              <div><span className={k.cls}>{k.label}</span> {e.confidence ? <span className="chip">{Number(e.confidence)}% similar</span> : null}</div>
+              <small className="auto">{when(e.created_at)}</small>
+            </div>
+            <p className="sub" style={{ marginTop: 10 }}>{e.detail}</p>
+            {l && (
+              <p><b>{l.pharmacy_name_raw}</b>{l.pharmacy_tax_id_raw ? <> · <span className="mono">{l.pharmacy_tax_id_raw}</span></> : null}<br />
+                <small>Invoice {l.invoice_ref} · {day(l.txn_date)} · {money(l.value, cur)} · <Link href={`/o/${slug}/statements/${l.file_id}`}>open statement</Link></small></p>
+            )}
+            {sug && <p className="sub">Closest pharmacy: <b>{sug.registered_name}</b> ({sug.code})</p>}
+            {resolve && l && (
+              <div className="row" style={{ marginTop: 10 }}>
+                <form className="stack" action={assignException.bind(null, slug)}>
+                  <input type="hidden" name="id" value={e.id} />
+                  <label className="lbl">Belongs to
+                    <select className="fld" name="pharmacy_id" required defaultValue={e.suggested_pharmacy_id ?? ''}>
+                      <option value="" disabled>Choose a pharmacy…</option>
+                      {phs?.map(p => <option key={p.id} value={p.id}>{p.registered_name} ({p.code})</option>)}
+                    </select>
+                  </label>
+                  <label className="perm"><input type="checkbox" name="save_alias" defaultChecked /> <span>Remember “{l.pharmacy_name_raw}” as an alias for this pharmacy</span></label>
+                  <button className="btn pri" type="submit">Assign pharmacy</button>
+                </form>
+                <form className="stack" action={excludeException.bind(null, slug)}>
+                  <input type="hidden" name="id" value={e.id} />
+                  <label className="lbl">Or exclude this line (reason required)<input className="fld" name="reason" minLength={5} placeholder="e.g. not a pharmacy sale" required /></label>
+                  <button className="btn danger" type="submit">Exclude line</button>
+                </form>
+              </div>
+            )}
+            {resolve && !l && (
+              <form className="row" style={{ marginTop: 10 }} action={acknowledgeException.bind(null, slug)}>
+                <input type="hidden" name="id" value={e.id} />
+                <label className="lbl">Note<input className="fld" name="note" placeholder="optional" /></label>
+                <button className="btn auto" type="submit">Acknowledge</button>
+              </form>
+            )}
+          </div>
+        )
+      })}
+    </main>
+  )
+}

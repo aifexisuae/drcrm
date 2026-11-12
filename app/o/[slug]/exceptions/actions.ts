@@ -1,0 +1,80 @@
+'use server'
+import { z } from 'zod'
+import { loadOrg, assertPerm, back } from '@/lib/auth'
+import { fields, friendly, normalizeName } from '@/lib/forms'
+
+const path = (slug: string) => `/o/${slug}/exceptions`
+const Id = z.string().uuid()
+
+/** Assign the line to a pharmacy. Optionally remember the name as an alias and apply it to other waiting lines with the same name. */
+export async function assignException(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, path(slug))
+  const raw = fields(fd)
+  const p = z.object({ id: Id, pharmacy_id: Id }).safeParse(raw)
+  if (!p.success) back(path(slug), 'error', 'Choose the pharmacy this line belongs to.')
+  try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path(slug), 'error', (e as Error).message) }
+  const { data: ex } = await sb.from('match_exceptions').select('id,line_id,status').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()
+  if (!ex || ex.status !== 'open') back(path(slug), 'error', 'That exception is already resolved or not found.')
+  if (!ex.line_id) back(path(slug), 'error', 'This item has no line to assign. Use Acknowledge.')
+  const { data: ph } = await sb.from('pharmacies').select('id,code,registered_name,active').eq('id', p.data.pharmacy_id).eq('org_id', org.id).maybeSingle()
+  if (!ph || !ph.active) back(path(slug), 'error', 'Choose an active pharmacy.')
+  const { data: line } = await sb.from('statement_lines').select('id,pharmacy_name_raw').eq('id', ex.line_id).eq('org_id', org.id).maybeSingle()
+  if (!line) back(path(slug), 'error', 'The statement line was not found.')
+
+  const apply = async (lineId: string, exId: string) => {
+    const l = await sb.from('statement_lines').update({ pharmacy_id: ph.id, match_method: 'manual', match_status: 'matched', match_confidence: null }, { count: 'exact' }).eq('id', lineId).eq('org_id', org.id)
+    if (l.error || !l.count) return friendly(l.error?.message ?? 'not permitted')
+    const e = await sb.from('match_exceptions').update({ status: 'resolved', resolution: `Mapped to ${ph.code} ${ph.registered_name}`, resolved_by: user.id, resolved_at: new Date().toISOString() }).eq('id', exId).eq('org_id', org.id)
+    return e.error ? friendly(e.error.message) : null
+  }
+  const err = await apply(line.id, ex.id)
+  if (err) back(path(slug), 'error', err)
+
+  let extra = ''
+  if (raw.save_alias === 'on') {
+    const norm = normalizeName(line.pharmacy_name_raw)
+    if (norm.length >= 2) {
+      const a = await sb.from('pharmacy_aliases').insert({ org_id: org.id, pharmacy_id: ph.id, alias: line.pharmacy_name_raw, normalized: norm })
+      if (a.error && !a.error.message.includes('duplicate')) back(path(slug), 'error', 'Assigned, but the alias could not be saved: ' + friendly(a.error.message))
+      // Other waiting lines with the same name get the same answer.
+      const { data: open } = await sb.from('match_exceptions').select('id,line_id').eq('org_id', org.id).eq('status', 'open').not('line_id', 'is', null).limit(5000)
+      const ids = (open ?? []).map(o => o.line_id as string)
+      const same: { id: string; ex: string }[] = []
+      for (let i = 0; i < ids.length; i += 400) {
+        const { data: ls } = await sb.from('statement_lines').select('id,pharmacy_name_raw').eq('org_id', org.id).in('id', ids.slice(i, i + 400))
+        for (const l of ls ?? []) if (l.id !== line.id && normalizeName(l.pharmacy_name_raw) === norm) same.push({ id: l.id, ex: open!.find(o => o.line_id === l.id)!.id })
+      }
+      let n = 0
+      for (const s of same) if (!(await apply(s.id, s.ex))) n++
+      extra = n ? ` The same name on ${n} other line(s) was assigned too.` : ''
+    }
+  }
+  back(path(slug), 'ok', `Assigned to ${ph.registered_name}.${raw.save_alias === 'on' ? ' Name saved as an alias.' : ''}${extra}`)
+}
+
+/** Keep the line out of every calculation. A reason is mandatory. */
+export async function excludeException(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, path(slug))
+  const p = z.object({ id: Id, reason: z.string().min(5).max(300) }).safeParse(fields(fd))
+  if (!p.success) back(path(slug), 'error', 'Give a reason of at least 5 characters for excluding a line.')
+  try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path(slug), 'error', (e as Error).message) }
+  const { data: ex } = await sb.from('match_exceptions').select('id,line_id,status').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()
+  if (!ex || ex.status !== 'open' || !ex.line_id) back(path(slug), 'error', 'That exception is already resolved, has no line, or was not found.')
+  const l = await sb.from('statement_lines').update({ match_status: 'excluded', pharmacy_id: null, match_method: null }, { count: 'exact' }).eq('id', ex.line_id).eq('org_id', org.id)
+  if (l.error || !l.count) back(path(slug), 'error', friendly(l.error?.message ?? 'Not permitted.'))
+  await sb.from('match_exceptions').update({ status: 'resolved', resolution: `Excluded: ${p.data.reason}`, resolved_by: user.id, resolved_at: new Date().toISOString() }).eq('id', ex.id).eq('org_id', org.id)
+  back(path(slug), 'ok', 'Line excluded from calculations.')
+}
+
+/** For duplicate / conflict notices that have no line attached. */
+export async function acknowledgeException(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, path(slug))
+  const p = z.object({ id: Id, note: z.string().max(300).optional() }).safeParse(fields(fd))
+  if (!p.success) back(path(slug), 'error', 'Invalid input.')
+  try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path(slug), 'error', (e as Error).message) }
+  const { error, count } = await sb.from('match_exceptions').update({ status: 'resolved', resolution: p.data.note ? `Acknowledged: ${p.data.note}` : 'Acknowledged', resolved_by: user.id, resolved_at: new Date().toISOString() }, { count: 'exact' })
+    .eq('id', p.data.id).eq('org_id', org.id).eq('status', 'open').is('line_id', null)
+  if (error) back(path(slug), 'error', friendly(error.message))
+  if (!count) back(path(slug), 'error', 'Not permitted, already resolved, or it has a line to assign.')
+  back(path(slug), 'ok', 'Acknowledged.')
+}

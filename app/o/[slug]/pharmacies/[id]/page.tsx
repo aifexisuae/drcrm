@@ -1,0 +1,127 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { people, nameOf } from '@/lib/members'
+import { chipClass, day, today } from '@/lib/format'
+import { addAlias, removeAlias, linkDistributor, unlinkDistributor, proposeMapping, approveMapping, revokeMapping } from './actions'
+
+export default async function PharmacyDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
+  const { slug, id } = await params
+  const f = flash(await searchParams)
+  const ctx = await loadOrg(slug, `/o/${slug}/pharmacies/${id}`)
+  requirePerm(ctx, 'pharmacies.view')
+  const manage = can(ctx, 'pharmacies.manage')
+  const approve = can(ctx, 'mappings.approve')
+  const { data: ph } = await ctx.sb.from('pharmacies').select('*').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
+  if (!ph) notFound()
+  const [{ data: aliases }, { data: links }, { data: dists }, { data: maps }, { data: docs }, team] = await Promise.all([
+    ctx.sb.from('pharmacy_aliases').select('id,alias').eq('pharmacy_id', id).order('alias'),
+    ctx.sb.from('pharmacy_distributors').select('distributor_id').eq('pharmacy_id', id),
+    ctx.sb.from('distributors').select('id,name,active').eq('org_id', ctx.org.id).order('name'),
+    ctx.sb.from('doctor_pharmacy_map').select('id,doctor_id,status,valid_from,valid_to,proposed_by,approved_by,note').eq('pharmacy_id', id).order('created_at', { ascending: false }),
+    ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
+    people(ctx),
+  ])
+  const linked = new Set((links ?? []).map(l => l.distributor_id))
+  const docName = (did: string) => { const d = docs?.find(x => x.id === did); return d ? `${d.name} (${d.code})` : did.slice(0, 8) }
+  return (
+    <main>
+      <p className="sub"><Link href={`/o/${slug}/pharmacies`}>← All pharmacies</Link></p>
+      <h1>{ph.registered_name}</h1>
+      <p className="sub">{ph.code}{ph.trading_name ? ` · trades as ${ph.trading_name}` : ''}{ph.address ? ` · ${ph.address}` : ''}{ph.tax_id ? ` · ${ph.tax_id_type ?? ''} ${ph.tax_id}` : ''}</p>
+      {f.error && <div className="flash error" role="alert">{f.error}</div>}
+      {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+
+      <div className="card">
+        <h2>Doctors</h2>
+        <p className="sub">Business from this pharmacy is credited to a doctor only while an approved mapping is in effect. The person who proposes a mapping cannot approve it.</p>
+        {manage && (
+          <form className="row" action={proposeMapping.bind(null, slug, id)}>
+            <label className="lbl">Doctor
+              <select className="fld" name="doctor_id" required defaultValue="">
+                <option value="" disabled>Choose…</option>
+                {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+              </select>
+            </label>
+            <label className="lbl">Effective from<input className="fld" type="date" name="valid_from" defaultValue={today()} required /></label>
+            <label className="lbl">Note<input className="fld" name="note" placeholder="optional" /></label>
+            <button className="btn pri auto" type="submit">Propose mapping</button>
+          </form>
+        )}
+        <div className="scroll" style={{ marginTop: 14 }}>
+          {!maps?.length ? <div className="empty">No doctors mapped yet.</div> : (
+            <table>
+              <thead><tr><th>Doctor</th><th>Status</th><th>From</th><th>To</th><th>Proposed by</th><th>Approved by</th><th /></tr></thead>
+              <tbody>
+                {maps.map(m => (
+                  <tr key={m.id}>
+                    <td>{docName(m.doctor_id)}{m.note ? <><br /><small>{m.note}</small></> : null}</td>
+                    <td><span className={chipClass(m.status)}>{m.status}</span></td>
+                    <td>{day(m.valid_from)}</td><td>{day(m.valid_to)}</td>
+                    <td>{nameOf(team, m.proposed_by)}</td><td>{nameOf(team, m.approved_by)}</td>
+                    <td>
+                      <div className="row">
+                        {m.status === 'proposed' && approve && (
+                          m.proposed_by === ctx.user.id
+                            ? <small>You proposed this, so someone else must approve.</small>
+                            : <form action={approveMapping.bind(null, slug, id)}><input type="hidden" name="id" value={m.id} /><button className="btn sm pri" type="submit">Approve</button></form>
+                        )}
+                        {(m.status === 'proposed' || m.status === 'approved') && (manage || approve) && (
+                          <form action={revokeMapping.bind(null, slug, id)}><input type="hidden" name="id" value={m.id} /><button className="btn sm danger" type="submit">Revoke</button></form>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      <div className="split">
+        <div className="card l">
+          <h2>Aliases</h2>
+          <p className="sub">Other names this pharmacy appears under in distributor statements. Used for matching.</p>
+          {manage && (
+            <form className="row" action={addAlias.bind(null, slug, id)}>
+              <input className="fld" name="alias" placeholder="e.g. Apollo Pharmacy Koramangala" aria-label="Alias" required minLength={2} />
+              <button className="btn sm auto" type="submit">Add</button>
+            </form>
+          )}
+          {!aliases?.length ? <div className="empty">No aliases.</div> : (
+            <table><tbody>
+              {aliases.map(a => (
+                <tr key={a.id}><td>{a.alias}</td>
+                  {manage && <td><form action={removeAlias.bind(null, slug, id)}><input type="hidden" name="id" value={a.id} /><button className="btn sm danger" type="submit">Remove</button></form></td>}
+                </tr>
+              ))}
+            </tbody></table>
+          )}
+        </div>
+        <div className="card r">
+          <h2>Distributors</h2>
+          <p className="sub">Distributors who supply this pharmacy.</p>
+          {manage && (
+            <form className="row" action={linkDistributor.bind(null, slug, id)}>
+              <select className="fld" name="distributor_id" required defaultValue="" aria-label="Distributor">
+                <option value="" disabled>Choose…</option>
+                {dists?.filter(d => d.active && !linked.has(d.id)).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+              <button className="btn sm auto" type="submit">Link</button>
+            </form>
+          )}
+          {linked.size === 0 ? <div className="empty">None linked.</div> : (
+            <table><tbody>
+              {dists?.filter(d => linked.has(d.id)).map(d => (
+                <tr key={d.id}><td>{d.name}</td>
+                  {manage && <td><form action={unlinkDistributor.bind(null, slug, id)}><input type="hidden" name="distributor_id" value={d.id} /><button className="btn sm danger" type="submit">Unlink</button></form></td>}
+                </tr>
+              ))}
+            </tbody></table>
+          )}
+        </div>
+      </div>
+    </main>
+  )
+}

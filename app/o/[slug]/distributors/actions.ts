@@ -1,0 +1,36 @@
+'use server'
+import { z } from 'zod'
+import { loadOrg, assertPerm, back } from '@/lib/auth'
+import { fields, friendly } from '@/lib/forms'
+
+const Create = z.object({
+  name: z.string().min(2).max(120),
+  country: z.string().regex(/^[A-Za-z]{2}$/).optional(),
+  tax_id_type: z.string().max(20).optional(),
+  tax_id: z.string().max(40).optional(),
+})
+
+export async function createDistributor(slug: string, fd: FormData) {
+  const path = `/o/${slug}/distributors`
+  const { sb, org } = await loadOrg(slug, path)
+  const p = Create.safeParse(fields(fd))
+  if (!p.success) back(path, 'error', 'Enter the distributor name and a 2-letter country code.')
+  try { await assertPerm(sb, org.id, 'distributors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { error } = await sb.from('distributors').insert({
+    org_id: org.id, name: p.data.name, country: (p.data.country ?? org.country).toUpperCase(),
+    tax_id_type: p.data.tax_id ? (p.data.tax_id_type ?? 'GSTIN') : null, tax_id: p.data.tax_id ?? null,
+  })
+  if (error) back(path, 'error', friendly(error.message, { 'distributors_org_id_name_key': 'A distributor with that name already exists.' }))
+  back(path, 'ok', `Distributor ${p.data.name} added.`)
+}
+
+export async function setDistributorActive(slug: string, fd: FormData) {
+  const path = `/o/${slug}/distributors`
+  const { sb, org } = await loadOrg(slug, path)
+  const p = z.object({ id: z.string().uuid(), active: z.enum(['true', 'false']) }).safeParse(fields(fd))
+  if (!p.success) back(path, 'error', 'Invalid input.')
+  const { error, count } = await sb.from('distributors').update({ active: p.data.active === 'true' }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', 'Not permitted or not found.')
+  back(path, 'ok', 'Distributor updated.')
+}
