@@ -1,0 +1,34 @@
+import { loadOrg, can } from '@/lib/auth'
+import ImportForm from './form'
+
+export const maxDuration = 60
+
+export default async function ImportPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params
+  const ctx = await loadOrg(slug, `/o/${slug}/import`)
+  const allowed = ([can(ctx, 'doctors.manage') && 'doctors', can(ctx, 'pharmacies.manage') && 'pharmacies', can(ctx, 'pharmacies.manage') && 'mappings'].filter(Boolean)) as ('doctors' | 'pharmacies' | 'mappings')[]
+  return (
+    <main>
+      <h1>Bulk import</h1>
+      <p className="sub">Load your master data from a spreadsheet. Import in this order: doctors, then pharmacies, then mappings. Every file is checked row by row; rows with problems are skipped and listed, and the rest are imported. Mappings come in as proposals, so the second-person approval still applies.</p>
+      {!allowed.length ? <div className="card"><div className="empty">You do not have permission to import data.</div></div> : (
+        <>
+          <div className="card">
+            <h2>Templates</h2>
+            <p>
+              {allowed.includes('doctors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=doctors`}>Doctors template</a>{' '}</>}
+              {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=pharmacies`}>Pharmacies template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=mappings`}>Mappings template</a></>}
+            </p>
+            <ul>
+              <li><b>Codes</b> are optional. Leave them blank and the system numbers them (DR-0001, PH-0001…). Mappings refer to doctors and pharmacies by code, so keep your own codes or export the list after importing.</li>
+              <li><b>Doctors</b>: MR and ASM are matched by the email they log in with. Leave blank to assign later.</li>
+              <li><b>Pharmacies</b>: put other spellings in Aliases, separated by semicolons. They are used to match distributor statements.</li>
+              <li><b>Dates</b> as 2026-07-01 or 01/07/2026. Up to 5,000 rows per file.</li>
+            </ul>
+          </div>
+          <ImportForm slug={slug} allowed={allowed} />
+        </>
+      )}
+    </main>
+  )
+}
