@@ -38,13 +38,13 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
       <h1>Dashboard</h1>
       <p className="sub">{org.country} · reporting currency {org.reporting_currency} · plan {org.plan}</p>
       {f.error && <div className="flash error" role="alert">Not allowed: {f.error}</div>}
-      <div className="kpis">
-        {can(ctx, 'doctors.view') && <div className="kpi"><span>Doctors registered</span><b>{docs.count ?? 0}</b></div>}
-        {can(ctx, 'pharmacies.view') && <div className="kpi"><span>Pharmacies mapped</span><b>{mappedPharmacies}</b></div>}
-        <div className="kpi"><span>Active users</span><b>{m.count ?? 0}</b></div>
-        <div className="kpi"><span>Roles</span><b>{r.count ?? 0}</b></div>
-        <div className="kpi"><span>Settlements pending</span><b>{(by.pending_verification ?? 0) + (by.verified ?? 0) + (by.approved ?? 0)}</b></div>
-        <div className="kpi"><span>Settlements paid</span><b>{by.paid ?? 0}</b></div>
+      <div className="kpis sm">
+        {can(ctx, 'doctors.view') && <div className="kpi"><div className="l">Doctors registered</div><div className="v">{docs.count ?? 0}</div></div>}
+        {can(ctx, 'pharmacies.view') && <div className="kpi"><div className="l">Pharmacies mapped</div><div className="v">{mappedPharmacies}</div></div>}
+        <div className="kpi"><div className="l">Active users</div><div className="v">{m.count ?? 0}</div></div>
+        <div className="kpi"><div className="l">Roles</div><div className="v">{r.count ?? 0}</div></div>
+        <div className="kpi"><div className="l">Settlements pending</div><div className="v">{(by.pending_verification ?? 0) + (by.verified ?? 0) + (by.approved ?? 0)}</div></div>
+        <div className="kpi"><div className="l">Settlements paid</div><div className="v">{by.paid ?? 0}</div></div>
       </div>
       {toApprove.length > 0 && (
         <div className="card">

@@ -136,3 +136,8 @@ th{background:linear-gradient(#fafbff,#f5f7fd)}
 .t-roles{--t:#e879f9}
 .t-ai{--t:#a78bfa}
 .t-audit{--t:#94a3b8}
+
+.kpis.sm{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.kpis.sm .kpi{padding:14px 18px 14px 22px}
+.kpis.sm .kpi .v{font-size:26px;margin:4px 0 0}
+.kpis.sm .kpi .l{font-size:11px}
