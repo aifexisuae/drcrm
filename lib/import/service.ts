@@ -111,6 +111,23 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     }
   }
 
+  if (kind === 'distributors') {
+    const existing = await all<{ name: string }>((a, b) => sb.from('distributors').select('name').eq('org_id', org.id).order('id').range(a, b))
+    const names = new Set(existing.map(d => normalizeName(d.name)))
+    const good: { row: number; rec: Record<string, unknown> }[] = []
+    for (const { row, v } of parsed.rows) {
+      const nm = normalizeName(v.name)
+      if (nm.length < 2) { skip(row, 'The name has no usable letters or numbers.'); continue }
+      if (names.has(nm)) { skip(row, `Distributor “${v.name}” already exists.`); continue }
+      const country = (v.country || org.country).toUpperCase()
+      if (!/^[A-Z]{2}$/.test(country)) { skip(row, `Country “${v.country}” must be a two-letter code such as AE or IN.`); continue }
+      names.add(nm)
+      good.push({ row, rec: { org_id: org.id, name: v.name, country, tax_id_type: v.tax_id ? (v.tax_id_type || 'TAX') : null, tax_id: v.tax_id || null } })
+    }
+    if (!dry) created = (await insertChunks(good.map(g => g.rec), 'distributors', ctx, i => good[i].row, errors)).length
+    else created = good.length
+  }
+
   if (kind === 'mappings') {
     const docs = await all<{ id: string; code: string }>((a, b) => sb.from('doctors').select('id,code').eq('org_id', org.id).order('id').range(a, b))
     const phs = await all<{ id: string; code: string }>((a, b) => sb.from('pharmacies').select('id,code').eq('org_id', org.id).order('id').range(a, b))

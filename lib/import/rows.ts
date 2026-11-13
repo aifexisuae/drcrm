@@ -1,7 +1,7 @@
 // Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
 import { normalizeName } from '../forms'
 
-export type Kind = 'doctors' | 'pharmacies' | 'mappings'
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors'
 export const MAX_IMPORT_ROWS = 5000
 
 type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
@@ -24,6 +24,12 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'tax_id_type', label: 'Tax ID type', synonyms: ['tax id type', 'tax type'], example: 'TRN' },
     { key: 'tax_id', label: 'Tax ID', synonyms: ['tax id', 'tax no', 'trn', 'gstin', 'vat'], example: '100123456700003' },
     { key: 'aliases', label: 'Aliases (separate with ;)', synonyms: ['aliases', 'alias', 'other names'], example: 'Alnoor Pharm; Al-Noor Pharmacy LLC' },
+  ] },
+  distributors: { columns: [
+    { key: 'name', label: 'Name', required: true, synonyms: ['name', 'distributor name', 'distributor'], example: 'Gulf Med' },
+    { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'IN' },
+    { key: 'tax_id_type', label: 'Tax ID type', synonyms: ['tax id type', 'tax type'], example: 'GSTIN' },
+    { key: 'tax_id', label: 'Tax ID', synonyms: ['tax id', 'tax no', 'trn', 'gstin', 'vat'], example: '' },
   ] },
   mappings: { columns: [
     { key: 'doctor_code', label: 'Doctor code', required: true, synonyms: ['doctor code', 'dr code', 'doctor'], example: 'DR-0001' },
