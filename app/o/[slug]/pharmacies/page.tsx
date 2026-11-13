@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createPharmacy } from './actions'
+import { Avatar, Stat, ICON } from '@/components/ui'
+import { TableSearch } from '@/components/TableSearch'
 
 export default async function Pharmacies({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -27,7 +29,13 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
       <p className="sub">A pharmacy’s business counts for a doctor only after a second person approves the doctor–pharmacy mapping. Open a pharmacy to manage its aliases, distributors and doctors.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+      <div className="stats">
+        <Stat icon={ICON.store} label="Pharmacies" value={rows?.length ?? 0} color="blue" />
+        <Stat icon={ICON.check} label="Approved mappings" value={Object.values(approved).reduce((a, b) => a + b, 0)} color="green" />
+        <Stat icon={ICON.link} label="Awaiting approval" value={Object.values(proposed).reduce((a, b) => a + b, 0)} color="amber" />
+      </div>
       {manage && (
+        <details className="add"><summary className="btn pri">+ Add pharmacy</summary>
         <form className="card" action={createPharmacy.bind(null, slug)}>
           <h2>Add a pharmacy</h2>
           <div className="row">
@@ -42,16 +50,19 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
             <button className="btn pri auto" type="submit">Add pharmacy</button>
           </div>
         </form>
+        </details>
       )}
-      <div className="card scroll">
+      <div className="card listcard">
         {!rows?.length ? <div className="empty">No pharmacies yet.</div> : (
-          <table>
-            <thead><tr><th>Code</th><th>Pharmacy</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th><th /></tr></thead>
+          <><TableSearch placeholder="Search name, code or tax ID" /><div className="scroll"><table>
+            <thead><tr><th>Pharmacy</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th><th /></tr></thead>
             <tbody>
               {rows.map(p => (
                 <tr key={p.id}>
-                  <td className="mono">{p.code}</td>
-                  <td>{p.registered_name}{p.trading_name ? <><br /><small>{p.trading_name}</small></> : null}{!p.active && <> <span className="chip">inactive</span></>}</td>
+                  <td><div className="ent"><Avatar name={p.registered_name} /><div>
+                    <div className="ent-n">{p.registered_name}{!p.active && <> <span className="chip">inactive</span></>}</div>
+                    <div className="ent-s"><span className="mono">{p.code}</span>{p.trading_name ? <span className="muted">{p.trading_name}</span> : null}</div>
+                  </div></div></td>
                   <td className="mono">{p.tax_id ? `${p.tax_id_type ?? ''} ${p.tax_id}` : '—'}</td>
                   <td>{aliases[p.id] ?? 0}</td>
                   <td>
@@ -62,7 +73,7 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div></>
         )}
       </div>
     </main>

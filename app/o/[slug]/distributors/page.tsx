@@ -1,3 +1,5 @@
+import { Avatar } from '@/components/ui'
+import { TableSearch } from '@/components/TableSearch'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createDistributor, setDistributorActive } from './actions'
 
@@ -26,14 +28,14 @@ export default async function Distributors({ params, searchParams }: { params: P
           </div>
         </form>
       )}
-      <div className="card scroll">
+      <div className="card listcard">
         {!rows?.length ? <div className="empty">No distributors yet.</div> : (
-          <table>
+          <><TableSearch placeholder="Search distributor" /><div className="scroll"><table>
             <thead><tr><th>Distributor</th><th>Country</th><th>Tax ID</th><th>Status</th>{manage && <th />}</tr></thead>
             <tbody>
               {rows.map(d => (
                 <tr key={d.id}>
-                  <td>{d.name}</td><td>{d.country}</td><td className="mono">{d.tax_id ? `${d.tax_id_type ?? ''} ${d.tax_id}` : '—'}</td>
+                  <td><div className="ent"><Avatar name={d.name} /><div className="ent-n">{d.name}</div></div></td><td>{d.country}</td><td className="mono">{d.tax_id ? `${d.tax_id_type ?? ''} ${d.tax_id}` : '—'}</td>
                   <td><span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'active' : 'inactive'}</span></td>
                   {manage && (
                     <td>
@@ -47,7 +49,7 @@ export default async function Distributors({ params, searchParams }: { params: P
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div></>
         )}
       </div>
     </main>
