@@ -20,7 +20,8 @@ export async function calculateSettlement(slug: string, fd: FormData) {
   const raw = fields(fd)
   const doctorId = Id.safeParse(raw.doctor_id)
   let start = raw.period_start, end = raw.period_end
-  if (raw.month) { const r = monthRange(raw.month); if (r) { start = r.start; end = r.end } }
+  // Explicit dates win over the month box, which always holds a default.
+  if (raw.month && !(start && end)) { const r = monthRange(raw.month); if (r) { start = r.start; end = r.end } }
   if (!doctorId.success || !Date_.safeParse(start).success || !Date_.safeParse(end).success) back(path, 'error', 'Choose a doctor and a month (or a start and end date).')
   try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: dup } = await sb.from('settlements').select('id,status').eq('org_id', org.id).eq('doctor_id', doctorId.data).eq('period_start', start).eq('period_end', end).neq('status', 'void').maybeSingle()
