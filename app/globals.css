@@ -141,3 +141,9 @@ th{background:linear-gradient(#fafbff,#f5f7fd)}
 .kpis.sm .kpi{padding:14px 18px 14px 22px}
 .kpis.sm .kpi .v{font-size:26px;margin:4px 0 0}
 .kpis.sm .kpi .l{font-size:11px}
+
+.meta{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 24px}
+.meta .chip{padding:5px 13px;font-size:13px}
+.kpis.sm .kpi{display:flex;flex-direction:column;justify-content:space-between;min-height:112px}
+.kpis.sm .kpi .l{min-height:2.7em;line-height:1.35}
+.kpis.sm .kpi .v{margin-top:auto;line-height:1}

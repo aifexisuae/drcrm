@@ -36,7 +36,7 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
   return (
     <main>
       <h1>Dashboard</h1>
-      <p className="sub">{org.country} · reporting currency {org.reporting_currency} · plan {org.plan}</p>
+      <div className="meta"><span className="chip blue">Country: {org.country}</span><span className="chip green">Reporting currency: {String(org.reporting_currency).toUpperCase()}</span><span className="chip amber">Plan: {String(org.plan).charAt(0).toUpperCase() + String(org.plan).slice(1)}</span></div>
       {f.error && <div className="flash error" role="alert">Not allowed: {f.error}</div>}
       <div className="kpis sm">
         {can(ctx, 'doctors.view') && <div className="kpi"><div className="l">Doctors registered</div><div className="v">{docs.count ?? 0}</div></div>}
