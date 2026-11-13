@@ -28,7 +28,8 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   if (!doc) throw new Error('Doctor not found, or outside your scope.')
   if (!doc.active) throw new Error('This doctor is inactive.')
 
-  const { data: rule } = await sb.from('rule_versions').select('id,version,business_base,credit_notes_deducted').eq('org_id', org.id).eq('status', 'active').maybeSingle()
+  // Inputs the calculator may not be allowed to browse (rules, packs, advances) are read with the service client; the caller already holds settlements.calculate and can see the doctor.
+  const { data: rule } = await admin.from('rule_versions').select('id,version,business_base,credit_notes_deducted').eq('org_id', org.id).eq('status', 'active').maybeSingle()
   if (!rule) throw new Error('There is no active business rule. Approve one under Business rules first.')
 
   const { data: coms } = await sb.from('commitments').select('id,percentage,start_date,end_date,version').eq('org_id', org.id).eq('doctor_id', doc.id).eq('status', 'approved')
@@ -40,7 +41,7 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
     throw new Error(`The approved commitment (v${com.version}) covers ${com.start_date} to ${com.end_date ?? 'open'}, which does not cover the whole period. Choose a period inside it.`)
   }
 
-  const { data: pack } = await sb.from('country_rule_packs').select('config').eq('org_id', org.id).eq('country', doc.country).eq('status', 'approved').maybeSingle()
+  const { data: pack } = await admin.from('country_rule_packs').select('config').eq('org_id', org.id).eq('country', doc.country).eq('status', 'approved').maybeSingle()
   if (!pack) notes.push(`No approved compliance rule pack for ${doc.country} yet. You can calculate and verify, but approval for payment will be blocked until one is approved.`)
   const maxPct = (pack?.config as { max_percentage?: number } | null)?.max_percentage ?? null
 
@@ -74,7 +75,7 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   if (openEx) notes.push(`${openEx} statement line(s) in this period are still unresolved in the exception queue. They are not counted. Resolve them first if they may belong to this doctor.`)
 
   // Advances: approved, same currency, with an unused balance (excluding what this draft itself already holds).
-  const { data: advs } = await sb.from('advances').select('id,amount,paid_on,currency').eq('org_id', org.id).eq('doctor_id', doc.id).eq('status', 'approved')
+  const { data: advs } = await admin.from('advances').select('id,amount,paid_on,currency').eq('org_id', org.id).eq('doctor_id', doc.id).eq('status', 'approved')
   const advIds = (advs ?? []).map(a => a.id)
   const used: Record<string, number> = {}
   if (advIds.length) {
