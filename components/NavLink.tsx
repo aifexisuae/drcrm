@@ -23,12 +23,6 @@ const ICONS: Record<string, string> = {
   audit: 'M9 12h6M9 16h6M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v5h5',
 }
 
-const TONE: Record<string, string> = {
-  '': '#4f46e5', notifications: '#f59e0b', doctors: '#0ea5e9', pharmacies: '#06b6d4', import: '#14b8a6', distributors: '#0891b2',
-  commitments: '#8b5cf6', advances: '#a855f7', statements: '#10b981', exceptions: '#f97316', settlements: '#22c55e', reports: '#3b82f6',
-  rules: '#6366f1', compliance: '#ef4444', team: '#ec4899', roles: '#d946ef', ai: '#8b5cf6', audit: '#64748b',
-}
-
 export function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
   const path = usePathname()
   const root = href.split('/').length <= 3
@@ -36,7 +30,7 @@ export function NavLink({ href, children }: { href: string; children: React.Reac
   const key = href.split('/')[3] ?? ''
   return (
     <Link className={on ? 'nav on' : 'nav'} href={href} aria-current={on ? 'page' : undefined}>
-      <span className="ico" style={{ ['--t' as string]: TONE[key] ?? TONE[''] }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[key] ?? ICONS['']} /></svg></span>
+      <span className={`ico t-${key || 'home'}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[key] ?? ICONS['']} /></svg></span>
       {children}
     </Link>
   )

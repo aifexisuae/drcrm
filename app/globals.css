@@ -107,3 +107,32 @@ th{background:linear-gradient(#fafbff,#f5f7fd)}
 .chip.green{background:#d1fae5;color:#047857}.chip.amber{background:#fef3c7;color:#b45309}.chip.red{background:#fee2e2;color:#b91c1c}.chip.blue{background:#dbeafe;color:#1d4ed8}
 .side{background:linear-gradient(180deg,#fff,#fafbff)}
 .content{background:radial-gradient(900px 300px at 100% 0,rgba(99,102,241,.06),transparent 70%)}
+
+.side{background:linear-gradient(180deg,#14143a 0%,#1e1b4b 55%,#252266 100%);border-right:0;color:#e0e7ff}
+.brand b{color:#fff}.brand span{color:#a5b4fc}
+.grp{color:#8089c9}
+.nav{color:#d5dbff}
+.nav:hover{background:rgba(255,255,255,.08);color:#fff}
+.nav.on{background:rgba(255,255,255,.14);color:#fff;box-shadow:inset 3px 0 0 var(--t)}
+.nav .ico{background:rgba(255,255,255,.08)}
+.nav svg{stroke:var(--t)}
+.nav.on .ico{background:var(--t)}
+.nav.on svg{stroke:#14143a}
+.t-home{--t:#818cf8}
+.t-notifications{--t:#fbbf24}
+.t-doctors{--t:#38bdf8}
+.t-pharmacies{--t:#22d3ee}
+.t-import{--t:#2dd4bf}
+.t-distributors{--t:#06b6d4}
+.t-commitments{--t:#a78bfa}
+.t-advances{--t:#c084fc}
+.t-statements{--t:#34d399}
+.t-exceptions{--t:#fb923c}
+.t-settlements{--t:#4ade80}
+.t-reports{--t:#60a5fa}
+.t-rules{--t:#818cf8}
+.t-compliance{--t:#f87171}
+.t-team{--t:#f472b6}
+.t-roles{--t:#e879f9}
+.t-ai{--t:#a78bfa}
+.t-audit{--t:#94a3b8}
