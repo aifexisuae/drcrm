@@ -25,7 +25,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
   const admin = supabaseAdmin()   // read-only joins to statement lines the viewer may not hold a statements permission for
   const [{ data: doc }, { data: rule }, { data: com }, { data: sl }, { data: apps }, { data: adjs }, { data: appr }, team] = await Promise.all([
     sb.from('doctors').select('code,name,country,mr_user_id,asm_user_id').eq('id', s.doctor_id).maybeSingle(),
-    sb.from('rule_versions').select('version,business_base,credit_notes_deducted').eq('id', s.rule_version_id).maybeSingle(),
+    supabaseAdmin().from('rule_versions').select('version,business_base,credit_notes_deducted').eq('id', s.rule_version_id).maybeSingle(),
     sb.from('commitments').select('version,percentage').eq('id', s.commitment_id).maybeSingle(),
     sb.from('settlement_lines').select('line_id,pharmacy_id,gross,returns,collected,eligible').eq('settlement_id', id).eq('org_id', org.id),
     sb.from('advance_applications').select('advance_id,amount').eq('settlement_id', id).eq('org_id', org.id),

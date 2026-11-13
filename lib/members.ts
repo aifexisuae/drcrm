@@ -1,11 +1,12 @@
 import 'server-only'
 import type { OrgCtx } from './auth'
+import { supabaseAdmin } from '@/lib/supabase/admin'
 
 export type Person = { id: string; label: string }
 
-/** People in the organisation, for MR/ASM pickers and for showing who did what. Respects RLS. */
+/** People in the organisation, for MR/ASM pickers and for showing who did what. Names are read with the service client so roles without Team access still see who an MR or ASM is; the caller is already a verified member of this organisation. */
 export async function people(ctx: OrgCtx): Promise<Person[]> {
-  const { data } = await ctx.sb
+  const { data } = await supabaseAdmin()
     .from('memberships')
     .select('user_id,profile:profiles!memberships_user_id_fkey(email,full_name)')
     .eq('org_id', ctx.org.id)
