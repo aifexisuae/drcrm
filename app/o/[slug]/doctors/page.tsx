@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { createDoctor, updateDoctor } from './actions'
@@ -62,7 +63,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                     <tr key={d.id} data-status={d.active ? 'active' : 'inactive'}>
                       <td>
                         <div className="ent"><Avatar name={d.name} /><div>
-                          <div className="ent-n">{d.name}</div>
+                          <div className="ent-n"><Link href={`/o/${slug}/doctors/${d.id}`}>{d.name}</Link></div>
                           <div className="ent-s"><span className="mono">{d.code}</span>{d.specialty ? <Tag>{d.specialty}</Tag> : null}</div>
                         </div></div>
                       </td>

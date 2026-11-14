@@ -2,13 +2,13 @@
 
 export type Field =
   | 'invoice_ref' | 'txn_date' | 'pharmacy_name' | 'value' | 'doc_type'
-  | 'pharmacy_tax_id' | 'sku' | 'quantity' | 'line_ref' | 'collected_value'
+  | 'pharmacy_tax_id' | 'sku' | 'quantity' | 'line_ref' | 'collected_value' | 'pharmacy_address'
 
 export const REQUIRED: Field[] = ['invoice_ref', 'txn_date', 'pharmacy_name', 'value']
 export const FIELD_LABEL: Record<Field, string> = {
   invoice_ref: 'Invoice / document no.', txn_date: 'Date', pharmacy_name: 'Pharmacy / customer name', value: 'Value',
   doc_type: 'Document type', pharmacy_tax_id: 'Pharmacy tax ID (GSTIN / TRN)', sku: 'Product / SKU', quantity: 'Quantity',
-  line_ref: 'Line no.', collected_value: 'Collected amount',
+  line_ref: 'Line no.', collected_value: 'Collected amount', pharmacy_address: 'Pharmacy address',
 }
 export type DateOrder = 'dmy' | 'mdy' | 'ymd'
 /** Column index per field. */
@@ -26,6 +26,8 @@ const SYNONYMS: Record<Field, string[]> = {
   quantity: ['qty', 'quantity', 'units', 'qty sold', 'billed qty'],
   line_ref: ['line', 'line no', 'line number', 'sl no', 'sr no', 'item no'],
   collected_value: ['collected', 'collection', 'collected amount', 'receipt', 'amount received', 'received', 'paid amount'],
+  // Last on purpose: columns are claimed in this order, so a name column is never mistaken for an address column.
+  pharmacy_address: ['address', 'customer address', 'pharmacy address', 'party address', 'ship to address', 'billing address', 'outlet address'],
 }
 
 // Distributors abbreviate: "Inv Date", "Cust Name", "Amt". Expand the common ones before comparing.
@@ -156,7 +158,7 @@ export function parseDocType(v: unknown, value: number): DocType {
 
 export type ExtractedLine = {
   line_no: number; doc_type: DocType; invoice_ref: string; line_ref: string; txn_date: string
-  pharmacy_name_raw: string; pharmacy_tax_id_raw: string | null; sku: string | null; quantity: number | null
+  pharmacy_name_raw: string; pharmacy_tax_id_raw: string | null; pharmacy_address_raw: string | null; sku: string | null; quantity: number | null
   /** Invoices are positive. Credit notes, returns and cancellations are stored negative so totals net correctly. */
   value: number; collected_value: number | null; dedupe_key: string
 }
@@ -205,7 +207,7 @@ export function extractLines(opts: {
     seen.set(key, signed)
     lines.push({
       line_no: rowNo, doc_type, invoice_ref: inv, line_ref, txn_date: date, pharmacy_name_raw: name,
-      pharmacy_tax_id_raw: clean(cell(r, 'pharmacy_tax_id')) || null, sku: clean(cell(r, 'sku')) || null,
+      pharmacy_tax_id_raw: clean(cell(r, 'pharmacy_tax_id')) || null, pharmacy_address_raw: clean(cell(r, 'pharmacy_address')) || null, sku: clean(cell(r, 'sku')) || null,
       quantity: parseNumber(cell(r, 'quantity')), value: signed, collected_value: col, dedupe_key: key,
     })
   }

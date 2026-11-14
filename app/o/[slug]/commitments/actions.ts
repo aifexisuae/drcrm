@@ -1,7 +1,10 @@
 'use server'
 import { z } from 'zod'
+import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
+import { storeEvidence } from '@/lib/evidence'
+import { supabaseAdmin } from '@/lib/supabase/admin'
 
 const Date_ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const Propose = z.object({
@@ -22,9 +25,15 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   const { data: last } = await sb.from('commitments').select('version').eq('org_id', org.id).eq('doctor_id', p.data.doctor_id)
     .order('version', { ascending: false }).limit(1).maybeSingle()
   const version = (last?.version ?? 0) + 1
+  // Optional supporting document (signed agreement, approval email). Stored privately and opened through a short-lived link.
+  let document_path: string | null = null
+  const file = fd.get('document')
+  if (file instanceof File && file.size > 0) {
+    try { document_path = await storeEvidence(org.id, `commitment/${p.data.doctor_id}`, file) } catch (e) { back(path, 'error', (e as Error).message) }
+  }
   const { error } = await sb.from('commitments').insert({
     org_id: org.id, doctor_id: p.data.doctor_id, percentage: p.data.percentage, start_date: p.data.start_date,
-    end_date: p.data.end_date ?? null, version, note: p.data.note ?? null,
+    end_date: p.data.end_date ?? null, version, note: p.data.note ?? null, document_path,
   })
   if (error) back(path, 'error', friendly(error.message))
   back(path, 'ok', `Version ${version} proposed. A second person with approval rights must approve it.`)
@@ -60,4 +69,18 @@ export async function withdrawCommitment(slug: string, fd: FormData) {
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted, already decided, or not found.')
   back(path, 'ok', 'Proposal withdrawn.')
+}
+
+export async function openCommitmentDocument(slug: string, fd: FormData) {
+  const path = `/o/${slug}/commitments`
+  const { sb, org } = await loadOrg(slug, path)
+  const id = z.string().uuid().safeParse(fd.get('id'))
+  if (!id.success) back(path, 'error', 'Invalid input.')
+  // Reading the row through the user's own session applies the same doctor-scope rules as the commitment itself.
+  const { data: c } = await sb.from('commitments').select('id,document_path').eq('id', id.data).eq('org_id', org.id).maybeSingle()
+  if (!c?.document_path) back(path, 'error', 'No document attached.')
+  const { data, error } = await supabaseAdmin().storage.from('statements').createSignedUrl(c.document_path, 60)
+  if (error || !data) back(path, 'error', 'Could not open the file.')
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'download', p_entity: 'commitments', p_entity_id: c.id, p_details: { kind: 'document' } })
+  redirect(data.signedUrl)
 }

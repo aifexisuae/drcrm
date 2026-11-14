@@ -110,7 +110,7 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
 
   // Matching reference data and the organisation's confidence threshold.
   const [{ data: phs }, { data: als }, { data: rule }] = await Promise.all([
-    admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active').eq('org_id', org.id),
+    admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id),
     admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id),
     admin.from('rule_versions').select('match_threshold').eq('org_id', org.id).eq('status', 'active').maybeSingle(),
   ])

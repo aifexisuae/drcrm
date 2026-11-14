@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { parseCsv, detectHeaderRow, autoMap, missingRequired, parseDate, parseNumber, parseDocType, extractLines, mapFromSaved, toSavedMap } from '../../lib/statements/parse'
-import { buildIndex, matchPharmacy, similarity, type Pharmacy } from '../../lib/statements/match'
+import { addressSimilarity, buildIndex, matchPharmacy, similarity, type Pharmacy } from '../../lib/statements/match'
 
 describe('header recognition', () => {
   it('understands the abbreviations distributors use', () => {
@@ -130,5 +130,30 @@ describe('pharmacy matching', () => {
   it('scores shared distinctive words highly and generic words not at all', () => {
     expect(similarity('Al Noor Pharmacy', 'Al Noor Medical Store')).toBeGreaterThan(85)
     expect(similarity('Green Pharmacy', 'Blue Pharmacy')).toBeLessThan(60)
+  })
+})
+
+describe('address as a tie-breaker', () => {
+  const twins: Pharmacy[] = [
+    { id: 'N1', registered_name: 'Al Noor Pharmacy', trading_name: null, tax_id: null, active: true, address: 'Shop 4, Corniche Road, Mumbai 400001' },
+    { id: 'N2', registered_name: 'Al Noor Pharmacy', trading_name: null, tax_id: null, active: true, address: '12 Station Road, Pune 411001' },
+  ]
+  const idx = buildIndex(twins, [])
+  it('separates two pharmacies with the same name by address', () => {
+    expect(matchPharmacy(idx, 'Al Noor Pharmacy', null, 85, 'Corniche Rd, Mumbai - 400001')).toMatchObject({ status: 'matched', pharmacyId: 'N1', method: 'fuzzy' })
+    expect(matchPharmacy(idx, 'Al Noor Pharmacy', null, 85, 'Station Road Pune 411001')).toMatchObject({ status: 'matched', pharmacyId: 'N2' })
+  })
+  it('still sends the line to a person when there is no address or it fits neither', () => {
+    expect(matchPharmacy(idx, 'Al Noor Pharmacy', null, 85)).toMatchObject({ status: 'exception', kind: 'conflict' })
+    expect(matchPharmacy(idx, 'Al Noor Pharmacy', null, 85, 'Somewhere Else, Delhi 110001')).toMatchObject({ status: 'exception', kind: 'conflict' })
+  })
+  it('does not let the address override a clear name match', () => {
+    const one = buildIndex([twins[0]], [])
+    expect(matchPharmacy(one, 'Al Noor Pharmacy', null, 85, 'Totally different address 999999')).toMatchObject({ status: 'matched', pharmacyId: 'N1', method: 'alias' })
+  })
+  it('scores the same place high and different PIN codes low', () => {
+    expect(addressSimilarity('Shop 4 Corniche Road Mumbai 400001', 'Corniche Rd, Mumbai 400001')).toBeGreaterThanOrEqual(90)
+    expect(addressSimilarity('Corniche Road Mumbai 400001', 'Corniche Road Mumbai 400099')).toBeLessThanOrEqual(40)
+    expect(addressSimilarity(null, 'x')).toBe(0)
   })
 })
