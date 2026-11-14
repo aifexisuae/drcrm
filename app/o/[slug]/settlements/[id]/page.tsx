@@ -5,6 +5,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { people, nameOf } from '@/lib/members'
 import { day, money, when } from '@/lib/format'
 import { AiButton } from '@/components/AiButton'
+import { ProductWiseTable } from '@/components/ProductWiseTable'
+import { aggregateProductWise, type PwLine } from '@/lib/statements/productwise'
 import {
   recalculate, submitSettlement, returnToDraft, voidSettlement, verifySettlement, approveSettlement, holdSettlement, releaseSettlement,
   authorisePayment, recordPayment, proposeAdjustment, decideAdjustment, openEvidence,
@@ -36,9 +38,19 @@ export default async function SettlementDetail({ params, searchParams }: { param
   ])
   const lineIds = (sl ?? []).map(l => l.line_id)
   const lineInfo: Record<string, { invoice_ref: string; txn_date: string; doc_type: string }> = {}
+  const pwLines: PwLine[] = []
   for (let i = 0; i < lineIds.length; i += 200) {
-    const { data } = await admin.from('statement_lines').select('id,invoice_ref,txn_date,doc_type').in('id', lineIds.slice(i, i + 200))
-    for (const l of data ?? []) lineInfo[l.id] = l
+    const { data } = await admin.from('statement_lines').select('id,invoice_ref,txn_date,doc_type,product_id,pharmacy_id,distributor_id,quantity,free_quantity,ptr_value,nrv_value').in('id', lineIds.slice(i, i + 200))
+    for (const l of data ?? []) { lineInfo[l.id] = l; if (l.product_id) pwLines.push(l as PwLine) }
+  }
+  const pw = aggregateProductWise(pwLines)
+  const pwProducts: Record<string, { code: string; name: string; pack: string | null }> = {}
+  const pwDists: Record<string, string> = {}
+  if (pw.rows.length) {
+    const { data: pp } = await admin.from('products').select('id,code,name,pack').eq('org_id', org.id).in('id', [...new Set(pw.rows.map(r => r.product_id))].slice(0, 1000))
+    for (const p of pp ?? []) pwProducts[p.id] = { code: p.code, name: p.name, pack: p.pack }
+    const { data: dd } = await admin.from('distributors').select('id,name').eq('org_id', org.id)
+    for (const d of dd ?? []) pwDists[d.id] = d.name
   }
   const phIds = [...new Set((sl ?? []).map(l => l.pharmacy_id))]
   const { data: phs } = phIds.length ? await sb.from('pharmacies').select('id,registered_name').in('id', phIds) : { data: [] as { id: string; registered_name: string }[] }
@@ -193,6 +205,14 @@ export default async function SettlementDetail({ params, searchParams }: { param
           {(sl?.length ?? 0) > 500 && <small>First 500 shown. The CSV has every line.</small>}
         </details>
       </div>
+
+      {pw.rows.length > 0 && (
+        <div className="card scroll">
+          <h2>Product-wise purchase</h2>
+          <p className="sub">The products behind this settlement’s business, from stock and sale statements. Free quantity is shown for information and is not counted in the payable.</p>
+          <ProductWiseTable rows={pw.rows} totals={pw.totals} products={pwProducts} pharmacies={Object.fromEntries((phs ?? []).map(p => [p.id, p.registered_name]))} distributors={pwDists} currency={cur} />
+        </div>
+      )}
 
       <div className="card scroll">
         <h2>Advances deducted</h2>

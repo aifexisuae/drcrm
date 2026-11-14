@@ -12,6 +12,7 @@ import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, autoMap, detectHeaderRow, extractLines, missingRequired, toSavedMap, type ColumnMap, type DateOrder, type Field } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
+import { SS_LABEL, SS_SYSTEM_PROMPT, detectSsHeader, extractStockSale, missingSs, ssRowsToCsv, verifySsRows, type SsAiRow, type SsField, type SsMap } from '@/lib/statements/stocksale'
 
 const BUCKET = 'statements'
 const MAX_BYTES = 4 * 1024 * 1024
@@ -27,6 +28,8 @@ const Upload = z.object({
   distributor_id: z.string().uuid(),
   period_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   period_end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  kind: z.enum(['invoice', 'stock_sale']).default('invoice'),
+  value_basis: z.enum(['ptr', 'nrv']).default('ptr'),
 })
 
 export async function uploadStatement(slug: string, fd: FormData) {
@@ -57,7 +60,7 @@ export async function uploadStatement(slug: string, fd: FormData) {
   const id = randomUUID()
   const { error } = await sb.from('statement_files').insert({
     id, org_id: org.id, distributor_id: p.data.distributor_id, filename: file.name, storage_path, sha256: sha,
-    period_start: p.data.period_start, period_end: p.data.period_end,
+    period_start: p.data.period_start, period_end: p.data.period_end, kind: p.data.kind, value_basis: p.data.kind === 'stock_sale' ? p.data.value_basis : 'ptr',
     status: kind === 'pdf' ? 'needs_review' : 'uploaded',
     error: kind === 'pdf' ? 'This is a PDF. Use “Read PDF with AI” on the next screen to turn it into rows you can review.' : null,
   })
@@ -79,24 +82,55 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
   if (kindOf(file.filename) === 'pdf') back(path, 'error', 'Read the PDF with AI first, then confirm the columns.')
 
   const raw = fields(fd)
+  const stock = file.kind === 'stock_sale'
   const order = MapForm.parse({ date_order: raw.date_order }).date_order as DateOrder
   const map: ColumnMap = {}
-  for (const f of Object.keys(FIELD_LABEL) as Field[]) {
-    const v = raw[`col_${f}`]
-    if (v !== undefined && /^\d+$/.test(v)) map[f] = Number(v)
+  const ssMap: SsMap = {}
+  if (stock) {
+    for (const f of Object.keys(SS_LABEL) as SsField[]) { const v = raw[`col_${f}`]; if (v !== undefined && /^\d+$/.test(v)) ssMap[f] = Number(v) }
+    const miss = missingSs(ssMap)
+    if (miss.length) back(path, 'error', `Choose a column for: ${miss.map(m => SS_LABEL[m]).join(', ')}.`)
+  } else {
+    for (const f of Object.keys(FIELD_LABEL) as Field[]) {
+      const v = raw[`col_${f}`]
+      if (v !== undefined && /^\d+$/.test(v)) map[f] = Number(v)
+    }
+    const missing = missingRequired(map)
+    if (missing.length) back(path, 'error', `Choose a column for: ${missing.map(m => FIELD_LABEL[m]).join(', ')}.`)
   }
-  const missing = missingRequired(map)
-  if (missing.length) back(path, 'error', `Choose a column for: ${missing.map(m => FIELD_LABEL[m]).join(', ')}.`)
 
   const admin = supabaseAdmin()
   const dl = await admin.storage.from(BUCKET).download(file.storage_path)
   if (dl.error || !dl.data) back(path, 'error', 'Could not read the stored file.')
   let rows: unknown[][]
   try { rows = await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename) } catch (e) { back(path, 'error', (e as Error).message) }
-  const headerIdx = Number(raw.header_row ?? detectHeaderRow(rows.map(r => r.map(String))))
+  const headerIdx = Number(raw.header_row ?? (stock ? detectSsHeader(rows.map(r => r.map(String))) : detectHeaderRow(rows.map(r => r.map(String)))))
   if (!(headerIdx >= 0)) back(path, 'error', 'Could not find the header row.')
 
-  const ex = extractLines({ rows, headerIdx, map, dateOrder: order, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end })
+  let ex: { lines: (ReturnType<typeof extractLines>['lines'][number] | ReturnType<typeof extractStockSale>['lines'][number])[]; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
+  if (stock) {
+    // Values come from the product master. If any product or price is missing, nothing is saved, so no business is silently left out.
+    const [{ data: prods }, { data: prs }] = await Promise.all([
+      admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id),
+      admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', org.id),
+    ])
+    const r = extractStockSale({
+      rows, headerIdx, map: ssMap, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end,
+      products: (prods ?? []).map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
+      prices: (prs ?? []).map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
+      basis: file.value_basis === 'nrv' ? 'nrv' : 'ptr',
+    })
+    if (r.problem.unknown.length || r.problem.noPrice.length) {
+      const parts = [
+        r.problem.unknown.length ? `${r.problem.unknown.length} product(s) are not in the product list: ${r.problem.unknown.slice(0, 12).join(', ')}${r.problem.unknown.length > 12 ? ', …' : ''}.` : '',
+        r.problem.noPrice.length ? `No price is in force on ${file.period_end} for: ${r.problem.noPrice.slice(0, 12).join(', ')}.` : '',
+      ].filter(Boolean).join(' ')
+      back(path, 'error', `Nothing was imported. ${parts} Add or import them under Products, then extract again.`)
+    }
+    ex = { lines: r.lines, issues: r.issues, duplicates: [] }
+  } else {
+    ex = extractLines({ rows, headerIdx, map, dateOrder: order, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end })
+  }
 
   // Lines already imported from another file (overlapping periods) are duplicates, never counted twice.
   const keys = ex.lines.map(l => l.dedupe_key)
@@ -140,7 +174,15 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
   ].filter(Boolean).join(' · ')
   const status = lineRows.length === 0 ? 'failed' : (skipped || ex.duplicates.length) ? 'needs_review' : 'extracted'
   await sb.from('statement_files').update({ status, row_count: lineRows.length, error: summary || null }).eq('id', file.id)
-  await admin.from('distributors').update({ statement_map: toSavedMap(rows[headerIdx].map(String), map, order) }).eq('id', file.distributor_id).eq('org_id', org.id)
+  {
+    const hdr = rows[headerIdx].map(String)
+    const { data: cur } = await admin.from('distributors').select('statement_map').eq('id', file.distributor_id).eq('org_id', org.id).maybeSingle()
+    const old = (cur?.statement_map ?? {}) as Record<string, unknown>
+    const next = stock
+      ? { ...old, ss: { headers: Object.fromEntries(Object.entries(ssMap).filter(([, i]) => i !== undefined).map(([f, i]) => [f, hdr[i as number]])) } }
+      : { ...toSavedMap(hdr, map, order), ...(old.ss ? { ss: old.ss } : {}) }
+    await admin.from('distributors').update({ statement_map: next }).eq('id', file.distributor_id).eq('org_id', org.id)
+  }
   if (!lineRows.length) back(path, 'error', 'No usable rows were found. ' + (summary || 'Check the column mapping.'))
   back(path, 'ok', `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions.`)
 }
@@ -175,7 +217,7 @@ export async function convertPdf(slug: string, fileId: string) {
   const { chunks, truncated } = chunkText(text)
   const results = await Promise.all(chunks.map(c => runAI({
     orgId: org.id, userId: user.id, purpose: 'statement_pdf', light: true,
-    messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt(c) }],
+    messages: [{ role: 'system', content: file.kind === 'stock_sale' ? SS_SYSTEM_PROMPT : SYSTEM_PROMPT }, { role: 'user', content: userPrompt(c) }],
   })))
   const failed = results.filter(r => !r.ok).length
   if (failed === results.length) {
@@ -183,12 +225,14 @@ export async function convertPdf(slug: string, fileId: string) {
     back(path, 'error', 'No AI model could read the PDF. ' + why.slice(0, 250))
   }
   const proposed = results.flatMap(r => (r.ok ? parseAiRows(r.text ?? '') : []))
-  const { ok, rejected } = verifyRows(proposed, text)
+  const stockPdf = file.kind === 'stock_sale'
+  const { ok, rejected } = stockPdf ? verifySsRows(proposed as unknown as SsAiRow[], text) : verifyRows(proposed, text)
   if (!ok.length) back(path, 'error', 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.')
+  const csvBody = stockPdf ? ssRowsToCsv(ok as SsAiRow[]) : rowsToCsv(ok as ReturnType<typeof verifyRows>['ok'])
 
   const csvName = `${file.filename}.extracted.csv`
   const csvPath = `${org.id}/${String(file.sha256).slice(0, 16)}/${csvName.replace(/[^A-Za-z0-9._-]+/g, '_')}`
-  const up = await admin.storage.from(BUCKET).upload(csvPath, Buffer.from(rowsToCsv(ok), 'utf8'), { contentType: 'text/csv', upsert: true })
+  const up = await admin.storage.from(BUCKET).upload(csvPath, Buffer.from(csvBody, 'utf8'), { contentType: 'text/csv', upsert: true })
   if (up.error) back(path, 'error', 'Could not store the converted rows: ' + up.error.message)
   const note = [
     `Read from the PDF with AI: ${ok.length} row(s) kept.`,

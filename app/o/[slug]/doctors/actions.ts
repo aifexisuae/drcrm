@@ -8,6 +8,7 @@ const Create = z.object({
   name: z.string().min(2).max(120),
   specialty: z.string().max(80).optional(),
   territory: z.string().max(80).optional(),
+  scheme: z.string().max(40).optional(),
   mr_user_id: z.string().uuid().optional(),
   asm_user_id: z.string().uuid().optional(),
 })
@@ -25,7 +26,7 @@ export async function createDoctor(slug: string, fd: FormData) {
   }
   const { error } = await sb.from('doctors').insert({
     org_id: org.id, code, name: p.data.name, specialty: p.data.specialty ?? null, country: org.country,
-    territory: p.data.territory ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory ?? null, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
   })
   if (error) back(path, 'error', friendly(error.message, { 'doctors_org_id_code_key': `Code ${code} is already used. Enter a different code.` }))
   back(path, 'ok', `Doctor ${p.data.name} added (${code}).`)
@@ -34,6 +35,7 @@ export async function createDoctor(slug: string, fd: FormData) {
 const Update = z.object({
   id: z.string().uuid(),
   territory: z.string().max(80).optional(),
+  scheme: z.string().max(40).optional(),
   mr_user_id: z.string().uuid().optional(),
   asm_user_id: z.string().uuid().optional(),
   active: z.enum(['true', 'false']),
@@ -45,7 +47,7 @@ export async function updateDoctor(slug: string, fd: FormData) {
   const p = Update.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Invalid input.')
   const { error, count } = await sb.from('doctors').update({
-    territory: p.data.territory ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory ?? null, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
     active: p.data.active === 'true',
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))

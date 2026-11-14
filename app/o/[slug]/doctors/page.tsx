@@ -12,7 +12,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   requirePerm(ctx, 'doctors.view')
   const manage = can(ctx, 'doctors.manage')
   const [{ data: docs }, team] = await Promise.all([
-    ctx.sb.from('doctors').select('id,code,name,specialty,territory,mr_user_id,asm_user_id,active').eq('org_id', ctx.org.id).order('code'),
+    ctx.sb.from('doctors').select('id,code,name,specialty,territory,scheme,mr_user_id,asm_user_id,active').eq('org_id', ctx.org.id).order('code'),
     people(ctx),
   ])
   const picker = (name: string, def?: string | null) => (
@@ -42,6 +42,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
               <label className="lbl">Code<input className="fld" name="code" placeholder="auto (DR-0001)" /></label>
               <label className="lbl">Specialty<input className="fld" name="specialty" placeholder="optional" /></label>
               <label className="lbl">Territory<input className="fld" name="territory" placeholder="optional" /></label>
+              <label className="lbl">Scheme<input className="fld" name="scheme" placeholder="e.g. 10+2" /></label>
             </div>
             <div className="row" style={{ marginTop: 14 }}>
               <label className="lbl">Medical representative{picker('mr_user_id')}</label>
@@ -57,7 +58,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
             <TableSearch placeholder="Search name, code or territory" statuses={['active', 'inactive']} />
             <div className="scroll">
               <table>
-                <thead><tr><th>Doctor</th><th>Territory</th><th>MR</th><th>ASM</th><th>Status</th>{manage && <th />}</tr></thead>
+                <thead><tr><th>Doctor</th><th>Territory</th><th>Scheme</th><th>MR</th><th>ASM</th><th>Status</th>{manage && <th />}</tr></thead>
                 <tbody>
                   {docs.map(d => (
                     <tr key={d.id} data-status={d.active ? 'active' : 'inactive'}>
@@ -68,6 +69,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                         </div></div>
                       </td>
                       <td>{d.territory ? <span className="loc"><PinIcon />{d.territory}</span> : <span className="muted">—</span>}</td>
+                      <td>{d.scheme ? <span className="chip">{d.scheme}</span> : <span className="muted">—</span>}</td>
                       <td><Who label={nameOf(team, d.mr_user_id)} /></td>
                       <td><Who label={nameOf(team, d.asm_user_id)} /></td>
                       <td><span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'Active' : 'Inactive'}</span></td>
@@ -78,6 +80,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                             <form className="pane" action={updateDoctor.bind(null, slug)}>
                               <input type="hidden" name="id" value={d.id} />
                               <label className="lbl">Territory<input className="fld" name="territory" defaultValue={d.territory ?? ''} placeholder="territory" /></label>
+                              <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={d.scheme ?? ''} placeholder="e.g. 10+2" /></label>
                               <label className="lbl">Medical representative{picker('mr_user_id', d.mr_user_id)}</label>
                               <label className="lbl">Area sales manager{picker('asm_user_id', d.asm_user_id)}</label>
                               <label className="lbl">Status<select className="fld" name="active" defaultValue={String(d.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>

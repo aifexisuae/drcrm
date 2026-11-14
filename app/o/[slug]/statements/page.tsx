@@ -13,7 +13,7 @@ export default async function Statements({ params, searchParams }: { params: Pro
   requirePerm(ctx, 'statements.view')
   const upload = can(ctx, 'statements.upload')
   const [{ data: files }, { data: dists }, team] = await Promise.all([
-    ctx.sb.from('statement_files').select('id,distributor_id,filename,period_start,period_end,status,row_count,uploaded_by,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200),
+    ctx.sb.from('statement_files').select('id,distributor_id,filename,period_start,period_end,status,row_count,uploaded_by,created_at,kind').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200),
     ctx.sb.from('distributors').select('id,name,active').eq('org_id', ctx.org.id).order('name'),
     people(ctx),
   ])
@@ -36,6 +36,18 @@ export default async function Statements({ params, searchParams }: { params: Pro
                     {dists?.filter(d => d.active).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                 </label>
+                <label className="lbl">Statement type
+                  <select className="fld" name="kind" defaultValue="invoice">
+                    <option value="invoice">Invoices and credit notes</option>
+                    <option value="stock_sale">Stock and sale (product-wise, with free quantity)</option>
+                  </select>
+                </label>
+                <label className="lbl">Value for stock and sale
+                  <select className="fld" name="value_basis" defaultValue="ptr">
+                    <option value="ptr">PTR (sale qty × PTR)</option>
+                    <option value="nrv">NRV (sale qty × NRV)</option>
+                  </select>
+                </label>
                 <label className="lbl">Period from<input className="fld" type="date" name="period_start" required /></label>
                 <label className="lbl">Period to<input className="fld" type="date" name="period_end" required /></label>
               </div>
@@ -54,7 +66,7 @@ export default async function Statements({ params, searchParams }: { params: Pro
             <tbody>
               {files.map(x => (
                 <tr key={x.id}>
-                  <td>{x.filename}</td><td>{dn(x.distributor_id)}</td><td>{day(x.period_start)} – {day(x.period_end)}</td>
+                  <td>{x.filename}{x.kind === 'stock_sale' ? <><br /><small>Stock and sale</small></> : null}</td><td>{dn(x.distributor_id)}</td><td>{day(x.period_start)} – {day(x.period_end)}</td>
                   <td><span className={chip(x.status)}>{x.status.replace('_', ' ')}</span></td>
                   <td>{x.row_count ?? '—'}</td>
                   <td>{when(x.created_at)}<br /><small>{nameOf(team, x.uploaded_by)}</small></td>

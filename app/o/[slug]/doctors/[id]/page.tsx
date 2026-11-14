@@ -4,6 +4,8 @@ import { loadOrg, can, requirePerm } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, money, today } from '@/lib/format'
 import { Avatar, Tag, Who } from '@/components/ui'
+import { ProductWiseTable } from '@/components/ProductWiseTable'
+import { loadProductWise } from '@/lib/productwise'
 
 const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
 const chip = (st: string) => (st === 'paid' || st === 'approved' ? 'chip green' : st === 'on_hold' ? 'chip red' : st === 'void' ? 'chip' : 'chip amber')
@@ -11,14 +13,15 @@ const n = (v: unknown) => Number(v ?? 0)
 const r2 = (x: number) => Math.round(x * 100) / 100
 
 /** One doctor, every period: commitments, pharmacy links, advances with a running balance, and each settlement. */
-export default async function DoctorLedger({ params }: { params: Promise<{ slug: string; id: string }> }) {
+export default async function DoctorLedger({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
+  const q = await searchParams
   const ctx = await loadOrg(slug, `/o/${slug}/doctors/${id}`)
   requirePerm(ctx, 'doctors.view')
   const { sb, org } = ctx
   const cur = String(org.reporting_currency)
   // Row-level security already limits an ASM or MR to their own doctors, so an unassigned doctor is simply not found.
-  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,country,mr_user_id,asm_user_id,active').eq('id', id).eq('org_id', org.id).maybeSingle()
+  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,scheme,country,mr_user_id,asm_user_id,active').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!doc) notFound()
 
   const [commits, maps, phs, advs, sets, team] = await Promise.all([
@@ -30,6 +33,8 @@ export default async function DoctorLedger({ params }: { params: Promise<{ slug:
     people(ctx),
   ])
 
+  const dateOk = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
+  const pw = can(ctx, 'settlements.view') ? await loadProductWise(ctx, id, dateOk(q.from), dateOk(q.to)) : null
   const advIds = (advs.data ?? []).map(a => a.id)
   const apps = advIds.length ? (await sb.from('advance_applications').select('advance_id,settlement_id,amount').eq('org_id', org.id).in('advance_id', advIds)).data ?? [] : []
   const setById = new Map((sets.data ?? []).map(s => [s.id, s]))
@@ -66,6 +71,7 @@ export default async function DoctorLedger({ params }: { params: Promise<{ slug:
             {doc.specialty ? <Tag>{doc.specialty}</Tag> : null}
             <span className={doc.active ? 'chip green' : 'chip'}>{doc.active ? 'Active' : 'Inactive'}</span>
             {doc.territory ? <span className="chip blue">{doc.territory}</span> : null}
+            {doc.scheme ? <span className="chip amber">Scheme {doc.scheme}</span> : null}
             <span className="muted">MR</span> <Who label={nameOf(team, doc.mr_user_id)} /> <span className="muted">ASM</span> <Who label={nameOf(team, doc.asm_user_id)} />
           </div>
         </div>
@@ -80,6 +86,20 @@ export default async function DoctorLedger({ params }: { params: Promise<{ slug:
         {sets.data && <div className="kpi"><div className="l">Paid so far</div><div className="v">{money(r2(tot.paid), cur)}</div></div>}
         {commits.data && <div className="kpi"><div className="l">Current commitment</div><div className="v">{current ? `${n(current.percentage)}%` : '—'}</div></div>}
       </div>
+
+      {pw && (
+        <div className="card scroll">
+          <h2>Product-wise purchase</h2>
+          <p className="sub">What this doctor’s mapped chemists bought and received free, by product, from stock and sale statements. Values use the price in force at the end of the period. Free quantity is shown for information and is not counted in the payable.</p>
+          <form method="get" className="row" style={{ marginBottom: 12 }}>
+            <label className="lbl">From<input className="fld" type="date" name="from" defaultValue={pw.from} /></label>
+            <label className="lbl">To<input className="fld" type="date" name="to" defaultValue={pw.to} /></label>
+            <button className="btn auto" type="submit">Show</button>
+          </form>
+          {!pw.hasData ? <div className="empty">No stock and sale data for this doctor’s approved chemists{pw.from ? ` between ${day(pw.from)} and ${day(pw.to)}` : ' yet'}.</div>
+            : <ProductWiseTable rows={pw.rows} totals={pw.totals} products={pw.products} pharmacies={pw.pharmacies} distributors={pw.distributors} currency={cur} />}
+        </div>
+      )}
 
       {sets.data && (
         <div className="card scroll">

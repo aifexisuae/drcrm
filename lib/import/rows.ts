@@ -1,7 +1,7 @@
 // Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
 import { normalizeName } from '../forms'
 
-export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors'
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products'
 export const MAX_IMPORT_ROWS = 5000
 
 type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
@@ -11,7 +11,8 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'code', label: 'Code', synonyms: ['code', 'doctor code', 'dr code'], example: 'DR-0001' },
     { key: 'name', label: 'Name', required: true, synonyms: ['name', 'doctor name', 'doctor'], example: 'Dr Layla Hassan' },
     { key: 'specialty', label: 'Specialty', synonyms: ['specialty', 'speciality'], example: 'Cardiology' },
-    { key: 'territory', label: 'Territory', synonyms: ['territory', 'area', 'region'], example: 'Abu Dhabi' },
+    { key: 'territory', label: 'Territory', synonyms: ['territory', 'area', 'region', 'place', 'town', 'city'], example: 'Abu Dhabi' },
+    { key: 'scheme', label: 'Scheme', synonyms: ['scheme', 'scheme (buy+free)'], example: '10+2' },
     { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'AE' },
     { key: 'mr_email', label: 'MR email', synonyms: ['mr email', 'mr', 'mr login'], example: 'mr@nemus.com' },
     { key: 'asm_email', label: 'ASM email', synonyms: ['asm email', 'asm', 'asm login'], example: 'asm@nemus.com' },
@@ -30,6 +31,15 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'IN' },
     { key: 'tax_id_type', label: 'Tax ID type', synonyms: ['tax id type', 'tax type'], example: 'GSTIN' },
     { key: 'tax_id', label: 'Tax ID', synonyms: ['tax id', 'tax no', 'trn', 'gstin', 'vat'], example: '' },
+  ] },
+  products: { columns: [
+    { key: 'code', label: 'Code', synonyms: ['code', 'product code', 'item code', 'sku'], example: 'PR-0001' },
+    { key: 'name', label: 'Name', required: true, synonyms: ['name', 'product', 'product name', 'item', 'item name'], example: 'Alocerene Bar' },
+    { key: 'pack', label: 'Pack', synonyms: ['pack', 'pack size', 'packing'], example: '100g' },
+    { key: 'nrv', label: 'NRV', required: true, synonyms: ['nrv', 'net realisable value', 'net realizable value'], example: '132.79' },
+    { key: 'ptr', label: 'PTR', required: true, synonyms: ['ptr', 'price to retailer'], example: '169.49' },
+    { key: 'valid_from', label: 'Valid from', synonyms: ['valid from', 'from', 'effective from', 'effective date', 'start date'], example: '2026-10-01' },
+    { key: 'aliases', label: 'Aliases (separate with ;)', synonyms: ['aliases', 'alias', 'other names'], example: 'Alocerene Bar-100 Gm' },
   ] },
   mappings: { columns: [
     { key: 'doctor_code', label: 'Doctor code', required: true, synonyms: ['doctor code', 'dr code', 'doctor'], example: 'DR-0001' },

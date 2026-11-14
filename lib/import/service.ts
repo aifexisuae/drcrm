@@ -3,6 +3,8 @@ import type { OrgCtx } from '@/lib/auth'
 import { normalizeName } from '@/lib/forms'
 import { readTable, kindOf } from '@/lib/statements/read'
 import { parseTable, parseDay, nextCodes, type Kind, type RowErr } from './rows'
+import { parseNumber } from '@/lib/statements/parse'
+import { priceDate } from '@/lib/statements/stocksale'
 
 export type ImportResult = { dry: boolean; kind: Kind; total: number; created: number; skipped: number; errors: RowErr[]; fatal?: string }
 
@@ -67,7 +69,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       let mr: string | null = null, asm: string | null = null
       if (v.mr_email) { mr = byEmail.get(v.mr_email.toLowerCase()) ?? null; if (!mr) { skip(row, `MR ${v.mr_email} is not a user in this organisation.`); continue } }
       if (v.asm_email) { asm = byEmail.get(v.asm_email.toLowerCase()) ?? null; if (!asm) { skip(row, `ASM ${v.asm_email} is not a user in this organisation.`); continue } }
-      good.push({ row, needsCode: !code, rec: { org_id: org.id, code: code || null, name: v.name, specialty: v.specialty || null, territory: v.territory || null, country, mr_user_id: mr, asm_user_id: asm } })
+      good.push({ row, needsCode: !code, rec: { org_id: org.id, code: code || null, name: v.name, specialty: v.specialty || null, territory: v.territory || null, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
     }
     const gen = nextCodes('DR', new Set([...taken, ...seen]), good.filter(g => g.needsCode).length)
     let gi = 0
@@ -126,6 +128,53 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     }
     if (!dry) created = (await insertChunks(good.map(g => g.rec), 'distributors', ctx, i => good[i].row, errors)).length
     else created = good.length
+  }
+
+  if (kind === 'products') {
+    const existing = await all<{ id: string; code: string; name: string; pack: string | null }>((a, b) => sb.from('products').select('id,code,name,pack').eq('org_id', org.id).order('id').range(a, b))
+    const prices = await all<{ product_id: string; valid_from: string }>((a, b) => sb.from('product_prices').select('product_id,valid_from').eq('org_id', org.id).order('id').range(a, b))
+    const byCode = new Map(existing.map(p => [p.code.toLowerCase(), p.id]))
+    const byName = new Map(existing.map(p => [normalizeName(`${p.name} ${p.pack ?? ''}`), p.id]))
+    const taken = new Set(existing.map(p => p.code.toLowerCase()))
+    const havePrice = new Set(prices.map(p => `${p.product_id}|${p.valid_from}`))
+    const newKey = new Set<string>()
+    type G = { row: number; code: string | null; name: string; pack: string | null; aliases: string[]; existingId: string | null; nrv: number; ptr: number; from: string }
+    const good: G[] = []
+    for (const { row, v } of parsed.rows) {
+      const nrv = parseNumber(v.nrv), ptr = parseNumber(v.ptr)
+      if (nrv === null || nrv < 0) { skip(row, `NRV “${v.nrv}” is not a valid amount.`); continue }
+      if (ptr === null || ptr < 0) { skip(row, `PTR “${v.ptr}” is not a valid amount.`); continue }
+      const from = priceDate(v.valid_from)
+      if (!from) { skip(row, `“${v.valid_from}” is not a valid date. Use 2026-10-01 or 01/10/2026.`); continue }
+      const nameKey = normalizeName(`${v.name} ${v.pack}`)
+      const existingId = (v.code && byCode.get(v.code.toLowerCase())) || byName.get(nameKey) || null
+      if (!existingId && v.code && taken.has(v.code.toLowerCase())) { skip(row, `Code ${v.code} already exists.`); continue }
+      if (existingId && havePrice.has(`${existingId}|${from}`)) { skip(row, 'A price for this product and date already exists.'); continue }
+      const dupKey = `${existingId ?? (v.code || nameKey)}|${from}`
+      if (newKey.has(dupKey)) { skip(row, 'This product and date appear twice in the file.'); continue }
+      newKey.add(dupKey)
+      const aliases = v.aliases.split(/[;|]/).map(s => s.trim()).filter(Boolean)
+      good.push({ row, code: v.code || null, name: v.name, pack: v.pack || null, aliases, existingId, nrv, ptr, from })
+    }
+    // Rows for the same new product (same code or name+pack) share one product record.
+    const fresh = new Map<string, G>()
+    for (const g of good.filter(g => !g.existingId)) { const k = g.code?.toLowerCase() ?? normalizeName(`${g.name} ${g.pack ?? ''}`); if (!fresh.has(k)) fresh.set(k, g) }
+    const gen = nextCodes('PR', new Set([...taken, ...[...fresh.values()].flatMap(g => (g.code ? [g.code.toLowerCase()] : []))]), [...fresh.values()].filter(g => !g.code).length)
+    let gi = 0
+    for (const g of fresh.values()) if (!g.code) g.code = gen[gi++]
+    if (dry) created = good.length
+    else {
+      const list = [...fresh.values()]
+      const made = await insertChunks(list.map(g => ({ org_id: org.id, code: g.code, name: g.name, pack: g.pack, aliases: g.aliases })), 'products', ctx, i => list[i].row, errors)
+      const idOf = new Map<string, string>()
+      for (const m of made) { const g = list[m.i]; idOf.set(g.code!.toLowerCase(), m.id); idOf.set(normalizeName(`${g.name} ${g.pack ?? ''}`), m.id) }
+      const priceRows = good.flatMap(g => {
+        const id = g.existingId ?? idOf.get(g.code?.toLowerCase() ?? '') ?? idOf.get(normalizeName(`${g.name} ${g.pack ?? ''}`))
+        if (!id) return []
+        return [{ row: g.row, rec: { org_id: org.id, product_id: id, valid_from: g.from, nrv: g.nrv, ptr: g.ptr } }]
+      })
+      created = (await insertChunks(priceRows.map(r => r.rec), 'product_prices', ctx, i => priceRows[i].row, errors)).length
+    }
   }
 
   if (kind === 'mappings') {

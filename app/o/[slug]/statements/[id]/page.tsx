@@ -5,11 +5,14 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { day, money } from '@/lib/format'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
+import { SS_LABEL, SS_REQUIRED, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
+import { normHeader } from '@/lib/statements/parse'
 import { extractStatement, downloadOriginal, convertPdf } from '../actions'
 
 export const maxDuration = 60
 
 const FIELDS = Object.keys(FIELD_LABEL) as Field[]
+const SS_FIELDS = Object.keys(SS_LABEL) as SsField[]
 const mchip = (s: string) => s === 'matched' ? 'chip green' : s === 'exception' ? 'chip amber' : s === 'excluded' ? 'chip' : 'chip blue'
 
 export default async function StatementDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -26,28 +29,36 @@ export default async function StatementDetail({ params, searchParams }: { params
   const canExtract = can(ctx, 'statements.upload') && !extracted && !isPdf
 
   // Preview and mapping (only before extraction).
-  let headers: string[] = [], preview: string[][] = [], headerIdx = -1, map: ColumnMap = {}, readError = ''
+  const stock = file.kind === 'stock_sale'
+  let headers: string[] = [], preview: string[][] = [], headerIdx = -1, map: ColumnMap = {}, ssMap: SsMap = {}, readError = ''
   if (canExtract) {
     try {
       const dl = await supabaseAdmin().storage.from('statements').download(file.storage_path)
       if (dl.error || !dl.data) throw new Error('The stored file could not be read.')
       const rows = (await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename)).map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? ''))))
-      headerIdx = detectHeaderRow(rows)
+      headerIdx = stock ? detectSsHeader(rows) : detectHeaderRow(rows)
       if (headerIdx < 0) throw new Error('Could not recognise a header row. Check that the file has column titles such as Invoice No, Date, Customer and Amount.')
       headers = rows[headerIdx]
       preview = rows.slice(headerIdx + 1, headerIdx + 9)
       const saved = (dist?.statement_map ?? null) as SavedMap | null
-      map = { ...autoMap(headers), ...mapFromSaved(headers, saved) }
+      if (stock) {
+        const ss = ((dist?.statement_map as { ss?: { headers: Record<string, string> } } | null)?.ss?.headers ?? {})
+        const norm = headers.map(normHeader)
+        const savedSs: SsMap = {}
+        for (const [fld, h] of Object.entries(ss)) { const i = norm.indexOf(normHeader(h)); if (i >= 0) savedSs[fld as SsField] = i }
+        ssMap = { ...autoMapSs(headers), ...savedSs }
+      } else map = { ...autoMap(headers), ...mapFromSaved(headers, saved) }
     } catch (e) { readError = (e as Error).message }
   }
   const dateOrder = ((dist?.statement_map as SavedMap | null)?.dateOrder ?? 'dmy') as string
-  const missing = missingRequired(map)
+  const missing = stock ? [] : missingRequired(map)
+  const missingSsF = stock ? missingSs(ssMap) : []
 
   // Extracted lines.
   let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, totals = { matched: 0, exception: 0, excluded: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
   if (extracted) {
     const [{ data: l }, { data: all }, { data: ph }] = await Promise.all([
-      ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id').eq('file_id', id).order('line_no').limit(300),
+      ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity').eq('file_id', id).order('line_no').limit(300),
       ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).limit(50000),
       ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id),
     ])
@@ -84,7 +95,16 @@ export default async function StatementDetail({ params, searchParams }: { params
           <p className="sub">We matched the columns below automatically{dist?.statement_map ? ', using what you confirmed last time for this distributor' : ''}. Fix any that are wrong. Nothing is imported until you click Extract.</p>
           <input type="hidden" name="header_row" value={headerIdx} />
           <div className="row">
-            {FIELDS.map(fld => (
+            {stock
+              ? SS_FIELDS.map(fld => (
+                <label className="lbl" key={fld}>{SS_LABEL[fld]}{SS_REQUIRED.includes(fld) ? ' *' : ''}
+                  <select className="fld" name={`col_${fld}`} defaultValue={ssMap[fld] !== undefined ? String(ssMap[fld]) : ''}>
+                    <option value="">{SS_REQUIRED.includes(fld) ? '— choose —' : '— not in this file —'}</option>
+                    {headers.map((h, i) => <option key={i} value={i}>{h || `(column ${i + 1})`}</option>)}
+                  </select>
+                </label>
+              ))
+              : FIELDS.map(fld => (
               <label className="lbl" key={fld}>{FIELD_LABEL[fld]}{REQUIRED.includes(fld) ? ' *' : ''}
                 <select className="fld" name={`col_${fld}`} defaultValue={map[fld] !== undefined ? String(map[fld]) : ''}>
                   <option value="">{REQUIRED.includes(fld) ? '— choose —' : '— not in this file —'}</option>
@@ -100,6 +120,8 @@ export default async function StatementDetail({ params, searchParams }: { params
             </label>
           </div>
           {missing.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missing.map(m => FIELD_LABEL[m]).join(', ')}.</p>}
+          {missingSsF.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missingSsF.map(m => SS_LABEL[m]).join(', ')}.</p>}
+          {stock && <p className="sub" style={{ marginTop: 12 }}>Stock and sale file: each product is valued from the product list ({file.value_basis === 'nrv' ? 'NRV' : 'PTR'} × sale quantity). If a product or price is missing, nothing is imported and you are told which.</p>}
           <h2 style={{ marginTop: 20 }}>First rows of the file</h2>
           <div className="scroll"><table>
             <thead><tr>{headers.map((h, i) => <th key={i}>{h || `col ${i + 1}`}</th>)}</tr></thead>
@@ -120,11 +142,11 @@ export default async function StatementDetail({ params, searchParams }: { params
           {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
           <div className="card scroll">
             <table>
-              <thead><tr><th>Row</th><th>Invoice</th><th>Date</th><th>Type</th><th>Name on statement</th><th>Pharmacy</th><th>Value</th><th>Match</th></tr></thead>
+              <thead><tr><th>Row</th><th>{stock ? 'Product' : 'Invoice'}</th>{stock ? <><th>Sale qty</th><th>Free qty</th></> : <th>Date</th>}<th>Type</th><th>Name on statement</th><th>Pharmacy</th><th>Value</th><th>Match</th></tr></thead>
               <tbody>
                 {lines.map(l => (
                   <tr key={l.id}>
-                    <td>{l.line_no}</td><td>{l.invoice_ref}{l.line_ref !== '1' ? <><br /><small>{l.line_ref}</small></> : null}</td><td>{day(l.txn_date)}</td>
+                    <td>{l.line_no}</td><td>{stock ? l.sku : l.invoice_ref}{!stock && l.line_ref !== '1' ? <><br /><small>{l.line_ref}</small></> : null}</td>{stock ? <><td>{Number(l.quantity ?? 0)}</td><td>{Number(l.free_quantity ?? 0)}</td></> : <td>{day(l.txn_date)}</td>}
                     <td>{l.doc_type.replace('_', ' ')}</td><td>{l.pharmacy_name_raw}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : '—'}</td>
                     <td>{money(l.value, cur)}</td>
                     <td><span className={mchip(l.match_status)}>{l.match_status}</span>{l.match_method ? <><br /><small>{l.match_method}{l.match_confidence ? ` ${Number(l.match_confidence)}%` : ''}</small></> : null}</td>
