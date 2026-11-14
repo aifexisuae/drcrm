@@ -1,0 +1,122 @@
+// Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
+import { normalizeName } from '../forms'
+
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products'
+export const MAX_IMPORT_ROWS = 5000
+
+type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
+
+export const SPECS: Record<Kind, Spec> = {
+  doctors: { columns: [
+    { key: 'code', label: 'Code', synonyms: ['code', 'doctor code', 'dr code'], example: 'DR-0001' },
+    { key: 'name', label: 'Name', required: true, synonyms: ['name', 'doctor name', 'doctor'], example: 'Dr Layla Hassan' },
+    { key: 'specialty', label: 'Specialty', synonyms: ['specialty', 'speciality'], example: 'Cardiology' },
+    { key: 'territory', label: 'Territory', synonyms: ['territory', 'area', 'region', 'place', 'town', 'city'], example: 'Abu Dhabi' },
+    { key: 'scheme', label: 'Scheme', synonyms: ['scheme', 'scheme (buy+free)'], example: '10+2' },
+    { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'AE' },
+    { key: 'mr_email', label: 'MR email', synonyms: ['mr email', 'mr', 'mr login'], example: 'mr@nemus.com' },
+    { key: 'asm_email', label: 'ASM email', synonyms: ['asm email', 'asm', 'asm login'], example: 'asm@nemus.com' },
+  ] },
+  pharmacies: { columns: [
+    { key: 'code', label: 'Code', synonyms: ['code', 'pharmacy code'], example: 'PH-0001' },
+    { key: 'registered_name', label: 'Registered name', required: true, synonyms: ['registered name', 'name', 'pharmacy name', 'pharmacy'], example: 'Al Noor Pharmacy' },
+    { key: 'trading_name', label: 'Trading name', synonyms: ['trading name', 'trade name'], example: 'Al Noor' },
+    { key: 'address', label: 'Address', synonyms: ['address'], example: 'Street 4, Abu Dhabi' },
+    { key: 'tax_id_type', label: 'Tax ID type', synonyms: ['tax id type', 'tax type'], example: 'TRN' },
+    { key: 'tax_id', label: 'Tax ID', synonyms: ['tax id', 'tax no', 'trn', 'gstin', 'vat'], example: '100123456700003' },
+    { key: 'aliases', label: 'Aliases (separate with ;)', synonyms: ['aliases', 'alias', 'other names'], example: 'Alnoor Pharm; Al-Noor Pharmacy LLC' },
+  ] },
+  distributors: { columns: [
+    { key: 'name', label: 'Name', required: true, synonyms: ['name', 'distributor name', 'distributor'], example: 'Gulf Med' },
+    { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'IN' },
+    { key: 'tax_id_type', label: 'Tax ID type', synonyms: ['tax id type', 'tax type'], example: 'GSTIN' },
+    { key: 'tax_id', label: 'Tax ID', synonyms: ['tax id', 'tax no', 'trn', 'gstin', 'vat'], example: '' },
+  ] },
+  products: { columns: [
+    { key: 'code', label: 'Code', synonyms: ['code', 'product code', 'item code', 'sku'], example: 'PR-0001' },
+    { key: 'name', label: 'Name', required: true, synonyms: ['name', 'product', 'product name', 'item', 'item name'], example: 'Alocerene Bar' },
+    { key: 'pack', label: 'Pack', synonyms: ['pack', 'pack size', 'packing'], example: '100g' },
+    { key: 'nrv', label: 'NRV', required: true, synonyms: ['nrv', 'net realisable value', 'net realizable value'], example: '132.79' },
+    { key: 'ptr', label: 'PTR', required: true, synonyms: ['ptr', 'price to retailer'], example: '169.49' },
+    { key: 'valid_from', label: 'Valid from', synonyms: ['valid from', 'from', 'effective from', 'effective date', 'start date'], example: '2026-10-01' },
+    { key: 'aliases', label: 'Aliases (separate with ;)', synonyms: ['aliases', 'alias', 'other names'], example: 'Alocerene Bar-100 Gm' },
+  ] },
+  mappings: { columns: [
+    { key: 'doctor_code', label: 'Doctor code', required: true, synonyms: ['doctor code', 'dr code', 'doctor'], example: 'DR-0001' },
+    { key: 'pharmacy_code', label: 'Pharmacy code', required: true, synonyms: ['pharmacy code', 'pharmacy'], example: 'PH-0001' },
+    { key: 'valid_from', label: 'Valid from', required: true, synonyms: ['valid from', 'from', 'start date', 'start'], example: '2026-07-01' },
+    { key: 'note', label: 'Note', synonyms: ['note', 'remarks', 'comment'], example: '' },
+  ] },
+}
+
+const h = (s: unknown) => normalizeName(String(s ?? ''))
+
+export type RowErr = { row: number; message: string }
+export type Parsed = { rows: { row: number; v: Record<string, string> }[]; errors: RowErr[]; fatal?: string }
+
+/** Finds the header row (first row matching a required column), maps columns by name, returns trimmed string cells. */
+export function parseTable(kind: Kind, table: unknown[][]): Parsed {
+  const spec = SPECS[kind]
+  const required = spec.columns.filter(c => c.required)
+  let hi = -1
+  for (let i = 0; i < Math.min(table.length, 15); i++) {
+    const cells = (table[i] ?? []).map(h)
+    if (required.every(c => c.synonyms.some(s => cells.includes(normalizeName(s))))) { hi = i; break }
+  }
+  if (hi < 0) return { rows: [], errors: [], fatal: `Could not find the header row. The file needs these columns: ${required.map(c => c.label).join(', ')}. Download the template to see them all.` }
+  const header = (table[hi] ?? []).map(h)
+  const idx: Record<string, number> = {}
+  for (const c of spec.columns) {
+    // A header may carry a hint after the name, e.g. "Aliases (separate with ;)", so also accept "<name> ...".
+    const syn = c.synonyms.map(normalizeName)
+    let i = header.findIndex(x => syn.includes(x))
+    if (i < 0) i = header.findIndex(x => syn.some(y => x.startsWith(y + ' ')))
+    if (i >= 0) idx[c.key] = i
+  }
+  const rows: Parsed['rows'] = []
+  const errors: RowErr[] = []
+  for (let r = hi + 1; r < table.length; r++) {
+    const cells = table[r] ?? []
+    if (cells.every(c => String(c ?? '').trim() === '')) continue
+    if (rows.length >= MAX_IMPORT_ROWS) { errors.push({ row: r + 1, message: `Only the first ${MAX_IMPORT_ROWS} rows are imported at a time. Split the file.` }); break }
+    const v: Record<string, string> = {}
+    for (const c of spec.columns) {
+      const raw = idx[c.key] === undefined ? '' : cells[idx[c.key]]
+      v[c.key] = raw instanceof Date ? raw.toISOString().slice(0, 10) : String(raw ?? '').trim()
+    }
+    const missing = required.filter(c => !v[c.key])
+    if (missing.length) { errors.push({ row: r + 1, message: `Missing ${missing.map(m => m.label).join(', ')}.` }); continue }
+    rows.push({ row: r + 1, v })
+  }
+  return { rows, errors }
+}
+
+/** ISO (2026-07-01) or day/month/year (01/07/2026). Returns null when it is not a real date. */
+export function parseDay(s: string): string | null {
+  let y: number, m: number, d: number
+  let x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s.trim())
+  if (x) { y = +x[1]; m = +x[2]; d = +x[3] }
+  else if ((x = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s.trim()))) { d = +x[1]; m = +x[2]; y = +x[3] }
+  else return null
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
+const esc = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+export function templateCsv(kind: Kind): string {
+  const cols = SPECS[kind].columns
+  return '﻿' + [cols.map(c => esc(c.label)).join(','), cols.map(c => esc(c.example)).join(',')].join('\r\n') + '\r\n'
+}
+
+/** Next free generated code like DR-0001, skipping any already taken. */
+export function nextCodes(prefix: string, taken: Set<string>, count: number): string[] {
+  const out: string[] = []
+  let n = 1
+  while (out.length < count) {
+    const c = `${prefix}-${String(n).padStart(4, '0')}`
+    if (!taken.has(c)) { out.push(c); taken.add(c) }
+    n++
+  }
+  return out
+}
