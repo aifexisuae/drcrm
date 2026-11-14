@@ -213,7 +213,7 @@ tbody tr[hidden]{display:none}
 /* ---- Responsive: large screens, tablets, phones ---- */
 .navbtn,.scrim{display:none}
 .content{max-width:none}
-.content>main{max-width:1480px;margin-inline:auto}
+.content>main{max-width:none}
 .top>div:first-child{min-width:0}
 .top>div:first-child strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:1100px){.content{padding:0 28px 56px}.top{margin:0 -28px 24px;padding:0 28px}}
