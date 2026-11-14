@@ -12,7 +12,8 @@ import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, autoMap, detectHeaderRow, extractLines, missingRequired, toSavedMap, type ColumnMap, type DateOrder, type Field } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
-import { SS_LABEL, SS_SYSTEM_PROMPT, detectSsHeader, extractStockSale, missingSs, ssRowsToCsv, verifySsRows, type SsAiRow, type SsField, type SsMap } from '@/lib/statements/stocksale'
+import { looksLikeRsm, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
+import { SS_LABEL, SS_SYSTEM_PROMPT, detectSsHeader, extractStockSale, missingSs, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsField, type SsMap } from '@/lib/statements/stocksale'
 
 const BUCKET = 'statements'
 const MAX_BYTES = 4 * 1024 * 1024
@@ -29,7 +30,7 @@ const Upload = z.object({
   period_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   period_end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   kind: z.enum(['invoice', 'stock_sale']).default('invoice'),
-  value_basis: z.enum(['ptr', 'nrv']).default('ptr'),
+  value_basis: z.enum(['ptr', 'nrv', 'statement']).default('ptr'),
 })
 
 export async function uploadStatement(slug: string, fd: FormData) {
@@ -88,7 +89,7 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
   const ssMap: SsMap = {}
   if (stock) {
     for (const f of Object.keys(SS_LABEL) as SsField[]) { const v = raw[`col_${f}`]; if (v !== undefined && /^\d+$/.test(v)) ssMap[f] = Number(v) }
-    const miss = missingSs(ssMap)
+    const miss = missingSs(ssMap, file.value_basis as SsBasis)
     if (miss.length) back(path, 'error', `Choose a column for: ${miss.map(m => SS_LABEL[m]).join(', ')}.`)
   } else {
     for (const f of Object.keys(FIELD_LABEL) as Field[]) {
@@ -109,7 +110,7 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
 
   let ex: { lines: (ReturnType<typeof extractLines>['lines'][number] | ReturnType<typeof extractStockSale>['lines'][number])[]; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
   if (stock) {
-    // Values come from the product master. If any product or price is missing, nothing is saved, so no business is silently left out.
+    // Values come from the product master (or, for the "statement" basis, from the distributor's printed value). If any product or price is missing, nothing is saved, so no business is silently left out.
     const [{ data: prods }, { data: prs }] = await Promise.all([
       admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id),
       admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', org.id),
@@ -118,7 +119,7 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
       rows, headerIdx, map: ssMap, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end,
       products: (prods ?? []).map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
       prices: (prs ?? []).map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
-      basis: file.value_basis === 'nrv' ? 'nrv' : 'ptr',
+      basis: (['nrv', 'statement'].includes(file.value_basis) ? file.value_basis : 'ptr') as SsBasis,
     })
     if (r.problem.unknown.length || r.problem.noPrice.length) {
       const parts = [
@@ -204,7 +205,7 @@ export async function downloadOriginal(slug: string, fileId: string) {
 export async function convertPdf(slug: string, fileId: string) {
   const path = `/o/${slug}/statements/${fileId}`
   const { sb, org, user } = await loadOrg(slug, path)
-  try { await assertPerm(sb, org.id, 'statements.upload'); await assertPerm(sb, org.id, 'ai.use') } catch (e) { back(path, 'error', (e as Error).message) }
+  try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: file } = await sb.from('statement_files').select('*').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file || kindOf(file.filename) !== 'pdf') back(path, 'error', 'This file is not a PDF.')
   const admin = supabaseAdmin()
@@ -213,6 +214,30 @@ export async function convertPdf(slug: string, fileId: string) {
   let text = ''
   try { text = await pdfToText(Buffer.from(await dl.data.arrayBuffer())) } catch { back(path, 'error', 'The PDF could not be opened. It may be damaged or password protected.') }
   if (text.replace(/\s/g, '').length < 40) back(path, 'error', 'This PDF has no readable text (it is probably a scan). Ask the distributor for an Excel / CSV file, or a text-based PDF.')
+
+  const storeConverted = async (csvBody: string, note: string) => {
+    const csvName = `${file.filename}.extracted.csv`
+    const csvPath = `${org.id}/${String(file.sha256).slice(0, 16)}/${csvName.replace(/[^A-Za-z0-9._-]+/g, '_')}`
+    const up = await admin.storage.from(BUCKET).upload(csvPath, Buffer.from(csvBody, 'utf8'), { contentType: 'text/csv', upsert: true })
+    if (up.error) back(path, 'error', 'Could not store the converted rows: ' + up.error.message)
+    const { error } = await sb.from('statement_files').update({ original_path: file.storage_path, storage_path: csvPath, filename: csvName, status: 'uploaded', error: note }).eq('id', file.id).eq('org_id', org.id)
+    if (error) back(path, 'error', friendly(error.message))
+  }
+
+  // A stock-and-sale print-out in the known layout is read directly, without AI: every chemist subtotal and the grand total must add up.
+  let rsmWhy = ''
+  if (file.kind === 'stock_sale' && looksLikeRsm(text)) {
+    const r = parseRsmStockSale(text)
+    if (r.ok) {
+      await storeConverted(rsmToCsv(r.rows), `Read directly from the PDF (no AI): ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, which matches the total printed on the report. Compare the preview with the PDF before extracting.`)
+      await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.pdf_read', p_entity: 'statement_file', p_entity_id: file.id, p_details: { method: 'direct', rows: r.rows.length, chemists: r.chemists, total: r.total } })
+      back(path, 'ok', `PDF read: ${r.rows.length} lines, total ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.`)
+    }
+    rsmWhy = r.reason
+  }
+  try { await assertPerm(sb, org.id, 'ai.use') } catch (e) {
+    back(path, 'error', rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), and the AI reader is not available to you. ${(e as Error).message}` : (e as Error).message)
+  }
 
   const { chunks, truncated } = chunkText(text)
   const results = await Promise.all(chunks.map(c => runAI({
@@ -229,19 +254,14 @@ export async function convertPdf(slug: string, fileId: string) {
   const { ok, rejected } = stockPdf ? verifySsRows(proposed as unknown as SsAiRow[], text) : verifyRows(proposed, text)
   if (!ok.length) back(path, 'error', 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.')
   const csvBody = stockPdf ? ssRowsToCsv(ok as SsAiRow[]) : rowsToCsv(ok as ReturnType<typeof verifyRows>['ok'])
-
-  const csvName = `${file.filename}.extracted.csv`
-  const csvPath = `${org.id}/${String(file.sha256).slice(0, 16)}/${csvName.replace(/[^A-Za-z0-9._-]+/g, '_')}`
-  const up = await admin.storage.from(BUCKET).upload(csvPath, Buffer.from(csvBody, 'utf8'), { contentType: 'text/csv', upsert: true })
-  if (up.error) back(path, 'error', 'Could not store the converted rows: ' + up.error.message)
   const note = [
     `Read from the PDF with AI: ${ok.length} row(s) kept.`,
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
     failed ? `${failed} part(s) of the PDF could not be read.` : '',
     truncated ? 'The PDF is long: only the first part was read.' : '',
+    rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), so the AI reader was used instead.` : '',
     'Compare the preview with the PDF before extracting.',
   ].filter(Boolean).join(' ')
-  const { error } = await sb.from('statement_files').update({ original_path: file.storage_path, storage_path: csvPath, filename: csvName, status: 'uploaded', error: note }).eq('id', file.id).eq('org_id', org.id)
-  if (error) back(path, 'error', friendly(error.message))
+  await storeConverted(csvBody, note)
   back(path, 'ok', 'PDF read. Check the rows below against the original, then extract.')
 }

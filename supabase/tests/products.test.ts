@@ -86,6 +86,11 @@ describe('stock and sale lines', () => {
     const dist = (await c.query(`select id from distributors where org_id=$1`, [org])).rows[0].id
     await expect(c.query(`insert into statement_files (org_id, distributor_id, filename, storage_path, sha256, period_start, period_end, kind) values ($1,$2,'x','p','zzz','2026-10-01','2026-10-31','bogus')`, [org, dist])).rejects.toThrow(/check/)
   })
+  it('value basis accepts ptr, nrv and statement only', async () => {
+    const dist = (await c.query(`select id from distributors where org_id=$1`, [org])).rows[0].id
+    await c.query(`insert into statement_files (org_id, distributor_id, filename, storage_path, sha256, period_start, period_end, kind, value_basis) values ($1,$2,'s.pdf','p','st1','2026-09-01','2026-09-30','stock_sale','statement')`, [org, dist])
+    await expect(c.query(`insert into statement_files (org_id, distributor_id, filename, storage_path, sha256, period_start, period_end, kind, value_basis) values ($1,$2,'y','p','st2','2026-09-01','2026-09-30','stock_sale','other')`, [org, dist])).rejects.toThrow(/check/)
+  })
 })
 
 describe('doctor scheme', () => {

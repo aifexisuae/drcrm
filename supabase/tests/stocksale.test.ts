@@ -93,7 +93,7 @@ describe('product-wise aggregation', () => {
       { product_id: null, pharmacy_id: 'h1', distributor_id: 'd1', quantity: 99, free_quantity: 0, ptr_value: 999, nrv_value: 999 },
     ])
     expect(a.rows).toHaveLength(1)
-    expect(a.totals).toEqual({ sale: 15, free: 3, ptr: 150, nrv: 120 })
+    expect(a.totals).toEqual({ sale: 15, free: 3, ptr: 150, nrv: 120, value: 0 })
   })
   it('finds the month of a date', () => { expect(monthOf('2026-02-14')).toEqual({ from: '2026-02-01', to: '2026-02-28' }) })
 })
@@ -102,8 +102,7 @@ describe('products import spec', () => {
   it('reads code, name, pack, NRV, PTR and a valid-from date', () => {
     const t = parseTable('products', [['Code', 'Name', 'Pack', 'NRV', 'PTR', 'Valid from'], ['PR-1', 'Alocerene Bar', '100g', '132.79', '169.49', '2026-10-01'], ['', '', '', '', '', ''], ['PR-2', 'X', '', '', '10', '']])
     expect(t.fatal).toBeUndefined()
-    expect(t.rows).toHaveLength(1)
-    expect(t.errors[0].message).toMatch(/NRV/)
+    expect(t.rows).toHaveLength(2)   // NRV and PTR are optional columns; a half-filled price is rejected when the file is imported
   })
   it('doctors file accepts Scheme and Place', () => {
     const t = parseTable('doctors', [['Dr Code', 'Doctor name', 'Place', 'Scheme'], ['DR-9', 'Dr Priyanka Bairgend', 'Bagalkot', '10+2']])

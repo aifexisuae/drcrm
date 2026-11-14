@@ -44,8 +44,9 @@ export default async function Statements({ params, searchParams }: { params: Pro
                 </label>
                 <label className="lbl">Value for stock and sale
                   <select className="fld" name="value_basis" defaultValue="ptr">
-                    <option value="ptr">PTR (sale qty × PTR)</option>
-                    <option value="nrv">NRV (sale qty × NRV)</option>
+                    <option value="ptr">PTR (sale qty × PTR from the product list)</option>
+                    <option value="nrv">NRV (sale qty × NRV from the product list)</option>
+                    <option value="statement">Value printed on the statement (distributor’s own sale value)</option>
                   </select>
                 </label>
                 <label className="lbl">Period from<input className="fld" type="date" name="period_start" required /></label>

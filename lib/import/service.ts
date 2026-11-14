@@ -138,19 +138,22 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     const taken = new Set(existing.map(p => p.code.toLowerCase()))
     const havePrice = new Set(prices.map(p => `${p.product_id}|${p.valid_from}`))
     const newKey = new Set<string>()
-    type G = { row: number; code: string | null; name: string; pack: string | null; aliases: string[]; existingId: string | null; nrv: number; ptr: number; from: string }
+    type G = { row: number; code: string | null; name: string; pack: string | null; aliases: string[]; existingId: string | null; nrv: number | null; ptr: number | null; from: string }
     const good: G[] = []
     for (const { row, v } of parsed.rows) {
-      const nrv = parseNumber(v.nrv), ptr = parseNumber(v.ptr)
-      if (nrv === null || nrv < 0) { skip(row, `NRV “${v.nrv}” is not a valid amount.`); continue }
-      if (ptr === null || ptr < 0) { skip(row, `PTR “${v.ptr}” is not a valid amount.`); continue }
+      // NRV and PTR may both be left blank: the product is added without a price (enough when the statement's own value is counted)
+      const noPrice = v.nrv.trim() === '' && v.ptr.trim() === ''
+      const nrv = noPrice ? null : parseNumber(v.nrv), ptr = noPrice ? null : parseNumber(v.ptr)
+      if (!noPrice && (nrv === null || nrv < 0)) { skip(row, `NRV “${v.nrv}” is not a valid amount. Give both NRV and PTR, or leave both blank.`); continue }
+      if (!noPrice && (ptr === null || ptr < 0)) { skip(row, `PTR “${v.ptr}” is not a valid amount. Give both NRV and PTR, or leave both blank.`); continue }
       const from = priceDate(v.valid_from)
       if (!from) { skip(row, `“${v.valid_from}” is not a valid date. Use 2026-10-01 or 01/10/2026.`); continue }
       const nameKey = normalizeName(`${v.name} ${v.pack}`)
       const existingId = (v.code && byCode.get(v.code.toLowerCase())) || byName.get(nameKey) || null
       if (!existingId && v.code && taken.has(v.code.toLowerCase())) { skip(row, `Code ${v.code} already exists.`); continue }
+      if (existingId && noPrice) { skip(row, 'This product already exists and no price was given.'); continue }
       if (existingId && havePrice.has(`${existingId}|${from}`)) { skip(row, 'A price for this product and date already exists.'); continue }
-      const dupKey = `${existingId ?? (v.code || nameKey)}|${from}`
+      const dupKey = `${existingId ?? (v.code || nameKey)}|${noPrice ? 'none' : from}`
       if (newKey.has(dupKey)) { skip(row, 'This product and date appear twice in the file.'); continue }
       newKey.add(dupKey)
       const aliases = v.aliases.split(/[;|]/).map(s => s.trim()).filter(Boolean)
@@ -170,7 +173,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       for (const m of made) { const g = list[m.i]; idOf.set(g.code!.toLowerCase(), m.id); idOf.set(normalizeName(`${g.name} ${g.pack ?? ''}`), m.id) }
       const priceRows = good.flatMap(g => {
         const id = g.existingId ?? idOf.get(g.code?.toLowerCase() ?? '') ?? idOf.get(normalizeName(`${g.name} ${g.pack ?? ''}`))
-        if (!id) return []
+        if (!id || g.nrv === null || g.ptr === null) return []
         return [{ row: g.row, rec: { org_id: org.id, product_id: id, valid_from: g.from, nrv: g.nrv, ptr: g.ptr } }]
       })
       created = (await insertChunks(priceRows.map(r => r.rec), 'product_prices', ctx, i => priceRows[i].row, errors)).length

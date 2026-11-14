@@ -3,20 +3,25 @@
 import { normHeader, parseNumber } from './parse'
 import { parseDay } from '../import/rows'
 
-export type SsField = 'pharmacy_name' | 'product' | 'pack' | 'sale_qty' | 'free_qty' | 'pharmacy_tax_id' | 'pharmacy_address'
+export type SsField = 'pharmacy_name' | 'product_code' | 'product' | 'pack' | 'sale_qty' | 'free_qty' | 'value' | 'pharmacy_tax_id' | 'pharmacy_address'
+export type SsBasis = 'ptr' | 'nrv' | 'statement'
 export const SS_REQUIRED: SsField[] = ['pharmacy_name', 'product', 'sale_qty']
+/** What must be mapped for a value basis: "statement" uses the distributor's own sale value, so that column is needed too. */
+export const ssRequired = (basis: SsBasis = 'ptr'): SsField[] => (basis === 'statement' ? [...SS_REQUIRED, 'value'] : SS_REQUIRED)
 export const SS_LABEL: Record<SsField, string> = {
-  pharmacy_name: 'Chemist / customer name', product: 'Product (code or name)', pack: 'Pack', sale_qty: 'Sale quantity', free_qty: 'Free quantity',
+  pharmacy_name: 'Chemist / customer name', product_code: 'Product code', product: 'Product (code or name)', pack: 'Pack', sale_qty: 'Sale quantity', free_qty: 'Free quantity', value: 'Sale value (as printed by the distributor)',
   pharmacy_tax_id: 'Chemist tax ID (GSTIN / TRN)', pharmacy_address: 'Chemist address',
 }
 export type SsMap = Partial<Record<SsField, number>>
 
 const SYN: Record<SsField, string[]> = {
   pharmacy_name: ['chemist', 'chemist name', 'chemist names', 'pharmacy', 'pharmacy name', 'customer', 'customer name', 'party', 'party name', 'retailer', 'outlet', 'outlet name', 'buyer'],
-  product: ['product', 'product name', 'product code', 'item', 'item name', 'item code', 'sku', 'material', 'material code', 'description'],
+  product_code: ['product code', 'item code', 'code', 'sku', 'material code'],
+  product: ['product', 'product name', 'product code', 'item', 'item name', 'material', 'description'],
   pack: ['pack', 'pack size', 'packing', 'size'],
   sale_qty: ['sale', 'sales', 'sale qty', 'sales qty', 'sale quantity', 'sales quantity', 'qty sold', 'sold', 'qty', 'quantity', 'units', 'billed qty'],
-  free_qty: ['free', 'free qty', 'free quantity', 'bonus', 'bonus qty', 'scheme qty', 'free units'],
+  free_qty: ['free', 'free qty', 'free quantity', 'bonus', 'bonus qty', 'scheme qty', 'sch qty', 'free units'],
+  value: ['sale value', 'sal val', 'sales value', 'value', 'net value', 'amount', 'sale amount'],
   pharmacy_tax_id: ['gstin', 'gst no', 'gst number', 'gst', 'tax id', 'tax no', 'trn', 'vat no', 'customer gstin', 'party gstin'],
   pharmacy_address: ['address', 'customer address', 'chemist address', 'party address', 'outlet address'],
 }
@@ -41,9 +46,11 @@ export function autoMapSs(headers: string[]): SsMap {
       if (i >= 0) { map[f] = i; used.add(i); break }
     }
   }
+  // a file with only a product code column: the code is then the product
+  if (map.product === undefined && map.product_code !== undefined) map.product = map.product_code
   return map
 }
-export const missingSs = (m: SsMap) => SS_REQUIRED.filter(f => m[f] === undefined)
+export const missingSs = (m: SsMap, basis: SsBasis = 'ptr') => ssRequired(basis).filter(f => m[f] === undefined)
 
 // ---------- product index and prices ----------
 
@@ -76,7 +83,7 @@ export type SsLine = {
   line_no: number; doc_type: 'invoice' | 'return'; invoice_ref: string; line_ref: string; txn_date: string
   pharmacy_name_raw: string; pharmacy_tax_id_raw: string | null; pharmacy_address_raw: string | null; sku: string | null; quantity: number | null
   value: number; collected_value: null; dedupe_key: string
-  product_id: string; free_quantity: number; ptr_value: number; nrv_value: number
+  product_id: string; free_quantity: number; ptr_value: number | null; nrv_value: number | null
 }
 export type SsProblem = { unknown: string[]; noPrice: string[] }
 
@@ -86,7 +93,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 
 export function extractStockSale(o: {
   rows: unknown[][]; headerIdx: number; map: SsMap; distributorId: string; periodStart: string; periodEnd: string
-  products: ProductRef[]; prices: PriceRow[]; basis: 'ptr' | 'nrv'
+  products: ProductRef[]; prices: PriceRow[]; basis: SsBasis
 }): { lines: SsLine[]; issues: { row: number; reason: string }[]; problem: SsProblem } {
   const { rows, headerIdx, map, distributorId, periodEnd, products, prices, basis } = o
   const idx = buildProductIndex(products)
@@ -94,7 +101,7 @@ export function extractStockSale(o: {
   const cell = (r: unknown[], f: SsField) => (map[f] === undefined ? undefined : r[map[f] as number])
   const issues: { row: number; reason: string }[] = []
   const unknown = new Set<string>(), noPrice = new Set<string>()
-  type Acc = { first: number; name: string; tax: string | null; addr: string | null; pid: string; sale: number; free: number }
+  type Acc = { first: number; name: string; tax: string | null; addr: string | null; pid: string; sale: number; free: number; val: number }
   const acc = new Map<string, Acc>()
   const period = periodEnd.slice(0, 7)
   for (let i = headerIdx + 1; i < rows.length; i++) {
@@ -107,25 +114,33 @@ export function extractStockSale(o: {
     if (!prod) { issues.push({ row: i + 1, reason: 'missing product' }); continue }
     if (sale === 0 && free === 0) continue
     if (cell(r, 'sale_qty') !== undefined && clean(cell(r, 'sale_qty')) !== '' && parseNumber(cell(r, 'sale_qty')) === null) { issues.push({ row: i + 1, reason: `unreadable quantity "${clean(cell(r, 'sale_qty'))}"` }); continue }
-    const pid = idx.find(prod, clean(cell(r, 'pack')) || null)
-    if (!pid) { unknown.add(prod); continue }
-    if (!priceOn(prices, pid, periodEnd)) { noPrice.add(byId.get(pid)?.code ?? prod); continue }
+    const pcode = clean(cell(r, 'product_code'))
+    const pid = (pcode ? idx.find(pcode) : null) ?? idx.find(prod, clean(cell(r, 'pack')) || null)
+    if (!pid) { unknown.add(pcode ? `${pcode} ${prod}` : prod); continue }
+    // "statement" basis counts the distributor's printed value, so a price in the product list is not needed (it is still kept for the PTR / NRV columns when there is one)
+    if (basis !== 'statement' && !priceOn(prices, pid, periodEnd)) { noPrice.add(byId.get(pid)?.code ?? prod); continue }
+    let printed = 0
+    if (basis === 'statement') {
+      const pv = parseNumber(cell(r, 'value'))
+      if (pv === null) { issues.push({ row: i + 1, reason: `unreadable sale value "${clean(cell(r, 'value'))}"` }); continue }
+      printed = pv
+    }
     const k = `${norm(name)}|${pid}`
-    const a = acc.get(k) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, pid, sale: 0, free: 0 }
-    a.sale += sale; a.free += free
+    const a = acc.get(k) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, pid, sale: 0, free: 0, val: 0 }
+    a.sale += sale; a.free += free; a.val += printed
     acc.set(k, a)
   }
   const lines: SsLine[] = []
   for (const [k, a] of acc) {
-    if (a.sale === 0 && a.free === 0) continue
-    const price = priceOn(prices, a.pid, periodEnd) as PriceRow
+    if (a.sale === 0 && a.free === 0 && a.val === 0) continue
+    const price = priceOn(prices, a.pid, periodEnd)
     const p = byId.get(a.pid) as ProductRef
-    const ptr = r2(a.sale * price.ptr), nrv = r2(a.sale * price.nrv)
+    const ptr = price ? r2(a.sale * price.ptr) : null, nrv = price ? r2(a.sale * price.nrv) : null
     lines.push({
-      line_no: a.first, doc_type: a.sale < 0 ? 'return' : 'invoice', invoice_ref: `SS-${period}`, line_ref: p.code, txn_date: periodEnd,
+      line_no: a.first, doc_type: (basis === 'statement' ? a.val < 0 : a.sale < 0) ? 'return' : 'invoice', invoice_ref: `SS-${period}`, line_ref: p.code, txn_date: periodEnd,
       pharmacy_name_raw: a.name, pharmacy_tax_id_raw: a.tax, pharmacy_address_raw: a.addr, sku: p.code, quantity: a.sale,
-      value: basis === 'nrv' ? nrv : ptr, collected_value: null,
-      dedupe_key: `${distributorId}|SS-${period}|${k.split('|')[0]}|${p.code.toUpperCase()}|${a.sale < 0 ? 'return' : 'invoice'}`,
+      value: basis === 'statement' ? r2(a.val) : basis === 'nrv' ? (nrv as number) : (ptr as number), collected_value: null,
+      dedupe_key: `${distributorId}|SS-${period}|${k.split('|')[0]}|${p.code.toUpperCase()}|${(basis === 'statement' ? a.val < 0 : a.sale < 0) ? 'return' : 'invoice'}`,
       product_id: a.pid, free_quantity: a.free, ptr_value: ptr, nrv_value: nrv,
     })
   }

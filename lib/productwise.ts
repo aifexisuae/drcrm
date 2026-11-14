@@ -14,7 +14,7 @@ export type ProductWise = {
 export async function loadProductWise(ctx: OrgCtx, doctorId: string, from?: string, to?: string): Promise<ProductWise> {
   const admin = supabaseAdmin()
   const { org } = ctx
-  const empty: ProductWise = { from: from ?? '', to: to ?? '', hasData: false, rows: [], totals: { sale: 0, free: 0, ptr: 0, nrv: 0 }, products: {}, pharmacies: {}, distributors: {} }
+  const empty: ProductWise = { from: from ?? '', to: to ?? '', hasData: false, rows: [], totals: { sale: 0, free: 0, ptr: 0, nrv: 0, value: 0 }, products: {}, pharmacies: {}, distributors: {} }
   const { data: maps } = await admin.from('doctor_pharmacy_map').select('pharmacy_id,valid_from,valid_to').eq('org_id', org.id).eq('doctor_id', doctorId).eq('status', 'approved')
   if (!maps?.length) return empty
   const pids = [...new Set(maps.map(m => m.pharmacy_id as string))]
@@ -26,7 +26,7 @@ export async function loadProductWise(ctx: OrgCtx, doctorId: string, from?: stri
   }
   const lines: (PwLine & { txn_date: string })[] = []
   for (let a = 0; ; a += 1000) {
-    const { data, error } = await admin.from('statement_lines').select('product_id,pharmacy_id,distributor_id,quantity,free_quantity,ptr_value,nrv_value,txn_date')
+    const { data, error } = await admin.from('statement_lines').select('product_id,pharmacy_id,distributor_id,quantity,free_quantity,ptr_value,nrv_value,value,txn_date')
       .eq('org_id', org.id).eq('match_status', 'matched').in('pharmacy_id', pids).not('product_id', 'is', null).gte('txn_date', from).lte('txn_date', to).order('id').range(a, a + 999)
     if (error) throw new Error(error.message)
     lines.push(...((data ?? []) as (PwLine & { txn_date: string })[]))

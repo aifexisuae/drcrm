@@ -40,7 +40,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
   const lineInfo: Record<string, { invoice_ref: string; txn_date: string; doc_type: string }> = {}
   const pwLines: PwLine[] = []
   for (let i = 0; i < lineIds.length; i += 200) {
-    const { data } = await admin.from('statement_lines').select('id,invoice_ref,txn_date,doc_type,product_id,pharmacy_id,distributor_id,quantity,free_quantity,ptr_value,nrv_value').in('id', lineIds.slice(i, i + 200))
+    const { data } = await admin.from('statement_lines').select('id,invoice_ref,txn_date,doc_type,product_id,pharmacy_id,distributor_id,quantity,free_quantity,ptr_value,nrv_value,value').in('id', lineIds.slice(i, i + 200))
     for (const l of data ?? []) { lineInfo[l.id] = l; if (l.product_id) pwLines.push(l as PwLine) }
   }
   const pw = aggregateProductWise(pwLines)

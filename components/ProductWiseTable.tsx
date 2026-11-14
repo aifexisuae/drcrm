@@ -9,7 +9,7 @@ export function ProductWiseTable({ rows, totals, products, pharmacies, distribut
   const sorted = [...rows].sort((a, b) => (products[a.product_id]?.name ?? '').localeCompare(products[b.product_id]?.name ?? '') || (pharmacies[a.pharmacy_id ?? ''] ?? '').localeCompare(pharmacies[b.pharmacy_id ?? ''] ?? ''))
   return (
     <table>
-      <thead><tr><th>Product</th><th>Chemist</th><th>Distributor</th><th>Sale qty</th><th>Free qty</th><th>PTR value</th><th>NRV value</th></tr></thead>
+      <thead><tr><th>Product</th><th>Chemist</th><th>Distributor</th><th>Sale qty</th><th>Free qty</th><th>Value counted</th><th>PTR value</th><th>NRV value</th></tr></thead>
       <tbody>
         {sorted.map((r, i) => {
           const p = products[r.product_id]
@@ -17,11 +17,11 @@ export function ProductWiseTable({ rows, totals, products, pharmacies, distribut
             <tr key={i}>
               <td>{p?.name ?? r.product_id.slice(0, 8)}{p?.pack ? <small> · {p.pack}</small> : null}<br /><small className="mono">{p?.code}</small></td>
               <td>{pharmacies[r.pharmacy_id ?? ''] ?? '—'}</td><td>{distributors[r.distributor_id ?? ''] ?? '—'}</td>
-              <td>{r.sale}</td><td>{r.free}</td><td>{money(r.ptr, currency)}</td><td>{money(r.nrv, currency)}</td>
+              <td>{r.sale}</td><td>{r.free}</td><td>{money(r.value, currency)}</td><td>{money(r.ptr, currency)}</td><td>{money(r.nrv, currency)}</td>
             </tr>
           )
         })}
-        <tr><td colSpan={3}><b>Total</b></td><td><b>{totals.sale}</b></td><td><b>{totals.free}</b></td><td><b>{money(totals.ptr, currency)}</b></td><td><b>{money(totals.nrv, currency)}</b></td></tr>
+        <tr><td colSpan={3}><b>Total</b></td><td><b>{totals.sale}</b></td><td><b>{totals.free}</b></td><td><b>{money(totals.value, currency)}</b></td><td><b>{money(totals.ptr, currency)}</b></td><td><b>{money(totals.nrv, currency)}</b></td></tr>
       </tbody>
     </table>
   )

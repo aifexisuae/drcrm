@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { day, money } from '@/lib/format'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
-import { SS_LABEL, SS_REQUIRED, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
+import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
 import { normHeader } from '@/lib/statements/parse'
 import { extractStatement, downloadOriginal, convertPdf } from '../actions'
 
@@ -52,7 +52,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   }
   const dateOrder = ((dist?.statement_map as SavedMap | null)?.dateOrder ?? 'dmy') as string
   const missing = stock ? [] : missingRequired(map)
-  const missingSsF = stock ? missingSs(ssMap) : []
+  const missingSsF = stock ? missingSs(ssMap, file.value_basis) : []
 
   // Extracted lines.
   let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, totals = { matched: 0, exception: 0, excluded: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -97,9 +97,9 @@ export default async function StatementDetail({ params, searchParams }: { params
           <div className="row">
             {stock
               ? SS_FIELDS.map(fld => (
-                <label className="lbl" key={fld}>{SS_LABEL[fld]}{SS_REQUIRED.includes(fld) ? ' *' : ''}
+                <label className="lbl" key={fld}>{SS_LABEL[fld]}{ssRequired(file.value_basis).includes(fld) ? ' *' : ''}
                   <select className="fld" name={`col_${fld}`} defaultValue={ssMap[fld] !== undefined ? String(ssMap[fld]) : ''}>
-                    <option value="">{SS_REQUIRED.includes(fld) ? '— choose —' : '— not in this file —'}</option>
+                    <option value="">{ssRequired(file.value_basis).includes(fld) ? '— choose —' : '— not in this file —'}</option>
                     {headers.map((h, i) => <option key={i} value={i}>{h || `(column ${i + 1})`}</option>)}
                   </select>
                 </label>
@@ -121,7 +121,7 @@ export default async function StatementDetail({ params, searchParams }: { params
           </div>
           {missing.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missing.map(m => FIELD_LABEL[m]).join(', ')}.</p>}
           {missingSsF.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missingSsF.map(m => SS_LABEL[m]).join(', ')}.</p>}
-          {stock && <p className="sub" style={{ marginTop: 12 }}>Stock and sale file: each product is valued from the product list ({file.value_basis === 'nrv' ? 'NRV' : 'PTR'} × sale quantity). If a product or price is missing, nothing is imported and you are told which.</p>}
+          {stock && <p className="sub" style={{ marginTop: 12 }}>Stock and sale file: {file.value_basis === 'statement' ? 'the value counted is the sale value printed by the distributor. Each product must still be in the product list, so it appears in the product-wise view; PTR and NRV are shown beside it when a price is in force. If a product is missing, nothing is imported and you are told which.' : `each product is valued from the product list (${file.value_basis === 'nrv' ? 'NRV' : 'PTR'} × sale quantity). If a product or price is missing, nothing is imported and you are told which.`}</p>}
           <h2 style={{ marginTop: 20 }}>First rows of the file</h2>
           <div className="scroll"><table>
             <thead><tr>{headers.map((h, i) => <th key={i}>{h || `col ${i + 1}`}</th>)}</tr></thead>
