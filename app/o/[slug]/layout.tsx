@@ -28,7 +28,7 @@ export default async function OrgLayout({ children, params }: { children: React.
         <div className="top">
           <div><NavToggle /><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
           <div className="sp">
-            {can(ctx, 'ai.use') && <AssistantPanel slug={slug} />}
+            {can(ctx, 'ai.use') && <AssistantPanel slug={slug} demo={can(ctx, 'demo.view')} />}
             <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
             <Link className="me" href={`/o/${slug}/settings`} title={ctx.user.email ?? 'My settings'}><span className="avatar">{(ctx.user.email ?? '?').slice(0, 1).toUpperCase()}</span><span>My settings</span></Link>
             <form action={signOut}><button className="btn" type="submit">Sign out</button></form>

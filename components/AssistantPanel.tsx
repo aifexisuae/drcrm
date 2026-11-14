@@ -15,7 +15,7 @@ const SUGGEST = [
 ]
 
 /** Chat window for the signed-in person. Read-only: it answers from their own data and links to the page where a person acts. */
-export function AssistantPanel({ slug }: { slug: string }) {
+export function AssistantPanel({ slug, demo = false }: { slug: string; demo?: boolean }) {
   const key = `nemus-ai:${slug}`
   const [open, setOpen] = useState(false)
   const [msgs, setMsgs] = useState<Msg[]>([])
@@ -74,6 +74,7 @@ export function AssistantPanel({ slug }: { slug: string }) {
             <div className="aip-hello">
               <p>Hello. Ask me about your settlements, advances and exceptions, what is waiting for you, or how a step works.</p>
               <div className="aip-chips">{SUGGEST.map(s => <button key={s} type="button" className="chipbtn" onClick={() => send(s)}>{s}</button>)}</div>
+              {demo && <p><a className="btn sm" href={`/o/${slug}/demo/play`} target="_blank" rel="noopener">Watch the guided demo</a></p>}
             </div>
           )}
           {msgs.map((m, i) => (

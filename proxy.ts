@@ -50,7 +50,10 @@ export async function proxy(request: NextRequest) {
     response.cookies.getAll().forEach(c => redirect.cookies.set(c))
     return redirect
   }
-  response.headers.set('Content-Security-Policy', csp)
+  // The guided demo is one self-contained page (inline script and style, Google Fonts, no network calls). It gets its own policy.
+  const isDemo = /^\/o\/[^/]+\/demo\/play$/.test(path)
+  const demoCsp = `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  response.headers.set('Content-Security-Policy', isDemo ? demoCsp : csp)
   response.headers.set('Cache-Control', 'private, no-store')
   return response
 }
