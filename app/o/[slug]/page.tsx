@@ -9,9 +9,7 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
   const ctx = await loadOrg(slug, `/o/${slug}`)
   const { sb, org } = ctx
   const head = { count: 'exact' as const, head: true }
-  const [m, r, s, ai, docs, maps, mapsPending, comPending, advPending, openEx] = await Promise.all([
-    sb.from('memberships').select('id', head).eq('org_id', org.id).eq('status', 'active'),
-    sb.from('roles').select('id', head).eq('org_id', org.id),
+  const [s, ai, docs, maps, mapsPending, comPending, advPending, openEx] = await Promise.all([
     sb.from('settlements').select('status').eq('org_id', org.id),
     can(ctx, 'ai.view') ? sb.rpc('ai_usage_this_month', { p_org: org.id }) : Promise.resolve({ data: [] }),
     can(ctx, 'doctors.view') ? sb.from('doctors').select('id', head).eq('org_id', org.id).eq('active', true) : Promise.resolve({ count: null }),
@@ -47,8 +45,6 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
       <div className="kpis sm">
         {can(ctx, 'doctors.view') && <div className="kpi"><div className="l">Doctors registered</div><div className="v">{docs.count ?? 0}</div></div>}
         {can(ctx, 'pharmacies.view') && <div className="kpi"><div className="l">Pharmacies mapped</div><div className="v">{mappedPharmacies}</div></div>}
-        <div className="kpi"><div className="l">Active users</div><div className="v">{m.count ?? 0}</div></div>
-        <div className="kpi"><div className="l">Roles</div><div className="v">{r.count ?? 0}</div></div>
         <div className="kpi"><div className="l">Pending verification</div><div className="v">{by.pending_verification ?? 0}</div></div>
         <div className="kpi"><div className="l">Pending approval</div><div className="v">{by.verified ?? 0}</div></div>
         <div className="kpi"><div className="l">Awaiting payment</div><div className="v">{by.approved ?? 0}</div></div>
