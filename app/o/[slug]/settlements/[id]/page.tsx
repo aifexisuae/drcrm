@@ -4,6 +4,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { people, nameOf } from '@/lib/members'
 import { day, money, when } from '@/lib/format'
+import { AiButton } from '@/components/AiButton'
 import {
   recalculate, submitSettlement, returnToDraft, voidSettlement, verifySettlement, approveSettlement, holdSettlement, releaseSettlement,
   authorisePayment, recordPayment, proposeAdjustment, decideAdjustment, openEvidence,
@@ -159,6 +160,15 @@ export default async function SettlementDetail({ params, searchParams }: { param
         {s.status === 'on_hold' && (can(ctx, 'settlements.approve') || can(ctx, 'compliance.approve')) && (
           <form action={releaseSettlement.bind(null, slug)}><input type="hidden" name="id" value={id} /><button className="btn pri" type="submit">Release hold</button></form>)}
       </div>
+
+      {can(ctx, 'ai.use') && (
+        <div className="card">
+          <h2>AI help</h2>
+          <p className="sub">Plain-language help built from this settlement’s own figures. It never changes anything.</p>
+          <AiButton slug={slug} mode="explain" id={id} label="Explain this settlement" />
+          {['pending_verification', 'verified', 'approved'].includes(s.status) && <AiButton slug={slug} mode="reminder" id={id} label="Draft a reminder" copy />}
+        </div>
+      )}
 
       <div className="card scroll">
         <h2>Business by pharmacy</h2>

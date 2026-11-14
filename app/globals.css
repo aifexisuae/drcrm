@@ -257,3 +257,54 @@ tbody tr[hidden]{display:none}
   .authwrap{padding:14px}
 }
 @media (max-width:480px){.top .chip{display:none}.top>div:first-child strong{max-width:40vw}}
+
+/* ---------- AI assistant: chat panel and in-page helpers ---------- */
+.aibtn{display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,#eef2ff,#f5f3ff);border-color:#c7d2fe;color:var(--accent-d);font-weight:600}
+.aibtn svg{width:16px;height:16px;fill:currentColor;stroke:none}
+.aibtn:disabled{opacity:.6}
+.aip{position:fixed;top:0;right:0;bottom:0;width:420px;max-width:100vw;background:#fff;border-left:1px solid var(--line);box-shadow:-20px 0 50px -20px rgba(15,23,42,.25);z-index:60;display:flex;flex-direction:column;transform:translateX(105%);visibility:hidden;transition:transform .2s ease,visibility .2s}
+.aip.on{transform:none;visibility:visible}
+.aiscrim{display:block;position:fixed;inset:0;background:rgba(15,15,40,.35);z-index:55}
+.aip-h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:14px 16px;border-bottom:1px solid var(--line);background:linear-gradient(135deg,#eef2ff,#faf5ff)}
+.aip-h small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.aip-hb{display:flex;gap:6px}
+.aip-b{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px;background:var(--bg)}
+.aip-hello p{margin:0 0 12px;color:var(--ink2)}
+.aip-chips{display:flex;flex-wrap:wrap;gap:8px}
+.chipbtn{border:1px solid #c7d2fe;background:#fff;color:var(--accent-d);border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}
+.chipbtn:hover{background:var(--accent-l)}
+.aim{max-width:92%;display:flex;flex-direction:column;gap:8px}
+.aim.u{align-self:flex-end}
+.aim.u .aim-t{background:var(--accent);color:#fff;border-radius:14px 14px 4px 14px}
+.aim.a .aim-t{background:#fff;border:1px solid var(--line);border-radius:14px 14px 14px 4px}
+.aim.warn .aim-t{background:#fffbeb;border-color:#fde68a}
+.aim-t{padding:10px 13px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.aicard{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-left:4px solid #94a3b8;border-radius:12px;padding:10px 12px;text-decoration:none;color:var(--ink)}
+.aicard small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.aicard em{font-style:normal;color:var(--accent-d);font-weight:600;font-size:13px;white-space:nowrap}
+.aicard.amber{border-left-color:#f59e0b}.aicard.blue{border-left-color:#6366f1}.aicard.green{border-left-color:#22c55e}.aicard.red{border-left-color:#ef4444}
+.aicard:hover{box-shadow:var(--shadow)}
+.dots{display:flex;gap:5px;align-items:center;min-height:22px}
+.dots i{width:7px;height:7px;border-radius:50%;background:#94a3b8;animation:aid 1s infinite ease-in-out}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes aid{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+.aip-f{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:#fff}
+.aip-f textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:14px;max-height:120px}
+.aip-f textarea:focus{outline:2px solid var(--ring);border-color:var(--accent)}
+.aip-n{margin:0;padding:0 14px 10px;font-size:11.5px;color:var(--muted);background:#fff}
+.aihelp{margin-top:10px}
+.aihelp-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.aimonth{width:auto}
+.airesult{margin-top:10px;background:#faf9ff;border:1px solid #e0e7ff;border-radius:12px;padding:12px}
+.airesult .aim-t{padding:0;background:none;border:0;border-radius:0}
+.aicands{list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}
+.aicands li{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+@media (max-width:760px){
+  .aibtn span{display:none}
+  .aibtn{padding:0 10px}
+  .aip{width:100vw}
+  .aicands li{flex-direction:column;align-items:flex-start}
+}
+@media (max-width:760px){.aibtn.sm span,.aihelp .aibtn span{display:inline}}
+
+@media print{.aip,.aiscrim,.aihelp{display:none}}

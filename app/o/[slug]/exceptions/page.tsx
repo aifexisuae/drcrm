@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { day, money, when } from '@/lib/format'
+import { AiButton } from '@/components/AiButton'
 import { assignException, excludeException, acknowledgeException } from './actions'
 
 const KIND: Record<string, { label: string; cls: string }> = {
@@ -14,6 +15,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
   const ctx = await loadOrg(slug, `/o/${slug}/exceptions`)
   requirePerm(ctx, 'exceptions.view')
   const resolve = can(ctx, 'exceptions.resolve')
+  const ai = can(ctx, 'ai.use')
   const cur = ctx.org.reporting_currency as string
   const { data: exs } = await ctx.sb.from('match_exceptions').select('id,line_id,kind,suggested_pharmacy_id,confidence,detail,created_at').eq('org_id', ctx.org.id).eq('status', 'open').order('created_at').limit(200)
   const lineIds = (exs ?? []).map(e => e.line_id).filter(Boolean) as string[]
@@ -43,6 +45,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
                 <small>Invoice {l.invoice_ref} · {day(l.txn_date)} · {money(l.value, cur)} · <Link href={`/o/${slug}/statements/${l.file_id}`}>open statement</Link></small></p>
             )}
             {sug && <p className="sub">Closest pharmacy: <b>{sug.registered_name}</b> ({sug.code})</p>}
+            {ai && l && <AiButton slug={slug} mode="match" id={e.id} label="Suggest a match" />}
             {resolve && l && (
               <div className="row" style={{ marginTop: 10 }}>
                 <form className="stack" action={assignException.bind(null, slug)}>

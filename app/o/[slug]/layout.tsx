@@ -4,6 +4,7 @@ import { NavLink } from '@/components/NavLink'
 import Link from 'next/link'
 import { Bell } from '@/components/Bell'
 import { NavToggle } from '@/components/NavToggle'
+import { AssistantPanel } from '@/components/AssistantPanel'
 import { signOut } from '@/app/login/actions'
 
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
@@ -27,6 +28,7 @@ export default async function OrgLayout({ children, params }: { children: React.
         <div className="top">
           <div><NavToggle /><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
           <div className="sp">
+            {can(ctx, 'ai.use') && <AssistantPanel slug={slug} />}
             <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
             <Link className="me" href={`/o/${slug}/settings`} title={ctx.user.email ?? 'My settings'}><span className="avatar">{(ctx.user.email ?? '?').slice(0, 1).toUpperCase()}</span><span>My settings</span></Link>
             <form action={signOut}><button className="btn" type="submit">Sign out</button></form>

@@ -36,7 +36,7 @@ export function defaultRange(): { from: string; to: string } {
 }
 
 /** Everything is read through the signed-in user's row-level security, so ASMs and MRs only ever see their own doctors. */
-export async function loadReport(ctx: OrgCtx, from: string, to: string): Promise<Report> {
+export async function loadReport(ctx: OrgCtx, from: string, to: string, withDistributors = true): Promise<Report> {
   const { sb, org } = ctx
   const cur = org.reporting_currency as string
   const head = { count: 'exact' as const, head: true }
@@ -80,7 +80,7 @@ export async function loadReport(ctx: OrgCtx, from: string, to: string): Promise
 
   // Distributor business by month (needs statements.view).
   let distributors: DistRow[] | null = null
-  if (can(ctx, 'statements.view')) {
+  if (withDistributors && can(ctx, 'statements.view')) {
     const [lines, { data: dist }] = await Promise.all([
       pageAll<{ distributor_id: string; txn_date: string; doc_type: string; value: string; match_status: string }>((a, b) =>
         sb.from('statement_lines').select('distributor_id,txn_date,doc_type,value,match_status').eq('org_id', org.id).gte('txn_date', from).lte('txn_date', to).order('id').range(a, b)),

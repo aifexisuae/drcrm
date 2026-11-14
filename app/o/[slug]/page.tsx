@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { AiButton } from '@/components/AiButton'
 import { loadOrg, can, flash } from '@/lib/auth'
 import { money, day } from '@/lib/format'
 import { defaultRange, loadReport } from '@/lib/reports'
@@ -54,6 +55,13 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
         <div className="card">
           <h2>Waiting for you</h2>
           <p className="sub">{toApprove.map((x, i) => <span key={x.href}>{i > 0 ? ' · ' : ''}<Link href={`/o/${slug}${x.href}`}>{x.n} {x.label}</Link></span>)}</p>
+        </div>
+      )}
+      {can(ctx, 'ai.use') && can(ctx, 'settlements.view') && (
+        <div className="card">
+          <h2>Monthly summary</h2>
+          <p className="sub">A short management summary of any month, written from the figures you can see. Copy it into an email or a report.</p>
+          <AiButton slug={slug} mode="summary" label="Write the summary" copy />
         </div>
       )}
       {can(ctx, 'ai.view') && <div className="card"><h2>AI usage this month</h2><p className="sub">Free tokens {tok('free').toLocaleString()} · Paid tokens {tok('paid').toLocaleString()}</p></div>}
