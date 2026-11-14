@@ -3,6 +3,7 @@ import { NAV } from '@/lib/permissions'
 import { NavLink } from '@/components/NavLink'
 import Link from 'next/link'
 import { Bell } from '@/components/Bell'
+import { NavToggle } from '@/components/NavToggle'
 import { signOut } from '@/app/login/actions'
 
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
@@ -13,7 +14,7 @@ export default async function OrgLayout({ children, params }: { children: React.
   const groups = [...new Set(NAV.map(n => n.group))]
   return (
     <div className="shell">
-      <aside className="side">
+      <aside className="side" id="sidenav">
         <div className="brand"><b>Nemus CRM</b><span>{ctx.org.name}</span></div>
         {groups.map(g => (
           <div key={g}>
@@ -24,7 +25,7 @@ export default async function OrgLayout({ children, params }: { children: React.
       </aside>
       <div className="content">
         <div className="top">
-          <div><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
+          <div><NavToggle /><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
           <div className="sp">
             <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
             <Link className="me" href={`/o/${slug}/settings`} title={ctx.user.email ?? 'My settings'}><span className="avatar">{(ctx.user.email ?? '?').slice(0, 1).toUpperCase()}</span><span>My settings</span></Link>
