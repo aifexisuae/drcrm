@@ -1,6 +1,7 @@
 import { loadOrg, can } from '@/lib/auth'
 import { NAV } from '@/lib/permissions'
 import { NavLink } from '@/components/NavLink'
+import Link from 'next/link'
 import { Bell } from '@/components/Bell'
 import { signOut } from '@/app/login/actions'
 
@@ -26,7 +27,7 @@ export default async function OrgLayout({ children, params }: { children: React.
           <div><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
           <div className="sp">
             <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
-            <span className="avatar" title={ctx.user.email ?? ""}>{(ctx.user.email ?? "?").slice(0, 1).toUpperCase()}</span>
+            <Link className="me" href={`/o/${slug}/settings`} title={ctx.user.email ?? 'My settings'}><span className="avatar">{(ctx.user.email ?? '?').slice(0, 1).toUpperCase()}</span><span>My settings</span></Link>
             <form action={signOut}><button className="btn" type="submit">Sign out</button></form>
           </div>
         </div>

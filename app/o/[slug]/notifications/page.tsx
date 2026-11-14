@@ -1,46 +1,52 @@
 import Link from 'next/link'
 import { loadOrg, flash } from '@/lib/auth'
-import { EVENT_TYPES } from '@/lib/permissions'
-import { savePrefs, markAllRead } from './actions'
+import { LocalTime } from '@/components/LocalTime'
+import { markAllRead } from './actions'
+
+const SEV: Record<string, { cls: string; label: string }> = {
+  critical: { cls: 'chip red', label: 'Critical' }, warning: { cls: 'chip amber', label: 'Needs attention' },
+  success: { cls: 'chip green', label: 'Done' }, info: { cls: 'chip blue', label: 'Info' },
+}
+
+type Item = { id: string; title: string; body: string | null; link: string | null; severity: string; read_at: string | null; created_at: string }
 
 export default async function Notifications({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
   const f = flash(await searchParams)
   const { sb, user, org } = await loadOrg(slug, `/o/${slug}/notifications`)
-  const [{ data: items }, { data: prefs }] = await Promise.all([
-    sb.from('notifications').select('id,title,body,link,severity,read_at,created_at').eq('user_id', user.id).eq('org_id', org.id).order('created_at', { ascending: false }).limit(100),
-    sb.from('notification_preferences').select('event_type,in_app,email').eq('user_id', user.id).eq('org_id', org.id),
-  ])
-  const pref = (t: string) => prefs?.find(p => p.event_type === t) ?? { in_app: true, email: false }
+  const { data } = await sb.from('notifications').select('id,title,body,link,severity,read_at,created_at').eq('user_id', user.id).eq('org_id', org.id).order('created_at', { ascending: false }).limit(100)
+  const items = (data ?? []) as Item[]
+  const fresh = items.filter(i => !i.read_at)
+  const earlier = items.filter(i => i.read_at)
+  const row = (n: Item) => (
+    <div key={n.id} className={`irow${n.read_at ? '' : ' unread'}`}>
+      <span className="dot" aria-hidden="true" />
+      <div className="imain">
+        <div className="ititle">{n.link ? <Link href={`/o/${slug}${n.link}`}>{n.title}</Link> : n.title}</div>
+        {n.body && <div className="ibody">{n.body}</div>}
+      </div>
+      <div className="iside">
+        <span className={(SEV[n.severity] ?? SEV.info).cls}>{(SEV[n.severity] ?? SEV.info).label}</span>
+        <span className="itime"><LocalTime ts={n.created_at} /></span>
+      </div>
+    </div>
+  )
   return (
     <main>
       <h1>Notifications</h1>
+      <p className="sub">Things that need you, or that you asked to hear about. Choose what you receive in <Link href={`/o/${slug}/settings`}>My settings</Link>.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
-      <div className="split">
-        <div className="card">
-          <div className="row" style={{ justifyContent: 'space-between' }}><h2>Inbox</h2>
-            <form action={markAllRead.bind(null, slug)}><button className="btn sm" type="submit">Mark all read</button></form></div>
-          {items?.length === 0 && <div className="empty">Nothing yet.</div>}
-          {items?.map(n => (
-            <div key={n.id} className={`it sev-${n.severity}${n.read_at ? '' : ' unread'}`}>
-              <b>{n.link ? <Link href={`/o/${slug}${n.link}`}>{n.title}</Link> : n.title}</b>
-              {n.body && <div className="sub">{n.body}</div>}
-              <small>{new Date(n.created_at).toLocaleString()}</small>
-            </div>
-          ))}
+      <div className="card inbox">
+        <div className="ihead">
+          <h2>Inbox {fresh.length > 0 && <span className="chip blue">{fresh.length} new</span>}</h2>
+          {fresh.length > 0 && <form action={markAllRead.bind(null, slug)}><button className="btn sm" type="submit">Mark all read</button></form>}
         </div>
-        <form className="card" action={savePrefs.bind(null, slug)}>
-          <h2>Preferences</h2>
-          <table><thead><tr><th>Event</th><th>In app</th><th>Email</th></tr></thead><tbody>
-            {EVENT_TYPES.map(e => (
-              <tr key={e.type}><td>{e.label}</td>
-                <td><input type="checkbox" name={`in_${e.type}`} defaultChecked={pref(e.type).in_app} aria-label={`${e.label} in app`} /></td>
-                <td><input type="checkbox" name={`em_${e.type}`} defaultChecked={pref(e.type).email} aria-label={`${e.label} by email`} /></td></tr>
-            ))}
-          </tbody></table>
-          <button className="btn pri" type="submit">Save preferences</button>
-        </form>
+        {items.length === 0 && <div className="empty">You are all caught up.</div>}
+        {fresh.length > 0 && <div className="grp-h">New</div>}
+        {fresh.map(row)}
+        {earlier.length > 0 && <div className="grp-h">Earlier</div>}
+        {earlier.map(row)}
       </div>
     </main>
   )

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabaseBrowser } from '@/lib/supabase/client'
 import { markAllRead } from '@/app/o/[slug]/notifications/actions'
+import { fmtDateTime } from '@/components/LocalTime'
 
 type N = { id: string; title: string; body: string; link: string | null; severity: string; read_at: string | null; created_at: string }
 
@@ -45,10 +46,10 @@ export function Bell({ userId, slug, initial }: { userId: string; slug: string; 
             <div key={n.id} className={`it sev-${n.severity}${n.read_at ? '' : ' unread'}`}>
               <div style={{ fontWeight: 600 }}>{n.link ? <Link href={`/o/${slug}${n.link}`} onClick={() => setOpen(false)}>{n.title}</Link> : n.title}</div>
               {n.body && <div style={{ color: 'var(--muted)' }}>{n.body}</div>}
-              <div style={{ color: 'var(--muted)', fontSize: 12 }}>{new Date(n.created_at).toLocaleString()}</div>
+              <div style={{ color: 'var(--muted)', fontSize: 12 }}>{fmtDateTime(n.created_at)}</div>
             </div>
           ))}
-          <div className="it"><Link href={`/o/${slug}/notifications`} onClick={() => setOpen(false)}>All notifications and preferences</Link></div>
+          <div className="it"><Link href={`/o/${slug}/notifications`} onClick={() => setOpen(false)}>Open the full inbox</Link></div>
         </div>
       )}
     </div>

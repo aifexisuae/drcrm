@@ -2,7 +2,6 @@
 export type Perm = string
 export const NAV: { label: string; href: string; perm: Perm; group: string }[] = [
   { group: 'Workspace', label: 'Dashboard', href: '', perm: 'dashboard.view' },
-  { group: 'Workspace', label: 'Notifications', href: '/notifications', perm: '' },
   { group: 'Masters', label: 'Doctors', href: '/doctors', perm: 'doctors.view' },
   { group: 'Masters', label: 'Pharmacies', href: '/pharmacies', perm: 'pharmacies.view' },
   { group: 'Masters', label: 'Bulk import', href: '/import', perm: 'pharmacies.manage' },

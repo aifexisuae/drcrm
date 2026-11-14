@@ -1,0 +1,52 @@
+import Link from 'next/link'
+import { loadOrg, flash } from '@/lib/auth'
+import { EVENT_TYPES } from '@/lib/permissions'
+import { savePrefs } from '../notifications/actions'
+
+export default async function MySettings({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
+  const { slug } = await params
+  const f = flash(await searchParams)
+  const { sb, user, org, roleName } = await loadOrg(slug, `/o/${slug}/settings`)
+  const { data: prefs } = await sb.from('notification_preferences').select('event_type,in_app,email').eq('user_id', user.id).eq('org_id', org.id)
+  const pref = (t: string) => prefs?.find(p => p.event_type === t) ?? { in_app: true, email: false }
+  return (
+    <main>
+      <h1>My settings</h1>
+      <p className="sub">These settings are personal to you. They do not change anything for other people in {org.name}.</p>
+      {f.error && <div className="flash error" role="alert">{f.error}</div>}
+      {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+      <div className="split">
+        <div className="l">
+          <div className="card">
+            <h2>Profile</h2>
+            <dl className="kv">
+              <dt>Email</dt><dd>{user.email}</dd>
+              <dt>Role</dt><dd>{roleName}</dd>
+              <dt>Organisation</dt><dd>{org.name}</dd>
+            </dl>
+          </div>
+          <div className="card">
+            <h2>Sign-in and security</h2>
+            <p className="sub">Change your password, or add two-step verification with an authenticator app.</p>
+            <div className="row">
+              <Link className="btn sm" href="/set-password">Change password</Link>
+              <Link className="btn sm" href={`/security?next=${encodeURIComponent(`/o/${slug}/settings`)}`}>Two-step verification</Link>
+            </div>
+          </div>
+        </div>
+        <form className="card r" action={savePrefs.bind(null, slug)}>
+          <h2>Notification preferences</h2>
+          <p className="sub">Choose which events appear in your inbox, and which are also sent to your email.</p>
+          <table><thead><tr><th>Event</th><th>In app</th><th>Email</th></tr></thead><tbody>
+            {EVENT_TYPES.map(e => (
+              <tr key={e.type}><td>{e.label}</td>
+                <td><input type="checkbox" name={`in_${e.type}`} defaultChecked={pref(e.type).in_app} aria-label={`${e.label} in app`} /></td>
+                <td><input type="checkbox" name={`em_${e.type}`} defaultChecked={pref(e.type).email} aria-label={`${e.label} by email`} /></td></tr>
+            ))}
+          </tbody></table>
+          <button className="btn pri" type="submit">Save preferences</button>
+        </form>
+      </div>
+    </main>
+  )
+}

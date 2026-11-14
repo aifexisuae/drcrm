@@ -10,12 +10,12 @@ export async function markAllRead(slug: string) {
 }
 
 export async function savePrefs(slug: string, formData: FormData) {
-  const { sb, user, org } = await loadOrg(slug, `/o/${slug}/notifications`)
+  const { sb, user, org } = await loadOrg(slug, `/o/${slug}/settings`)
   const rows = EVENT_TYPES.map(e => ({
     user_id: user.id, org_id: org.id, event_type: e.type,
     in_app: formData.get(`in_${e.type}`) === 'on', email: formData.get(`em_${e.type}`) === 'on',
   }))
   const { error } = await sb.from('notification_preferences').upsert(rows, { onConflict: 'user_id,org_id,event_type' })
-  if (error) back(`/o/${slug}/notifications`, 'error', error.message)
-  back(`/o/${slug}/notifications`, 'ok', 'Preferences saved.')
+  if (error) back(`/o/${slug}/settings`, 'error', error.message)
+  back(`/o/${slug}/settings`, 'ok', 'Preferences saved.')
 }
