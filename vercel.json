@@ -1,6 +1,6 @@
 {
   "crons": [
-    { "path": "/api/cron/notifications", "schedule": "*/5 * * * *" },
-    { "path": "/api/cron/agent", "schedule": "*/5 * * * *" }
+    { "path": "/api/cron/notifications", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/agent", "schedule": "30 3 * * *" }
   ]
 }
