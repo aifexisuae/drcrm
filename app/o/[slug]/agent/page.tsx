@@ -1,0 +1,110 @@
+import Link from 'next/link'
+import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { when } from '@/lib/format'
+import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
+import { createSource, runNow, setSourceEnabled, itemAction } from './actions'
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  staged: { label: 'Staged', cls: 'chip blue' }, read: { label: 'PDF read', cls: 'chip blue' }, extracted: { label: 'Extracted', cls: 'chip green' },
+  needs_review: { label: 'Needs review', cls: 'chip amber' }, failed: { label: 'Failed', cls: 'chip red' }, skipped: { label: 'No rule', cls: 'chip' },
+  duplicate: { label: 'Already had', cls: 'chip' }, dismissed: { label: 'Dismissed', cls: 'chip' }, new: { label: 'Waiting', cls: 'chip' },
+}
+
+export default async function Agent({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
+  const { slug } = await params
+  const f = flash(await searchParams)
+  const ctx = await loadOrg(slug, `/o/${slug}/agent`)
+  requirePerm(ctx, 'agent.view')
+  const manage = can(ctx, 'agent.manage')
+  const [{ data: sources }, { data: attention }, { data: recent }] = await Promise.all([
+    ctx.sb.from('agent_sources').select('id,name,type,enabled,interval_minutes,last_run_at,last_status,last_error,next_run_at').eq('org_id', ctx.org.id).order('name'),
+    ctx.sb.from('agent_items').select('id,source_id,filename,sender,subject,status,reason,statement_file_id,created_at').eq('org_id', ctx.org.id).in('status', ['needs_review', 'failed', 'skipped']).order('created_at', { ascending: false }).limit(50),
+    ctx.sb.from('agent_items').select('id,source_id,filename,status,reason,statement_file_id,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(30),
+  ])
+  const name = (id: string) => sources?.find(s => s.id === id)?.name ?? '—'
+  const Item = ({ i, acts }: { i: { id: string; source_id: string; filename: string; status: string; reason: string | null; statement_file_id: string | null; created_at: string }; acts: boolean }) => (
+    <tr key={i.id}>
+      <td>{i.filename}<br /><small>{name(i.source_id)} · {when(i.created_at)}</small></td>
+      <td><span className={(STATUS[i.status] ?? STATUS.new).cls}>{(STATUS[i.status] ?? STATUS.new).label}</span></td>
+      <td>{i.reason ?? <span className="muted">—</span>}</td>
+      <td className="act">
+        {i.statement_file_id && <Link className="btn sm" href={`/o/${slug}/statements/${i.statement_file_id}`}>Open statement</Link>}
+        {acts && manage && !i.statement_file_id && i.status !== 'dismissed' && (
+          <form action={itemAction.bind(null, slug, i.id)} style={{ display: 'inline' }}>
+            <button className="btn sm" name="action" value="retry" type="submit">Retry</button>{' '}
+            <button className="btn sm" name="action" value="dismiss" type="submit">Dismiss</button>
+          </form>
+        )}
+      </td>
+    </tr>
+  )
+  return (
+    <main>
+      <h1>Import agent</h1>
+      <p className="sub">Watches email inboxes, SFTP folders, Google Drive folders and upload addresses for distributor statements. Rules say what each file is; each rule decides how far the agent goes on its own. Anything it is not sure about waits here for a person.</p>
+      {f.error && <div className="flash error" role="alert">{f.error}</div>}
+      {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+
+      {manage && (
+        <details className="add">
+          <summary className="btn pri">+ Add source</summary>
+          <form className="card" action={createSource.bind(null, slug)}>
+            <h2>Add a source</h2>
+            <div className="row">
+              <label className="lbl">Name<input className="fld" name="name" required maxLength={80} placeholder="e.g. Statements mailbox" /></label>
+              <label className="lbl">Kind
+                <select className="fld" name="type" defaultValue="imap">
+                  {(Object.keys(SOURCE_LABEL) as SourceType[]).map(t => <option key={t} value={t}>{SOURCE_LABEL[t]}</option>)}
+                </select>
+              </label>
+              <button className="btn pri auto" type="submit">Create</button>
+            </div>
+            <p className="sub">You fill in the settings and credentials on the next screen. A new source is switched off until you turn it on.</p>
+          </form>
+        </details>
+      )}
+
+      <div className="card scroll">
+        <h2>Sources</h2>
+        {!sources?.length ? <div className="empty">No sources yet.{manage ? ' Add one above.' : ''}</div> : (
+          <table>
+            <thead><tr><th>Source</th><th>Status</th><th>Last run</th><th>Next run</th><th /></tr></thead>
+            <tbody>
+              {sources.map(s => (
+                <tr key={s.id}>
+                  <td><Link href={`/o/${slug}/agent/${s.id}`}><b>{s.name}</b></Link><br /><small>{SOURCE_LABEL[s.type as SourceType]}</small></td>
+                  <td>
+                    <span className={s.enabled ? 'chip green' : 'chip'}>{s.enabled ? 'On' : 'Off'}</span>{' '}
+                    {s.last_status && <span className={s.last_status === 'ok' ? 'chip green' : s.last_status === 'failed' ? 'chip red' : 'chip amber'}>{s.last_status}</span>}
+                    {s.last_error && <><br /><small>{s.last_error}</small></>}
+                  </td>
+                  <td>{s.last_run_at ? when(s.last_run_at) : <span className="muted">never</span>}</td>
+                  <td>{s.type === 'webhook' ? <span className="muted">on upload</span> : s.enabled ? (s.next_run_at ? when(s.next_run_at) : 'soon') : <span className="muted">—</span>}<br /><small>{s.type === 'webhook' ? '' : `every ${s.interval_minutes} min`}</small></td>
+                  <td className="act">
+                    {manage && s.type !== 'webhook' && <form action={runNow.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><button className="btn sm" type="submit">Run now</button></form>}{' '}
+                    {manage && <form action={setSourceEnabled.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><input type="hidden" name="enabled" value={String(!s.enabled)} /><button className="btn sm" type="submit">{s.enabled ? 'Switch off' : 'Switch on'}</button></form>}{' '}
+                    <Link className="btn sm" href={`/o/${slug}/agent/${s.id}`}>Open</Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card scroll">
+        <h2>Needs a person{attention?.length ? ` (${attention.length})` : ''}</h2>
+        {!attention?.length ? <div className="empty">Nothing is waiting.</div> : (
+          <table><thead><tr><th>File</th><th>Status</th><th>Why</th><th /></tr></thead><tbody>{attention.map(i => <Item key={i.id} i={i} acts />)}</tbody></table>
+        )}
+      </div>
+
+      <div className="card scroll">
+        <h2>Recent files</h2>
+        {!recent?.length ? <div className="empty">The agent has not seen any files yet.</div> : (
+          <table><thead><tr><th>File</th><th>Status</th><th>Note</th><th /></tr></thead><tbody>{recent.map(i => <Item key={i.id} i={i} acts={false} />)}</tbody></table>
+        )}
+      </div>
+    </main>
+  )
+}

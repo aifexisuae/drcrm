@@ -1,0 +1,227 @@
+import 'server-only'
+import { createHash, randomUUID } from 'node:crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { friendly } from '@/lib/forms'
+import { runAI } from '@/lib/ai/router'
+import { pdfToText } from '@/lib/statements/pdf-read'
+import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
+import { extractLines, type ColumnMap, type DateOrder } from '@/lib/statements/parse'
+import { buildIndex } from '@/lib/statements/match'
+import { buildRows } from '@/lib/statements/build'
+import { looksLikeRsm, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
+import { SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
+import { kindOf } from '@/lib/statements/read'
+
+// The statement pipeline, shared by the screens (a signed-in person, row-level security on `db`) and by the import agent
+// (no person, the service client on `db`). Callers decide WHO may do this; nothing here checks permissions.
+
+export const BUCKET = 'statements'
+export const MAX_BYTES = 4 * 1024 * 1024
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type FileRow = Record<string, any>
+export type Org = { id: string; reporting_currency: string }
+
+export async function ensureBucket(admin: SupabaseClient) {
+  const { error } = await admin.storage.createBucket(BUCKET, { public: false })
+  if (error && !/already exists|duplicate/i.test(error.message)) throw new Error('Storage is not available: ' + error.message)
+}
+
+// ---------------------------------------------------------------- store
+
+export type StoreResult =
+  | { ok: true; id: string; pdf: boolean }
+  | { ok: false; duplicate: { filename: string; period_start: string; period_end: string } | null; error: string }
+
+export async function storeStatement(o: {
+  admin: SupabaseClient; db: SupabaseClient; orgId: string; distributorId: string; periodStart: string; periodEnd: string
+  kind: 'invoice' | 'stock_sale'; valueBasis: SsBasis; filename: string; buf: Buffer; contentType?: string; uploadedBy: string | null; note?: string | null
+}): Promise<StoreResult> {
+  const { admin, db, orgId, buf } = o
+  const type = kindOf(o.filename)
+  if (type === 'unsupported') return { ok: false, duplicate: null, error: 'Upload a CSV, XLSX or PDF file.' }
+  if (buf.length === 0) return { ok: false, duplicate: null, error: 'The file is empty.' }
+  if (buf.length > MAX_BYTES) return { ok: false, duplicate: null, error: 'That file is over 4 MB. Split it by month and upload the parts.' }
+  if (o.periodEnd < o.periodStart) return { ok: false, duplicate: null, error: 'The period end cannot be before its start.' }
+  const sha = createHash('sha256').update(buf).digest('hex')
+  const { data: dup } = await db.from('statement_files').select('filename,period_start,period_end').eq('org_id', orgId).eq('sha256', sha).maybeSingle()
+  if (dup) return { ok: false, duplicate: dup, error: `This exact file was already uploaded as ${dup.filename} (${dup.period_start} to ${dup.period_end}).` }
+  const safe = o.filename.replace(/[^\w.\-]+/g, '_').slice(0, 100)
+  const storage_path = `${orgId}/${sha.slice(0, 16)}/${safe}`
+  try { await ensureBucket(admin) } catch (e) { return { ok: false, duplicate: null, error: (e as Error).message } }
+  const up = await admin.storage.from(BUCKET).upload(storage_path, buf, { contentType: o.contentType || 'application/octet-stream', upsert: false })
+  if (up.error && !/exists/i.test(up.error.message)) return { ok: false, duplicate: null, error: 'Could not store the file: ' + up.error.message }
+  const id = randomUUID()
+  const { error } = await db.from('statement_files').insert({
+    id, org_id: orgId, distributor_id: o.distributorId, filename: o.filename, storage_path, sha256: sha,
+    period_start: o.periodStart, period_end: o.periodEnd, kind: o.kind, value_basis: o.kind === 'stock_sale' ? o.valueBasis : 'ptr',
+    status: type === 'pdf' ? 'needs_review' : 'uploaded',
+    error: o.note ?? (type === 'pdf' ? 'This is a PDF. Use “Read PDF with AI” on the next screen to turn it into rows you can review.' : null),
+    ...(o.uploadedBy ? { uploaded_by: o.uploadedBy } : {}),
+  })
+  if (error) return { ok: false, duplicate: null, error: friendly(error.message) }
+  return { ok: true, id, pdf: type === 'pdf' }
+}
+
+// ---------------------------------------------------------------- PDF → rows
+
+export type ReadPdfResult = { ok: true; method: 'direct' | 'ai'; rows: number; note: string; message: string } | { ok: false; error: string }
+
+/** Turns a stored PDF into a CSV of rows to review. A known layout is read directly and proved; otherwise the AI reads it and every row is checked against the PDF text. */
+export async function readPdfFile(o: {
+  admin: SupabaseClient; db: SupabaseClient; org: Org; userId: string | null; file: FileRow
+  ai: { allowed: boolean; denied?: string }
+}): Promise<ReadPdfResult> {
+  const { admin, db, org, file } = o
+  if (kindOf(file.filename) !== 'pdf') return { ok: false, error: 'This file is not a PDF.' }
+  const dl = await admin.storage.from(BUCKET).download(file.storage_path)
+  if (dl.error || !dl.data) return { ok: false, error: 'Could not read the stored file.' }
+  let text = ''
+  try { text = await pdfToText(Buffer.from(await dl.data.arrayBuffer())) } catch { return { ok: false, error: 'The PDF could not be opened. It may be damaged or password protected.' } }
+  if (text.replace(/\s/g, '').length < 40) return { ok: false, error: 'This PDF has no readable text (it is probably a scan). Ask the distributor for an Excel / CSV file, or a text-based PDF.' }
+
+  const store = async (csvBody: string, note: string) => {
+    const csvName = `${file.filename}.extracted.csv`
+    const csvPath = `${org.id}/${String(file.sha256).slice(0, 16)}/${csvName.replace(/[^A-Za-z0-9._-]+/g, '_')}`
+    const up = await admin.storage.from(BUCKET).upload(csvPath, Buffer.from(csvBody, 'utf8'), { contentType: 'text/csv', upsert: true })
+    if (up.error) return 'Could not store the converted rows: ' + up.error.message
+    const { error } = await db.from('statement_files').update({ original_path: file.storage_path, storage_path: csvPath, filename: csvName, status: 'uploaded', error: note }).eq('id', file.id).eq('org_id', org.id)
+    return error ? friendly(error.message) : null
+  }
+
+  let rsmWhy = ''
+  if (file.kind === 'stock_sale' && looksLikeRsm(text)) {
+    const r = parseRsmStockSale(text)
+    if (r.ok) {
+      const note = `Read directly from the PDF (no AI): ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, which matches the total printed on the report. Compare the preview with the PDF before extracting.`
+      const bad = await store(rsmToCsv(r.rows), note)
+      if (bad) return { ok: false, error: bad }
+      return { ok: true, method: 'direct', rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, total ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
+    }
+    rsmWhy = r.reason
+  }
+  if (!o.ai.allowed) {
+    return { ok: false, error: rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), and the AI reader is not available. ${o.ai.denied ?? ''}`.trim() : (o.ai.denied ?? 'The AI reader is not available.') }
+  }
+
+  const { chunks, truncated } = chunkText(text)
+  const results = await Promise.all(chunks.map(c => runAI({
+    orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true,
+    messages: [{ role: 'system', content: file.kind === 'stock_sale' ? SS_SYSTEM_PROMPT : SYSTEM_PROMPT }, { role: 'user', content: userPrompt(c) }],
+  })))
+  const failed = results.filter(r => !r.ok).length
+  if (failed === results.length) {
+    const why = results[0]?.trail.map(t => `${t.label}: ${t.outcome}${t.detail ? ' (' + t.detail + ')' : ''}`).join('; ') || 'no model configured'
+    return { ok: false, error: 'No AI model could read the PDF. ' + why.slice(0, 250) }
+  }
+  const proposed = results.flatMap(r => (r.ok ? parseAiRows(r.text ?? '') : []))
+  const stockPdf = file.kind === 'stock_sale'
+  const { ok, rejected } = stockPdf ? verifySsRows(proposed as unknown as SsAiRow[], text) : verifyRows(proposed, text)
+  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' }
+  const csvBody = stockPdf ? ssRowsToCsv(ok as SsAiRow[]) : rowsToCsv(ok as ReturnType<typeof verifyRows>['ok'])
+  const note = [
+    `Read from the PDF with AI: ${ok.length} row(s) kept.`,
+    rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
+    failed ? `${failed} part(s) of the PDF could not be read.` : '',
+    truncated ? 'The PDF is long: only the first part was read.' : '',
+    rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), so the AI reader was used instead.` : '',
+    'Compare the preview with the PDF before extracting.',
+  ].filter(Boolean).join(' ')
+  const bad = await store(csvBody, note)
+  if (bad) return { ok: false, error: bad }
+  return { ok: true, method: 'ai', rows: ok.length, note, message: 'PDF read. Check the rows below against the original, then extract.' }
+}
+
+// ---------------------------------------------------------------- extract
+
+export type ExtractResult = {
+  ok: boolean; message: string
+  /** Set when nothing was saved because something must be fixed first (unknown product, no price, no usable rows…). */
+  blocked?: string
+  counts: { lines: number; matched: number; exception: number; skipped: number; repeated: number; alreadyImported: number }
+  dry: boolean
+}
+const none = { lines: 0, matched: 0, exception: 0, skipped: 0, repeated: 0, alreadyImported: 0 }
+
+/** Reads the rows of a stored statement into statement_lines (and review items). With `dry` nothing is written: the same counts are returned so a caller can decide whether it is clean. */
+export async function extractFile(o: {
+  admin: SupabaseClient; db: SupabaseClient; org: Org; file: FileRow; rows: unknown[][]; headerIdx: number
+  map: ColumnMap; ssMap: SsMap; order: DateOrder; dry?: boolean
+}): Promise<ExtractResult> {
+  const { admin, db, org, file, rows, headerIdx, map, ssMap, order } = o
+  const dry = !!o.dry
+  const stock = file.kind === 'stock_sale'
+  let ex: { lines: ReturnType<typeof extractLines>['lines'] | ReturnType<typeof extractStockSale>['lines']; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
+  if (stock) {
+    // Values come from the product master (or, for the "statement" basis, from the distributor's printed value). If any product or price is missing, nothing is saved, so no business is silently left out.
+    const [{ data: prods }, { data: prs }] = await Promise.all([
+      admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id),
+      admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', org.id),
+    ])
+    const r = extractStockSale({
+      rows, headerIdx, map: ssMap, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end,
+      products: (prods ?? []).map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
+      prices: (prs ?? []).map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
+      basis: (['nrv', 'statement'].includes(file.value_basis) ? file.value_basis : 'ptr') as SsBasis,
+    })
+    if (r.problem.unknown.length || r.problem.noPrice.length) {
+      const parts = [
+        r.problem.unknown.length ? `${r.problem.unknown.length} product(s) are not in the product list: ${r.problem.unknown.slice(0, 12).join(', ')}${r.problem.unknown.length > 12 ? ', …' : ''}.` : '',
+        r.problem.noPrice.length ? `No price is in force on ${file.period_end} for: ${r.problem.noPrice.slice(0, 12).join(', ')}.` : '',
+      ].filter(Boolean).join(' ')
+      const m = `Nothing was imported. ${parts} Add or import them under Products, then extract again.`
+      return { ok: false, message: m, blocked: m, counts: none, dry }
+    }
+    ex = { lines: r.lines, issues: r.issues, duplicates: [] }
+  } else {
+    ex = extractLines({ rows, headerIdx, map, dateOrder: order, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end })
+  }
+
+  // Lines already imported from another file (overlapping periods) are duplicates, never counted twice.
+  const keys = ex.lines.map(l => l.dedupe_key)
+  const existing = new Set<string>()
+  for (let i = 0; i < keys.length; i += 500) {
+    const { data } = await admin.from('statement_lines').select('dedupe_key').eq('org_id', org.id).in('dedupe_key', keys.slice(i, i + 500))
+    for (const r of data ?? []) existing.add(r.dedupe_key)
+  }
+  const fresh = ex.lines.filter(l => !existing.has(l.dedupe_key))
+  const crossDup = ex.lines.length - fresh.length
+
+  const [{ data: phs }, { data: als }, { data: rule }] = await Promise.all([
+    admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id),
+    admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id),
+    admin.from('rule_versions').select('match_threshold').eq('org_id', org.id).eq('status', 'active').maybeSingle(),
+  ])
+  const idx = buildIndex(phs ?? [], als ?? [])
+  const threshold = Number(rule?.match_threshold ?? 85)
+  const { lineRows, exceptions, counts } = buildRows({ lines: fresh, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })
+  const skipped = ex.issues.length
+  const tally = { lines: lineRows.length, matched: counts.matched, exception: counts.exception, skipped, repeated: ex.duplicates.length, alreadyImported: crossDup }
+  if (dry) return { ok: true, message: `Would extract ${lineRows.length} line(s): ${counts.matched} matched, ${counts.exception} to review.`, counts: tally, dry }
+
+  for (const d of ex.duplicates.slice(0, 100)) exceptions.push({ org_id: org.id, kind: d.same ? 'duplicate' : 'conflict', detail: `Row ${d.row} of ${file.filename} repeats ${d.key.split('|').slice(1).join(' / ')}${d.same ? '' : ' with a different value'}` })
+  if (crossDup) exceptions.push({ org_id: org.id, kind: 'duplicate', detail: `${crossDup} line(s) in ${file.filename} were already imported from an earlier file and were not counted again` })
+
+  for (let i = 0; i < lineRows.length; i += 500) {
+    const { error } = await db.from('statement_lines').insert(lineRows.slice(i, i + 500))
+    if (error) {
+      // Roll back what was inserted by this run so the file can be retried cleanly.
+      await admin.from('statement_lines').delete().eq('file_id', file.id)
+      return { ok: false, message: 'Import failed and nothing was saved: ' + friendly(error.message), counts: none, dry }
+    }
+  }
+  if (lineRows.length) for (let i = 0; i < exceptions.length; i += 500) await admin.from('match_exceptions').insert(exceptions.slice(i, i + 500))
+
+  const summary = [
+    skipped ? `${skipped} row(s) skipped: ${ex.issues.slice(0, 8).map(i => `row ${i.row} ${i.reason}`).join('; ')}${skipped > 8 ? '; …' : ''}` : '',
+    ex.duplicates.length ? `${ex.duplicates.length} repeated row(s) inside the file` : '',
+    crossDup ? `${crossDup} line(s) already imported before` : '',
+  ].filter(Boolean).join(' · ')
+  const status = lineRows.length === 0 ? 'failed' : (skipped || ex.duplicates.length) ? 'needs_review' : 'extracted'
+  await db.from('statement_files').update({ status, row_count: lineRows.length, error: summary || null }).eq('id', file.id)
+  if (!lineRows.length) {
+    const m = 'No usable rows were found. ' + (summary || 'Check the column mapping.')
+    return { ok: false, message: m, blocked: m, counts: tally, dry }
+  }
+  return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions.`, counts: tally, dry }
+}

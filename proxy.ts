@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 
-const PUBLIC = ['/login', '/auth', '/forgot-password', '/api/cron']
+const PUBLIC = ['/login', '/auth', '/forgot-password', '/api/cron', '/api/agent/webhook']
 
 export async function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')

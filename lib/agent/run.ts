@@ -1,0 +1,267 @@
+import 'server-only'
+import { createHash } from 'node:crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { decryptSecret } from '@/lib/crypto'
+import { runAI } from '@/lib/ai/router'
+import { pdfToText } from '@/lib/statements/pdf-read'
+import { kindOf, readTable } from '@/lib/statements/read'
+import { buildMapping } from '@/lib/statements/mapping'
+import { extractFile, readPdfFile, storeStatement, BUCKET, type FileRow } from '@/lib/statements/pipeline'
+import type { SsBasis } from '@/lib/statements/stocksale'
+import { derivePeriod, nextRunAt, nextStep, periodFromContent, periodFromFilename, pickRule, type Period, type RemoteItem, type Rule, type SourceType } from './rules'
+import { CLASSIFY_SYSTEM, classifyPrompt, parseProposal } from './classify'
+import { openConnector } from './connectors'
+import type { Secret } from './connectors/types'
+
+// The import agent. It acts without a signed-in person, so every database call here uses the service client and is scoped to the
+// source's organisation. Who may configure it is decided by the screens (agent.manage); what it may do on its own is decided by each rule's autonomy.
+
+const TIME_BUDGET_MS = 110_000
+const MAX_ATTEMPTS = 3
+const STALE_RUN_MS = 15 * 60_000
+
+export type Source = {
+  id: string; org_id: string; name: string; type: SourceType; config: Record<string, unknown>
+  enabled: boolean; interval_minutes: number; max_files_per_run: number; ai_fallback: boolean
+}
+export type ItemStatus = 'staged' | 'read' | 'extracted' | 'needs_review' | 'duplicate' | 'skipped' | 'failed'
+export type Outcome = { status: ItemStatus; reason?: string; fileId?: string; ruleId?: string | null; detail?: Record<string, unknown> }
+type Dist = { id: string; name: string; statement_map: unknown }
+type Ctx = { admin: SupabaseClient; org: { id: string; reporting_currency: string }; source: Source; rules: Rule[]; distributors: Dist[]; aiEnabled: boolean }
+
+const out = (status: ItemStatus, reason?: string, extra: Partial<Outcome> = {}): Outcome => ({ status, reason, ...extra })
+
+// ---------------------------------------------------------------- one file
+
+async function textOf(buf: Buffer, filename: string): Promise<string> {
+  try {
+    if (kindOf(filename) === 'pdf') return await pdfToText(buf)
+    const rows = await readTable(buf, filename)
+    return rows.slice(0, 40).map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? ''))).join(' ')).join('\n')
+  } catch { return '' }
+}
+
+export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, contentType?: string): Promise<Outcome> {
+  const { admin, org, source } = ctx
+  const type = kindOf(item.filename)
+  if (type === 'unsupported') return out('skipped', 'Not a CSV, XLSX or PDF file.')
+  let text: string | null = null
+  const fileText = async () => (text ??= await textOf(buf, item.filename))
+
+  let rule = pickRule(ctx.rules, item)
+  let explicit: Period | null = null
+  let how = ''
+  if (!rule && source.ai_fallback && ctx.aiEnabled) {
+    // No rule matched: the AI may propose the distributor and the type. Never the period, which must be printed in the file or its name. Always staged for a person.
+    const dists = ctx.distributors.map(d => ({ id: d.id, name: d.name }))
+    const r = await runAI({ orgId: org.id, userId: null, purpose: 'agent_classify', light: true, messages: [{ role: 'system', content: CLASSIFY_SYSTEM }, { role: 'user', content: classifyPrompt({ ...item, text: await fileText(), distributors: dists }) }] })
+    const prop = r.ok ? parseProposal(r.text ?? '', dists) : null
+    explicit = periodFromFilename(item.filename) ?? periodFromContent(await fileText())
+    if (prop && explicit) {
+      rule = { id: '', name: 'AI proposal', priority: 9999, enabled: true, match_sender: null, match_subject: null, match_filename: null, match_folder: null, distributor_id: prop.distributor_id, kind: prop.kind, value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'stage', allow_ai: false }
+      how = `AI proposed ${prop.distributor_name} / ${prop.kind === 'stock_sale' ? 'stock and sale' : 'invoices'}; ${explicit.how}`
+    } else {
+      return out('needs_review', prop ? 'The AI recognised the distributor but the file does not state its period, so nothing was imported.' : 'No rule matched and the AI could not tell which distributor this is.')
+    }
+  }
+  if (!rule) return out('skipped', 'No rule matched this file. Add a rule for it, then retry.')
+  const ruleId = rule.id || null
+
+  let period = explicit
+  if (!period) {
+    const d = derivePeriod(rule.period_mode, { filename: item.filename, receivedAt: item.receivedAt, text: rule.period_mode === 'from_content' ? await fileText() : null })
+    if (!d.period) return out('needs_review', d.why, { ruleId })
+    period = d.period
+  }
+
+  const isPdf = type === 'pdf'
+  const steps = nextStep(rule.autonomy, isPdf)
+  const note = `Picked up by the import agent from ${source.name} (${how || `rule “${rule.name}”`}; period ${period.how}).` + (isPdf && !steps.length ? ' This is a PDF: use “Read PDF with AI” on this screen to turn it into rows you can review.' : '')
+  const stored = await storeStatement({
+    admin, db: admin, orgId: org.id, distributorId: rule.distributor_id, periodStart: period.start, periodEnd: period.end,
+    kind: rule.kind, valueBasis: rule.value_basis as SsBasis, filename: item.filename, buf, contentType, uploadedBy: null, note,
+  })
+  if (!stored.ok) {
+    if (stored.duplicate) return out('duplicate', stored.error, { ruleId })
+    return out(/over 4 MB/.test(stored.error) ? 'needs_review' : 'failed', stored.error, { ruleId })
+  }
+  const fileId = stored.id
+  const done = (status: ItemStatus, reason?: string, detail?: Record<string, unknown>) => out(status, reason, { fileId, ruleId, detail: { period: period!.start + ' to ' + period!.end, ...detail } })
+  const load = async () => (await admin.from('statement_files').select('*').eq('id', fileId).single()).data as FileRow
+
+  let status: ItemStatus = 'staged'
+  let file = await load()
+  let proved = !isPdf
+  if (steps.includes('read')) {
+    const r = await readPdfFile({ admin, db: admin, org, userId: null, file, ai: { allowed: rule.allow_ai && ctx.aiEnabled, denied: rule.allow_ai ? 'AI reading is not configured for this organisation.' : 'AI reading is not enabled for this rule.' } })
+    if (!r.ok) return done('needs_review', r.error)
+    status = 'read'
+    proved = r.method === 'direct'
+    file = await load()
+    if (!steps.includes('extract')) return done('read', 'PDF read. A person should check the rows and extract.', { method: r.method })
+    if (!proved) return done('read', 'Read by AI. Rows are checked against the PDF text but quantities and amounts are not proved, so a person should check before extracting.', { method: r.method })
+  }
+
+  if (steps.includes('extract')) {
+    const dl = await admin.storage.from(BUCKET).download(file.storage_path)
+    if (dl.error || !dl.data) return done('failed', 'Could not read the stored file.')
+    let rows: unknown[][]
+    try { rows = await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename) } catch (e) { return done('needs_review', (e as Error).message) }
+    const str = rows.map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? ''))))
+    const dist = ctx.distributors.find(d => d.id === file.distributor_id)
+    const m = buildMapping({ stock: file.kind === 'stock_sale', basis: file.value_basis as SsBasis, rows: str, statementMap: dist?.statement_map })
+    if (m.missing.length) return done('needs_review', `Columns not recognised: ${m.missing.join(', ')}. Confirm the columns on the statement screen.`)
+    const args = { admin, db: admin, org, file, rows, headerIdx: m.headerIdx, map: m.map, ssMap: m.ssMap, order: m.order }
+    const dry = await extractFile({ ...args, dry: true })
+    if (dry.blocked) return done('needs_review', dry.blocked)
+    if (!dry.ok) return done('needs_review', dry.message)
+    if (dry.counts.skipped > 0 || dry.counts.repeated > 0) return done('needs_review', `Not extracted automatically: ${dry.counts.skipped} unreadable row(s) and ${dry.counts.repeated} repeated row(s) need a person’s check.`, { counts: dry.counts })
+    if (dry.counts.lines === 0) return done('needs_review', 'Nothing new to extract: every line was already imported from an earlier file.', { counts: dry.counts })
+    const real = await extractFile({ ...args })
+    if (!real.ok) return done('needs_review', real.message, { counts: real.counts })
+    return done('extracted', real.counts.exception ? `${real.counts.exception} line(s) need review in Exceptions (chemists not matched yet).` : undefined, { counts: real.counts, method: isPdf ? 'direct' : 'table' })
+  }
+  return done(status)
+}
+
+// ---------------------------------------------------------------- context
+
+async function loadCtx(admin: SupabaseClient, source: Source): Promise<Ctx> {
+  const [{ data: org }, { data: rules }, { data: dists }, { count }] = await Promise.all([
+    admin.from('organizations').select('id,reporting_currency').eq('id', source.org_id).single(),
+    admin.from('agent_rules').select('*').eq('org_id', source.org_id).eq('source_id', source.id),
+    admin.from('distributors').select('id,name,statement_map').eq('org_id', source.org_id),
+    admin.from('ai_model_configs').select('id', { count: 'exact', head: true }).eq('org_id', source.org_id).eq('enabled', true),
+  ])
+  if (!org) throw new Error('Organisation not found.')
+  return { admin, org: org as Ctx['org'], source, rules: (rules ?? []) as Rule[], distributors: (dists ?? []) as Dist[], aiEnabled: (count ?? 0) > 0 }
+}
+
+async function audit(admin: SupabaseClient, orgId: string, action: string, entity: string, id: string, details: Record<string, unknown>) {
+  await admin.rpc('audit_write', { p_org: orgId, p_action: action, p_entity: entity, p_entity_id: id, p_details: details }).then(() => null, () => null)
+}
+
+async function secretOf(admin: SupabaseClient, source: Source): Promise<Secret> {
+  const { data } = await admin.from('agent_source_secrets').select('secret_encrypted').eq('source_id', source.id).maybeSingle()
+  if (!data?.secret_encrypted) return {}
+  try { return JSON.parse(decryptSecret(data.secret_encrypted)) as Secret } catch { throw new Error('The stored credentials could not be decrypted. Enter them again.') }
+}
+
+// ---------------------------------------------------------------- a poll of one source
+
+export type RunResult = { ok: boolean; message: string; runId?: string }
+
+export async function runSource(admin: SupabaseClient, sourceId: string, trigger: 'schedule' | 'manual'): Promise<RunResult> {
+  const started = Date.now()
+  const { data: src } = await admin.from('agent_sources').select('*').eq('id', sourceId).maybeSingle()
+  if (!src) return { ok: false, message: 'Source not found.' }
+  const source = src as Source
+  if (source.type === 'webhook') return { ok: false, message: 'An upload endpoint receives files; there is nothing to poll.' }
+
+  await admin.from('agent_runs').update({ status: 'failed', error: 'The run did not finish (timed out).', finished_at: new Date().toISOString() })
+    .eq('source_id', source.id).eq('status', 'running').lt('started_at', new Date(Date.now() - STALE_RUN_MS).toISOString())
+  const { data: run, error: runErr } = await admin.from('agent_runs').insert({ org_id: source.org_id, source_id: source.id, trigger }).select('id').single()
+  if (runErr || !run) return { ok: false, message: /agent_runs_one_running|duplicate/.test(runErr?.message ?? '') ? 'This source is already running. Try again in a minute.' : `Could not start the run: ${runErr?.message}` }
+  // Push the next scheduled run out first so an overlapping scheduler tick cannot start it again.
+  await admin.from('agent_sources').update({ next_run_at: nextRunAt(source.interval_minutes) }).eq('id', source.id)
+
+  const counts = { found: 0, staged: 0, extracted: 0, needs_review: 0, duplicates: 0, skipped: 0, failed: 0 }
+  let fatal: string | null = null
+  let conn: Awaited<ReturnType<typeof openConnector>> | null = null
+  try {
+    const ctx = await loadCtx(admin, source)
+    conn = await openConnector(source.type, source.config, await secretOf(admin, source))
+    const listed = await conn.list(source.max_files_per_run)
+    counts.found = listed.length
+    const known = new Map<string, { id: string; status: string; attempts: number }>()
+    for (let i = 0; i < listed.length; i += 100) {
+      const { data } = await admin.from('agent_items').select('id,external_id,status,attempts').eq('source_id', source.id).in('external_id', listed.slice(i, i + 100).map(l => l.externalId))
+      for (const k of data ?? []) known.set(k.external_id, { id: k.id, status: k.status, attempts: k.attempts })
+    }
+    const todo = listed.filter(l => { const k = known.get(l.externalId); return !k || k.status === 'new' || (k.status === 'failed' && k.attempts < MAX_ATTEMPTS) }).slice(0, source.max_files_per_run)
+
+    for (const it of todo) {
+      if (Date.now() - started > TIME_BUDGET_MS) break          // the rest stays unseen and is picked up by the next run
+      const k = known.get(it.externalId)
+      let itemId = k?.id
+      if (itemId) await admin.from('agent_items').update({ run_id: run.id, attempts: (k?.attempts ?? 0) + 1, updated_at: new Date().toISOString() }).eq('id', itemId)
+      else {
+        const { data } = await admin.from('agent_items').insert({ org_id: source.org_id, source_id: source.id, run_id: run.id, external_id: it.externalId, filename: it.filename, size_bytes: it.size, sender: it.sender ?? null, subject: it.subject ?? null, received_at: it.receivedAt, attempts: 1 }).select('id').single()
+        itemId = data?.id
+      }
+      if (!itemId) continue
+      let o: Outcome
+      let sha: string | null = null
+      try {
+        const f = await conn.fetch(it)
+        sha = createHash('sha256').update(f.buf).digest('hex')
+        o = await handleFile(ctx, it, f.buf, f.contentType)
+      } catch (e) {
+        const m = (e as Error).message
+        o = /over 4 MB/.test(m) ? out('needs_review', 'The file is over 4 MB. Ask for it to be split by month.') : out('failed', m.slice(0, 300))
+      }
+      await admin.from('agent_items').update({ status: o.status, reason: o.reason ?? null, statement_file_id: o.fileId ?? null, rule_id: o.ruleId ?? null, sha256: sha, detail: o.detail ?? {}, updated_at: new Date().toISOString() }).eq('id', itemId)
+      if (o.status === 'staged' || o.status === 'read') counts.staged++
+      else if (o.status === 'extracted') counts.extracted++
+      else if (o.status === 'needs_review') counts.needs_review++
+      else if (o.status === 'duplicate') counts.duplicates++
+      else if (o.status === 'skipped') counts.skipped++
+      else counts.failed++
+      if (['staged', 'read', 'extracted', 'duplicate'].includes(o.status)) await conn.done?.(it).catch(() => undefined)
+    }
+  } catch (e) {
+    fatal = (e as Error).message.slice(0, 400)
+  } finally {
+    await conn?.close().catch(() => undefined)
+  }
+
+  const handled = counts.staged + counts.extracted + counts.needs_review + counts.duplicates + counts.skipped + counts.failed
+  const status = fatal ? 'failed' : counts.failed && counts.failed === handled ? 'failed' : counts.failed || counts.needs_review ? 'partial' : 'ok'
+  await admin.from('agent_runs').update({ status, finished_at: new Date().toISOString(), error: fatal, ...counts }).eq('id', run.id)
+  await admin.from('agent_sources').update({ last_run_at: new Date().toISOString(), last_status: status, last_error: fatal }).eq('id', source.id)
+  await audit(admin, source.org_id, 'agent.run', 'agent_source', source.id, { trigger, status, ...counts, error: fatal })
+  return { ok: !fatal, runId: run.id, message: fatal ? `The run failed: ${fatal}` : `Found ${counts.found} file(s): ${counts.staged} staged, ${counts.extracted} extracted, ${counts.needs_review} need review, ${counts.duplicates} already had, ${counts.skipped} without a rule, ${counts.failed} failed.` }
+}
+
+/** Connects and lists a few files without importing anything: used by the "Test connection" button. */
+export async function testSource(admin: SupabaseClient, sourceId: string): Promise<{ ok: boolean; message: string }> {
+  const { data: src } = await admin.from('agent_sources').select('*').eq('id', sourceId).maybeSingle()
+  if (!src) return { ok: false, message: 'Source not found.' }
+  const source = src as Source
+  if (source.type === 'webhook') return { ok: true, message: 'An upload endpoint has nothing to connect to. Send a test file to its address.' }
+  let conn
+  try {
+    conn = await openConnector(source.type, source.config, await secretOf(admin, source))
+    const l = await conn.list(5)
+    return { ok: true, message: l.length ? `Connected. ${l.length} statement file(s) visible, for example: ${l.slice(0, 3).map(x => x.filename).join(', ')}.` : 'Connected, but no CSV, XLSX or PDF files were visible there.' }
+  } catch (e) { return { ok: false, message: `Could not connect: ${(e as Error).message.slice(0, 250)}` } }
+  finally { await conn?.close().catch(() => undefined) }
+}
+
+/** A file pushed to an upload endpoint. Handled at once; the same bytes sent twice are recognised and not imported again. */
+export async function ingestUpload(admin: SupabaseClient, source: Source, f: { filename: string; buf: Buffer; contentType?: string; sender?: string | null; subject?: string | null }): Promise<Outcome> {
+  const sha = createHash('sha256').update(f.buf).digest('hex')
+  const item: RemoteItem = { externalId: `webhook:${sha}`, filename: f.filename, size: f.buf.length, receivedAt: new Date().toISOString(), sender: f.sender ?? null, subject: f.subject ?? null, folder: null }
+  const { data: ins, error } = await admin.from('agent_items').insert({ org_id: source.org_id, source_id: source.id, external_id: item.externalId, filename: item.filename, size_bytes: item.size, sender: item.sender, subject: item.subject, received_at: item.receivedAt, sha256: sha, attempts: 1 }).select('id').single()
+  if (error || !ins) return out('duplicate', 'This exact file was already received.')
+  let o: Outcome
+  try { o = await handleFile(await loadCtx(admin, source), item, f.buf, f.contentType) } catch (e) { o = out('failed', (e as Error).message.slice(0, 300)) }
+  await admin.from('agent_items').update({ status: o.status, reason: o.reason ?? null, statement_file_id: o.fileId ?? null, rule_id: o.ruleId ?? null, detail: o.detail ?? {}, updated_at: new Date().toISOString() }).eq('id', ins.id)
+  await admin.from('agent_sources').update({ last_run_at: new Date().toISOString(), last_status: o.status === 'failed' ? 'failed' : 'ok', last_error: o.status === 'failed' ? o.reason ?? null : null }).eq('id', source.id)
+  await audit(admin, source.org_id, 'agent.upload', 'agent_source', source.id, { filename: f.filename, status: o.status })
+  return o
+}
+
+/** The scheduler tick: runs every enabled source that is due, oldest first, within the time budget. */
+export async function runDue(admin: SupabaseClient): Promise<{ ran: number; results: { source: string; message: string }[] }> {
+  const started = Date.now()
+  const { data } = await admin.from('agent_sources').select('id,name').eq('enabled', true).neq('type', 'webhook')
+    .or(`next_run_at.is.null,next_run_at.lte.${new Date().toISOString()}`).order('next_run_at', { ascending: true, nullsFirst: true }).limit(10)
+  const results: { source: string; message: string }[] = []
+  for (const s of data ?? []) {
+    if (Date.now() - started > TIME_BUDGET_MS) break
+    const r = await runSource(admin, s.id, 'schedule')
+    results.push({ source: s.name, message: r.message })
+  }
+  return { ran: results.length, results }
+}
