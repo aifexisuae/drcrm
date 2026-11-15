@@ -6,6 +6,7 @@ import { decryptSecret } from '@/lib/crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
 import { saveSource, saveSecret, newUploadAddress, setSourceEnabled, deleteSource, runNow, testConnection, saveRule, setRuleEnabled, deleteRule } from '../actions'
+import { Submit } from '@/components/Submit'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Rule = Record<string, any>
@@ -79,7 +80,7 @@ function RuleForm({ slug, sourceId, dists, rule }: { slug: string; sourceId: str
             <option value="on">Yes (the result always waits for a person)</option>
           </select>
         </label>
-        <button className="btn pri auto" type="submit">{rule ? 'Save rule' : 'Add rule'}</button>
+        <Submit className="btn pri auto">{rule ? 'Save rule' : 'Add rule'}</Submit>
       </div>
     </form>
   )
@@ -126,9 +127,9 @@ export default async function Source({ params, searchParams }: { params: Promise
       {manage && (
         <div className="card">
           <div className="row">
-            <form action={setSourceEnabled.bind(null, slug, id)}><input type="hidden" name="enabled" value={String(!s.enabled)} /><button className="btn pri" type="submit">{s.enabled ? 'Switch off' : 'Switch on'}</button></form>
-            {type !== 'webhook' && <form action={runNow.bind(null, slug, id)}><input type="hidden" name="from" value="source" /><button className="btn" type="submit">Run now</button></form>}
-            {type !== 'webhook' && <form action={testConnection.bind(null, slug, id)}><button className="btn" type="submit">Test connection</button></form>}
+            <form action={setSourceEnabled.bind(null, slug, id)}><input type="hidden" name="enabled" value={String(!s.enabled)} /><Submit className="btn pri">{s.enabled ? 'Switch off' : 'Switch on'}</Submit></form>
+            {type !== 'webhook' && <form action={runNow.bind(null, slug, id)}><input type="hidden" name="from" value="source" /><Submit className="btn">Run now</Submit></form>}
+            {type !== 'webhook' && <form action={testConnection.bind(null, slug, id)}><Submit className="btn">Test connection</Submit></form>}
           </div>
         </div>
       )}
@@ -170,7 +171,7 @@ export default async function Source({ params, searchParams }: { params: Promise
                 <label className="lbl">Drive folder ID<input className="fld" name="folder_id" defaultValue={cfg.folder_id ?? ''} placeholder="the last part of the folder’s web address" /></label>
               </div>
             )}
-            {manage && <div className="row" style={{ marginTop: 14 }}><button className="btn pri auto" type="submit">Save settings</button></div>}
+            {manage && <div className="row" style={{ marginTop: 14 }}><Submit className="btn pri auto">Save settings</Submit></div>}
           </fieldset>
         </form>
       </div>
@@ -187,7 +188,7 @@ export default async function Source({ params, searchParams }: { params: Promise
               {type === 'sftp' && <label className="lbl">Or private key<textarea className="fld" name="private_key" rows={3} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" /></label>}
               {type === 'sftp' && <label className="lbl">Key passphrase<input className="fld" name="passphrase" type="password" autoComplete="new-password" /></label>}
               {type === 'gdrive' && <label className="lbl">Service account key (JSON)<textarea className="fld" name="service_account_json" rows={4} /></label>}
-              <button className="btn pri auto" type="submit">Save credentials</button>
+              <Submit className="btn pri auto">Save credentials</Submit>
             </div>
           </form>
         </div>
@@ -199,7 +200,7 @@ export default async function Source({ params, searchParams }: { params: Promise
           <p className="sub">Anything that can send an HTTP request (a distributor’s system, a script, an automation tool) can post a file here. The address itself is the password: keep it private, and create a new one if it leaks.</p>
           {uploadUrl ? <p><input className="fld mono" readOnly value={uploadUrl} /></p> : <p className="muted">No address yet.</p>}
           <pre className="mono" style={{ whiteSpace: 'pre-wrap' }}>{`curl -X POST "${uploadUrl || '<address>'}" \\\n  -F "file=@statement.pdf" -F "sender=distributor@example.com" -F "subject=October stock and sale"`}</pre>
-          <form action={newUploadAddress.bind(null, slug, id)}><button className="btn" type="submit">{uploadUrl ? 'Create a new address (the old one stops working)' : 'Create address'}</button></form>
+          <form action={newUploadAddress.bind(null, slug, id)}><Submit className="btn">{uploadUrl ? 'Create a new address (the old one stops working)' : 'Create address'}</Submit></form>
         </div>
       )}
 
@@ -223,8 +224,8 @@ export default async function Source({ params, searchParams }: { params: Promise
                         <summary className="btn sm">Edit</summary>
                         <div className="pane" style={{ minWidth: 340 }}>
                           <RuleForm slug={slug} sourceId={id} dists={dl} rule={r} />
-                          <form action={setRuleEnabled.bind(null, slug, id, r.id)} style={{ marginTop: 10, display: 'inline' }}><input type="hidden" name="enabled" value={String(!r.enabled)} /><button className="btn sm" type="submit">{r.enabled ? 'Switch rule off' : 'Switch rule on'}</button></form>{' '}
-                          <form action={deleteRule.bind(null, slug, id, r.id)} style={{ display: 'inline' }}><button className="btn sm" type="submit">Delete rule</button></form>
+                          <form action={setRuleEnabled.bind(null, slug, id, r.id)} style={{ marginTop: 10, display: 'inline' }}><input type="hidden" name="enabled" value={String(!r.enabled)} /><Submit className="btn sm">{r.enabled ? 'Switch rule off' : 'Switch rule on'}</Submit></form>{' '}
+                          <form action={deleteRule.bind(null, slug, id, r.id)} style={{ display: 'inline' }}><Submit className="btn sm">Delete rule</Submit></form>
                         </div>
                       </details>
                     </td>
@@ -269,7 +270,7 @@ export default async function Source({ params, searchParams }: { params: Promise
         <div className="card">
           <h2>Delete this source</h2>
           <p className="sub">Stops watching it and removes its rules and run history. Statements it already imported are kept.</p>
-          <form action={deleteSource.bind(null, slug, id)}><button className="btn" type="submit">Delete source</button></form>
+          <form action={deleteSource.bind(null, slug, id)}><Submit className="btn">Delete source</Submit></form>
         </div>
       )}
     </main>

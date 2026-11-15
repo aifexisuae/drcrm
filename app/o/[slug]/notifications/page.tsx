@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { loadOrg, flash } from '@/lib/auth'
 import { LocalTime } from '@/components/LocalTime'
 import { markAllRead } from './actions'
+import { Submit } from '@/components/Submit'
 
 const SEV: Record<string, { cls: string; label: string }> = {
   critical: { cls: 'chip red', label: 'Critical' }, warning: { cls: 'chip amber', label: 'Needs attention' },
@@ -40,7 +41,7 @@ export default async function Notifications({ params, searchParams }: { params: 
       <div className="card inbox">
         <div className="ihead">
           <h2>Inbox {fresh.length > 0 && <span className="chip blue">{fresh.length} new</span>}</h2>
-          {fresh.length > 0 && <form action={markAllRead.bind(null, slug)}><button className="btn sm" type="submit">Mark all read</button></form>}
+          {fresh.length > 0 && <form action={markAllRead.bind(null, slug)}><Submit className="btn sm">Mark all read</Submit></form>}
         </div>
         {items.length === 0 && <div className="empty">You are all caught up.</div>}
         {fresh.length > 0 && <div className="grp-h">New</div>}

@@ -2,6 +2,7 @@ import { Avatar } from '@/components/ui'
 import { TableSearch } from '@/components/TableSearch'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createDistributor, setDistributorActive } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Distributors({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -24,7 +25,7 @@ export default async function Distributors({ params, searchParams }: { params: P
             <label className="lbl">Country<input className="fld" name="country" defaultValue={ctx.org.country} maxLength={2} /></label>
             <label className="lbl">Tax ID type<input className="fld" name="tax_id_type" placeholder="GSTIN" /></label>
             <label className="lbl">Tax ID<input className="fld" name="tax_id" placeholder="optional" /></label>
-            <button className="btn pri auto" type="submit">Add distributor</button>
+            <Submit className="btn pri auto">Add distributor</Submit>
           </div>
         </form>
       )}
@@ -42,7 +43,7 @@ export default async function Distributors({ params, searchParams }: { params: P
                       <form action={setDistributorActive.bind(null, slug)}>
                         <input type="hidden" name="id" value={d.id} />
                         <input type="hidden" name="active" value={String(!d.active)} />
-                        <button className="btn sm" type="submit">{d.active ? 'Deactivate' : 'Activate'}</button>
+                        <Submit className="btn sm">{d.active ? 'Deactivate' : 'Activate'}</Submit>
                       </form>
                     </td>
                   )}

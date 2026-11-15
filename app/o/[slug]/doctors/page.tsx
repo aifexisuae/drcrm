@@ -4,6 +4,7 @@ import { people, nameOf } from '@/lib/members'
 import { createDoctor, updateDoctor } from './actions'
 import { Avatar, Tag, Who, Stat, ICON, PinIcon } from '@/components/ui'
 import { TableSearch } from '@/components/TableSearch'
+import { Submit } from '@/components/Submit'
 
 export default async function Doctors({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -47,7 +48,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
             <div className="row" style={{ marginTop: 14 }}>
               <label className="lbl">Medical representative{picker('mr_user_id')}</label>
               <label className="lbl">Area sales manager{picker('asm_user_id')}</label>
-              <button className="btn pri auto" type="submit">Add doctor</button>
+              <Submit className="btn pri auto">Add doctor</Submit>
             </div>
           </form>
         </details>
@@ -84,7 +85,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                               <label className="lbl">Medical representative{picker('mr_user_id', d.mr_user_id)}</label>
                               <label className="lbl">Area sales manager{picker('asm_user_id', d.asm_user_id)}</label>
                               <label className="lbl">Status<select className="fld" name="active" defaultValue={String(d.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>
-                              <button className="btn pri sm" type="submit">Save changes</button>
+                              <Submit className="btn pri sm">Save changes</Submit>
                             </form>
                           </details>
                         </td>

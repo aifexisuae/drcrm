@@ -8,6 +8,7 @@ import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingR
 import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
 import { normHeader } from '@/lib/statements/parse'
 import { extractStatement, downloadOriginal, convertPdf } from '../actions'
+import { Submit } from '@/components/Submit'
 
 export const maxDuration = 60
 
@@ -77,13 +78,13 @@ export default async function StatementDetail({ params, searchParams }: { params
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {file.error && <div className="flash error" role="status">{file.error}</div>}
-      <form action={downloadOriginal.bind(null, slug, id)} style={{ marginBottom: 18 }}><button className="btn sm" type="submit">Download original file</button></form>
+      <form action={downloadOriginal.bind(null, slug, id)} style={{ marginBottom: 18 }}><Submit className="btn sm">Download original file</Submit></form>
 
       {isPdf && !extracted && (
         <div className="card"><h2>PDF statement</h2>
           <p className="sub">Text-based PDFs can be read with AI. The AI only proposes rows: each one is checked against the PDF text, and you review the result before anything is imported. Scanned images are not supported; ask the distributor for Excel or CSV.</p>
           {can(ctx, 'statements.upload') && can(ctx, 'ai.use')
-            ? <form action={convertPdf.bind(null, slug, id)}><button className="btn pri" type="submit">Read PDF with AI</button></form>
+            ? <form action={convertPdf.bind(null, slug, id)}><Submit className="btn pri">Read PDF with AI</Submit></form>
             : <p><small>You need statement-upload and AI-use permissions to do this.</small></p>}
         </div>
       )}
@@ -127,7 +128,7 @@ export default async function StatementDetail({ params, searchParams }: { params
             <thead><tr>{headers.map((h, i) => <th key={i}>{h || `col ${i + 1}`}</th>)}</tr></thead>
             <tbody>{preview.map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{r[j] ?? ''}</td>)}</tr>)}</tbody>
           </table></div>
-          <div style={{ marginTop: 16 }}><button className="btn pri" type="submit">Extract and match</button></div>
+          <div style={{ marginTop: 16 }}><Submit className="btn pri">Extract and match</Submit></div>
         </form>
       )}
 

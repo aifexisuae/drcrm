@@ -2,6 +2,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, money, today } from '@/lib/format'
 import { recordAdvance, approveAdvance } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Advances({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -57,7 +58,7 @@ export default async function Advances({ params, searchParams }: { params: Promi
                 {coms?.map(c => <option key={c.id} value={c.id}>{docName(c.doctor_id)} · v{c.version} · {Number(c.percentage)}%</option>)}
               </select>
             </label>
-            <button className="btn pri auto" type="submit">Record advance</button>
+            <Submit className="btn pri auto">Record advance</Submit>
           </div>
         </form>
       )}
@@ -91,7 +92,7 @@ export default async function Advances({ params, searchParams }: { params: Promi
                   <td>
                     {a.status === 'pending' && approve && (a.entered_by === ctx.user.id
                       ? <small>You recorded this, so someone else must approve.</small>
-                      : <form action={approveAdvance.bind(null, slug)}><input type="hidden" name="id" value={a.id} /><button className="btn sm pri" type="submit">Approve</button></form>)}
+                      : <form action={approveAdvance.bind(null, slug)}><input type="hidden" name="id" value={a.id} /><Submit className="btn sm pri">Approve</Submit></form>)}
                   </td>
                 </tr>
               ))}

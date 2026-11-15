@@ -2,6 +2,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { day, when } from '@/lib/format'
 import { proposeRule, approveRule, rejectRule } from './actions'
+import { Submit } from '@/components/Submit'
 
 const BASE: Record<string, string> = {
   gross: 'Gross invoiced business (invoices only; returns and credit notes ignored)',
@@ -56,7 +57,7 @@ export default async function Rules({ params, searchParams }: { params: Promise<
           <div className="row" style={{ marginTop: 14 }}>
             <label><input type="checkbox" name="credit_notes_deducted" defaultChecked={active?.credit_notes_deducted ?? true} /> Deduct credit notes, returns and cancellations (net base)</label>
             <label><input type="checkbox" name="taxes_included" defaultChecked={active?.taxes_included ?? false} /> Statement values already include tax</label>
-            <button className="btn pri auto" type="submit">Propose version</button>
+            <Submit className="btn pri auto">Propose version</Submit>
           </div>
         </form>
       )}
@@ -75,9 +76,9 @@ export default async function Rules({ params, searchParams }: { params: Promise<
                 <td>
                   {r.status === 'pending' && approve && (r.created_by === ctx.user.id
                     ? <small>You proposed this, so someone else must approve.</small>
-                    : <form action={approveRule.bind(null, slug)}><input type="hidden" name="id" value={r.id} /><button className="btn sm pri" type="submit">Approve</button></form>)}
+                    : <form action={approveRule.bind(null, slug)}><input type="hidden" name="id" value={r.id} /><Submit className="btn sm pri">Approve</Submit></form>)}
                   {r.status === 'pending' && manage && (
-                    <form action={rejectRule.bind(null, slug)} style={{ marginTop: 6 }}><input type="hidden" name="id" value={r.id} /><button className="btn sm" type="submit">Withdraw</button></form>)}
+                    <form action={rejectRule.bind(null, slug)} style={{ marginTop: 6 }}><input type="hidden" name="id" value={r.id} /><Submit className="btn sm">Withdraw</Submit></form>)}
                 </td>
               </tr>
             ))}

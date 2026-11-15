@@ -3,6 +3,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { when } from '@/lib/format'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
 import { createSource, runNow, setSourceEnabled, itemAction } from './actions'
+import { Submit } from '@/components/Submit'
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   staged: { label: 'Staged', cls: 'chip blue' }, read: { label: 'PDF read', cls: 'chip blue' }, extracted: { label: 'Extracted', cls: 'chip green' },
@@ -31,8 +32,8 @@ export default async function Agent({ params, searchParams }: { params: Promise<
         {i.statement_file_id && <Link className="btn sm" href={`/o/${slug}/statements/${i.statement_file_id}`}>Open statement</Link>}
         {acts && manage && !i.statement_file_id && i.status !== 'dismissed' && (
           <form action={itemAction.bind(null, slug, i.id)} style={{ display: 'inline' }}>
-            <button className="btn sm" name="action" value="retry" type="submit">Retry</button>{' '}
-            <button className="btn sm" name="action" value="dismiss" type="submit">Dismiss</button>
+            <Submit className="btn sm" name="action" value="retry">Retry</Submit>{' '}
+            <Submit className="btn sm" name="action" value="dismiss">Dismiss</Submit>
           </form>
         )}
       </td>
@@ -57,7 +58,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
                   {(Object.keys(SOURCE_LABEL) as SourceType[]).map(t => <option key={t} value={t}>{SOURCE_LABEL[t]}</option>)}
                 </select>
               </label>
-              <button className="btn pri auto" type="submit">Create</button>
+              <Submit className="btn pri auto">Create</Submit>
             </div>
             <p className="sub">You fill in the settings and credentials on the next screen. A new source is switched off until you turn it on.</p>
           </form>
@@ -81,8 +82,8 @@ export default async function Agent({ params, searchParams }: { params: Promise<
                   <td>{s.last_run_at ? when(s.last_run_at) : <span className="muted">never</span>}</td>
                   <td>{s.type === 'webhook' ? <span className="muted">on upload</span> : s.enabled ? (s.next_run_at ? when(s.next_run_at) : 'soon') : <span className="muted">—</span>}<br /><small>{s.type === 'webhook' ? '' : `every ${s.interval_minutes} min`}</small></td>
                   <td className="act">
-                    {manage && s.type !== 'webhook' && <form action={runNow.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><button className="btn sm" type="submit">Run now</button></form>}{' '}
-                    {manage && <form action={setSourceEnabled.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><input type="hidden" name="enabled" value={String(!s.enabled)} /><button className="btn sm" type="submit">{s.enabled ? 'Switch off' : 'Switch on'}</button></form>}{' '}
+                    {manage && s.type !== 'webhook' && <form action={runNow.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><Submit className="btn sm">Run now</Submit></form>}{' '}
+                    {manage && <form action={setSourceEnabled.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><input type="hidden" name="enabled" value={String(!s.enabled)} /><Submit className="btn sm">{s.enabled ? 'Switch off' : 'Switch on'}</Submit></form>}{' '}
                     <Link className="btn sm" href={`/o/${slug}/agent/${s.id}`}>Open</Link>
                   </td>
                 </tr>

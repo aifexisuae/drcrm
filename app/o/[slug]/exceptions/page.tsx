@@ -3,6 +3,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { day, money, when } from '@/lib/format'
 import { AiButton } from '@/components/AiButton'
 import { assignException, excludeException, acknowledgeException } from './actions'
+import { Submit } from '@/components/Submit'
 
 const KIND: Record<string, { label: string; cls: string }> = {
   unmatched: { label: 'Not matched', cls: 'chip red' }, low_confidence: { label: 'Low confidence', cls: 'chip amber' },
@@ -57,12 +58,12 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
                     </select>
                   </label>
                   <label className="perm"><input type="checkbox" name="save_alias" defaultChecked /> <span>Remember “{l.pharmacy_name_raw}” as an alias for this pharmacy</span></label>
-                  <button className="btn pri" type="submit">Assign pharmacy</button>
+                  <Submit className="btn pri">Assign pharmacy</Submit>
                 </form>
                 <form className="stack" action={excludeException.bind(null, slug)}>
                   <input type="hidden" name="id" value={e.id} />
                   <label className="lbl">Or exclude this line (reason required)<input className="fld" name="reason" minLength={5} placeholder="e.g. not a pharmacy sale" required /></label>
-                  <button className="btn danger" type="submit">Exclude line</button>
+                  <Submit className="btn danger">Exclude line</Submit>
                 </form>
               </div>
             )}
@@ -70,7 +71,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
               <form className="row" style={{ marginTop: 10 }} action={acknowledgeException.bind(null, slug)}>
                 <input type="hidden" name="id" value={e.id} />
                 <label className="lbl">Note<input className="fld" name="note" placeholder="optional" /></label>
-                <button className="btn auto" type="submit">Acknowledge</button>
+                <Submit className="btn auto">Acknowledge</Submit>
               </form>
             )}
           </div>

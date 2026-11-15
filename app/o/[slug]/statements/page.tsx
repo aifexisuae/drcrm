@@ -3,6 +3,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { day, when } from '@/lib/format'
 import { uploadStatement } from './actions'
+import { Submit } from '@/components/Submit'
 
 const chip = (s: string) => s === 'extracted' ? 'chip green' : s === 'failed' ? 'chip red' : s === 'needs_review' ? 'chip amber' : 'chip blue'
 
@@ -54,7 +55,7 @@ export default async function Statements({ params, searchParams }: { params: Pro
               </div>
               <div className="row" style={{ marginTop: 14 }}>
                 <label className="lbl">File (CSV, XLSX or PDF, up to 4 MB)<input className="fld" type="file" name="file" accept=".csv,.xlsx,.xlsm,.pdf,.txt" required /></label>
-                <button className="btn pri auto" type="submit">Upload</button>
+                <Submit className="btn pri auto">Upload</Submit>
               </div>
             </>
           )}

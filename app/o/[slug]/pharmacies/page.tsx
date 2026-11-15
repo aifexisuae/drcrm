@@ -3,6 +3,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createPharmacy } from './actions'
 import { Avatar, Stat, ICON } from '@/components/ui'
 import { TableSearch } from '@/components/TableSearch'
+import { Submit } from '@/components/Submit'
 
 export default async function Pharmacies({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -47,7 +48,7 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
             <label className="lbl">Address<input className="fld" name="address" placeholder="optional" /></label>
             <label className="lbl">Tax ID type<input className="fld" name="tax_id_type" placeholder="GSTIN" /></label>
             <label className="lbl">Tax ID<input className="fld" name="tax_id" placeholder="optional, best for matching" /></label>
-            <button className="btn pri auto" type="submit">Add pharmacy</button>
+            <Submit className="btn pri auto">Add pharmacy</Submit>
           </div>
         </form>
         </details>

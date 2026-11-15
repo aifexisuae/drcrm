@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { loadOrg, flash } from '@/lib/auth'
 import { EVENT_TYPES } from '@/lib/permissions'
 import { savePrefs } from '../notifications/actions'
+import { Submit } from '@/components/Submit'
 
 export default async function MySettings({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -44,7 +45,7 @@ export default async function MySettings({ params, searchParams }: { params: Pro
                 <td><input type="checkbox" name={`em_${e.type}`} defaultChecked={pref(e.type).email} aria-label={`${e.label} by email`} /></td></tr>
             ))}
           </tbody></table>
-          <button className="btn pri" type="submit">Save preferences</button>
+          <Submit className="btn pri">Save preferences</Submit>
         </form>
       </div>
     </main>

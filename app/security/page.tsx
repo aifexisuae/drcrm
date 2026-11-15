@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabaseBrowser } from '@/lib/supabase/client'
+import { Submit } from '@/components/Submit'
 
 export default function Security() {
   const router = useRouter()
@@ -48,7 +49,7 @@ export default function Security() {
         {secret && <p className="sub" style={{ textAlign: 'center' }}>Cannot scan? Enter this key manually:<br /><span className="mono">{secret}</span></p>}
         {msg && <div className="flash error" role="alert">{msg}</div>}
         <label className="lbl">6-digit code<input className="fld" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value)} required autoFocus /></label>
-        <button className="btn pri" type="submit" disabled={busy || !factorId}>{busy ? 'Checking…' : 'Verify and continue'}</button>
+        <Submit className="btn pri"  disabled={busy || !factorId}>{busy ? 'Checking…' : 'Verify and continue'}</Submit>
       </form>
     </main>
   )

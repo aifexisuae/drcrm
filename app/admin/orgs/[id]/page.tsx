@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requirePlatformAdmin, flash } from '@/lib/auth'
 import { inviteOrgUser, setOrgStatus } from '../../actions'
+import { Submit } from '@/components/Submit'
 
 export default async function OrgAdmin({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { id } = await params
@@ -22,11 +23,11 @@ export default async function OrgAdmin({ params, searchParams }: { params: Promi
         <label className="lbl">Email<input className="fld" type="email" name="email" required /></label>
         <label className="lbl">Role<select className="fld" name="role" defaultValue="Org Admin">
           {['Org Admin', 'Finance Manager', 'Compliance Officer', 'Sales Operations', 'Area Sales Manager', 'Medical Representative', 'Viewer'].map(r => <option key={r}>{r}</option>)}</select></label>
-        <button className="btn pri" type="submit">Invite user</button>
+        <Submit className="btn pri">Invite user</Submit>
       </form>
       <form className="card" action={setOrgStatus.bind(null, id, next)}>
         <p className="sub">{o.status === 'active' ? 'Suspending locks every user of this organisation out immediately. Data is kept.' : 'Reactivating restores access for all members.'}</p>
-        <button className={`btn ${o.status === 'active' ? 'danger' : 'pri'}`} type="submit">{o.status === 'active' ? 'Suspend organisation' : 'Reactivate organisation'}</button>
+        <Submit className={`btn ${o.status === 'active' ? 'danger' : 'pri'}`}>{o.status === 'active' ? 'Suspend organisation' : 'Reactivate organisation'}</Submit>
       </form>
     </main>
   )

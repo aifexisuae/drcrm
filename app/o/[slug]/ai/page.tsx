@@ -1,6 +1,7 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { PRESETS, PROVIDERS } from '@/lib/ai/catalog'
 import { saveSettings, addModel, setKey, toggleModel, deleteModel, testAI } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function AI({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -32,7 +33,7 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
         <label className="lbl">Free token budget / month<input className="fld" type="number" min={0} name="free" defaultValue={s?.free_monthly_token_budget ?? ''} placeholder="no limit" disabled={!manage} /></label>
         <label className="lbl">Paid cap (USD / month)<input className="fld" type="number" min={0} step="0.01" name="paid" defaultValue={s?.paid_monthly_budget_usd ?? 50} disabled={!manage} /></label>
         <label className="perm"><input type="checkbox" name="redact" defaultChecked={s?.redact_pii ?? true} disabled={!manage} /><span>Redact emails, phone numbers and IDs before sending</span></label>
-        {manage && <button className="btn pri" type="submit">Save</button>}
+        {manage && <Submit className="btn pri">Save</Submit>}
       </form>
 
       <div className="card scroll"><h2>Model chain</h2><table>
@@ -43,9 +44,9 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
             <tr key={m.id}>
               <td>{m.priority}</td><td>{m.label}</td><td><span className={`chip ${m.tier}`}>{m.tier}</span></td><td className="mono">{m.provider} / {m.model}</td>
               <td>{manage ? (<div className="row">
-                <form action={toggleModel.bind(null, slug, m.id, !m.enabled)}><button className="btn sm" type="submit">{m.enabled ? 'Disable' : 'Enable'}</button></form>
-                <form action={deleteModel.bind(null, slug, m.id)}><button className="btn sm danger" type="submit">Remove</button></form></div>) : (m.enabled ? 'enabled' : 'disabled')}</td>
-              {manage && <td><form className="row" action={setKey.bind(null, slug, m.id)}><input className="fld" type="password" name="key" placeholder="set / rotate key" autoComplete="off" aria-label={`API key for ${m.label}`} /><button className="btn sm" type="submit">Save</button></form></td>}
+                <form action={toggleModel.bind(null, slug, m.id, !m.enabled)}><Submit className="btn sm">{m.enabled ? 'Disable' : 'Enable'}</Submit></form>
+                <form action={deleteModel.bind(null, slug, m.id)}><Submit className="btn sm danger">Remove</Submit></form></div>) : (m.enabled ? 'enabled' : 'disabled')}</td>
+              {manage && <td><form className="row" action={setKey.bind(null, slug, m.id)}><input className="fld" type="password" name="key" placeholder="set / rotate key" autoComplete="off" aria-label={`API key for ${m.label}`} /><Submit className="btn sm">Save</Submit></form></td>}
             </tr>
           ))}
         </tbody>
@@ -66,7 +67,7 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
             <label className="lbl">Input USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="inp" /></label>
             <label className="lbl">Output USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="out" /></label>
             <label className="lbl">API key (optional)<input className="fld" type="password" name="key" autoComplete="off" /></label>
-            <button className="btn pri" type="submit">Add model</button>
+            <Submit className="btn pri">Add model</Submit>
           </div>
         </form>
       )}
@@ -75,7 +76,7 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
         <form className="card stack" action={testAI.bind(null, slug)}>
           <h2>Test the chain</h2>
           <textarea className="fld" name="prompt" rows={3} maxLength={2000} placeholder="Ask something short, e.g. Summarise what a settlement is in one sentence." required />
-          <button className="btn" type="submit">Run test</button>
+          <Submit className="btn">Run test</Submit>
         </form>
       )}
     </main>

@@ -2,6 +2,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { when } from '@/lib/format'
 import { createPack, approvePack, retirePack } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Compliance({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -40,7 +41,7 @@ export default async function Compliance({ params, searchParams }: { params: Pro
           </div>
           <div className="row" style={{ marginTop: 14 }}>
             <label className="lbl">Note<input className="fld" name="note" maxLength={400} /></label>
-            <button className="btn pri auto" type="submit">Save draft</button>
+            <Submit className="btn pri auto">Save draft</Submit>
           </div>
         </form>
       )}
@@ -61,8 +62,8 @@ export default async function Compliance({ params, searchParams }: { params: Pro
                   <td>
                     {r.status === 'draft' && approve && (r.created_by === ctx.user.id
                       ? <small>You drafted this, so someone else must approve.</small>
-                      : <form action={approvePack.bind(null, slug)}><input type="hidden" name="id" value={r.id} /><button className="btn sm pri" type="submit">Approve</button></form>)}
-                    {r.status === 'approved' && approve && <form action={retirePack.bind(null, slug)}><input type="hidden" name="id" value={r.id} /><button className="btn sm" type="submit">Retire</button></form>}
+                      : <form action={approvePack.bind(null, slug)}><input type="hidden" name="id" value={r.id} /><Submit className="btn sm pri">Approve</Submit></form>)}
+                    {r.status === 'approved' && approve && <form action={retirePack.bind(null, slug)}><input type="hidden" name="id" value={r.id} /><Submit className="btn sm">Retire</Submit></form>}
                   </td>
                 </tr>
               ))}

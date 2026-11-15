@@ -1,5 +1,6 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { inviteUser, updateMember } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Team({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -22,7 +23,7 @@ export default async function Team({ params, searchParams }: { params: Promise<{
           <label className="lbl">Email<input className="fld" type="email" name="email" required /></label>
           <label className="lbl">Role<select className="fld" name="role_id" required>{roles?.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
           <label className="lbl">Territory<input className="fld" name="territory" placeholder="optional" /></label>
-          <button className="btn pri" type="submit">Send invitation</button>
+          <Submit className="btn pri">Send invitation</Submit>
         </form>
       )}
       <div className="card scroll"><table>
@@ -40,7 +41,7 @@ export default async function Team({ params, searchParams }: { params: Promise<{
                       <input type="hidden" name="id" value={m.id} />
                       <select className="fld" name="role_id" defaultValue={m.role_id} aria-label="Role">{roles?.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
                       <select className="fld" name="status" defaultValue={m.status} aria-label="Status"><option value="active">active</option><option value="invited">invited</option><option value="disabled">disabled</option></select>
-                      <button className="btn sm" type="submit">Save</button>
+                      <Submit className="btn sm">Save</Submit>
                     </form>
                   </td>
                 ) : (<><td>{roles?.find(r => r.id === m.role_id)?.name}</td><td><span className="chip">{m.status}</span></td></>)}

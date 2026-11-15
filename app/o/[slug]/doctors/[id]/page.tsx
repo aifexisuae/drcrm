@@ -6,6 +6,7 @@ import { chipClass, day, money, today } from '@/lib/format'
 import { Avatar, Tag, Who } from '@/components/ui'
 import { ProductWiseTable } from '@/components/ProductWiseTable'
 import { loadProductWise } from '@/lib/productwise'
+import { Submit } from '@/components/Submit'
 
 const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
 const chip = (st: string) => (st === 'paid' || st === 'approved' ? 'chip green' : st === 'on_hold' ? 'chip red' : st === 'void' ? 'chip' : 'chip amber')
@@ -94,7 +95,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           <form method="get" className="row" style={{ marginBottom: 12 }}>
             <label className="lbl">From<input className="fld" type="date" name="from" defaultValue={pw.from} /></label>
             <label className="lbl">To<input className="fld" type="date" name="to" defaultValue={pw.to} /></label>
-            <button className="btn auto" type="submit">Show</button>
+            <Submit className="btn auto">Show</Submit>
           </form>
           {!pw.hasData ? <div className="empty">No stock and sale data for this doctor’s approved chemists{pw.from ? ` between ${day(pw.from)} and ${day(pw.to)}` : ' yet'}.</div>
             : <ProductWiseTable rows={pw.rows} totals={pw.totals} products={pw.products} pharmacies={pw.pharmacies} distributors={pw.distributors} currency={cur} />}

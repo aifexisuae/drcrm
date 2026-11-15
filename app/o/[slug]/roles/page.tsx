@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createRole, savePermissions, deleteRole } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Roles({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -34,7 +35,7 @@ export default async function Roles({ params, searchParams }: { params: Promise<
             <form className="stack" action={createRole.bind(null, slug)}>
               <label className="lbl">New role<input className="fld" name="name" required minLength={2} maxLength={60} /></label>
               <label className="lbl">Description<input className="fld" name="description" maxLength={300} /></label>
-              <button className="btn pri" type="submit">Create role</button>
+              <Submit className="btn pri">Create role</Submit>
             </form>
           )}
         </div>
@@ -42,7 +43,7 @@ export default async function Roles({ params, searchParams }: { params: Promise<
           <form className="card" action={savePermissions.bind(null, slug, sel.id)}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <div><h2>{sel.name}</h2><p className="sub">{sel.description || 'No description'}</p></div>
-              {manage && <button className="btn pri" type="submit">Save permissions</button>}
+              {manage && <Submit className="btn pri">Save permissions</Submit>}
             </div>
             {mods.map(mod => (
               <fieldset key={mod} className="permgrp"><legend>{mod}</legend>
@@ -55,7 +56,7 @@ export default async function Roles({ params, searchParams }: { params: Promise<
               </fieldset>
             ))}
             {manage && !sel.is_system && (
-              <button className="btn danger" type="submit" formAction={deleteRole.bind(null, slug, sel.id)} formNoValidate>Delete role</button>
+              <Submit className="btn danger"  formAction={deleteRole.bind(null, slug, sel.id)} formNoValidate>Delete role</Submit>
             )}
           </form>
         )}

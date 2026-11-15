@@ -1,4 +1,5 @@
 import { loadOrg, can, requirePerm, flash, back } from '@/lib/auth'
+import { Submit } from '@/components/Submit'
 
 async function verify(slug: string) {
   'use server'
@@ -22,7 +23,7 @@ export default async function Audit({ params, searchParams }: { params: Promise<
       <p className="sub">Append-only and hash-chained. Entries cannot be edited or deleted, even by administrators.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
-      {can(ctx, 'audit.view') && <form action={verify.bind(null, slug)}><button className="btn" type="submit">Verify chain integrity</button></form>}
+      {can(ctx, 'audit.view') && <form action={verify.bind(null, slug)}><Submit className="btn">Verify chain integrity</Submit></form>}
       <div className="card scroll"><table>
         <thead><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead>
         <tbody>{rows?.map(r => (

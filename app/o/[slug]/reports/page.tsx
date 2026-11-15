@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { loadOrg, can, requirePerm } from '@/lib/auth'
 import { money } from '@/lib/format'
 import { defaultRange, loadReport } from '@/lib/reports'
+import { Submit } from '@/components/Submit'
 
 const D = /^\d{4}-\d{2}-\d{2}$/
 
@@ -25,7 +26,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
         <div className="row">
           <label className="lbl">From<input className="fld" type="date" name="from" defaultValue={from} /></label>
           <label className="lbl">To<input className="fld" type="date" name="to" defaultValue={to} /></label>
-          <button className="btn pri auto" type="submit">Apply</button>
+          <Submit className="btn pri auto">Apply</Submit>
         </div>
       </form>
 

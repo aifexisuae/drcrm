@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { supabaseServer } from '@/lib/supabase/server'
 import { requireUser, flash, back } from '@/lib/auth'
 import { landing } from '../login/actions'
+import { Submit } from '@/components/Submit'
 
 async function setPassword(formData: FormData) {
   'use server'
@@ -25,7 +26,7 @@ export default async function SetPassword({ searchParams }: { searchParams: Prom
         {f.error && <div className="flash error" role="alert">{f.error}</div>}
         <label className="lbl">New password<input className="fld" name="password" type="password" autoComplete="new-password" minLength={12} required /></label>
         <label className="lbl">Confirm password<input className="fld" name="confirm" type="password" autoComplete="new-password" minLength={12} required /></label>
-        <button className="btn pri" type="submit">Save password</button>
+        <Submit className="btn pri">Save password</Submit>
       </form>
     </main>
   )

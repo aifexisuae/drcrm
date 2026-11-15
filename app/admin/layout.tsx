@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { requirePlatformAdmin } from '@/lib/auth'
 import { signOut } from '@/app/login/actions'
+import { Submit } from '@/components/Submit'
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requirePlatformAdmin()
@@ -9,7 +10,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <aside className="side"><div className="brand"><b>Nemus CRM</b><span>Platform console</span></div>
         <div className="grp">Platform</div><Link className="nav on" href="/admin"><span className="dot" />Organisations</Link></aside>
       <div className="content">
-        <div className="top"><strong>Global account admin</strong><form action={signOut}><button className="btn" type="submit">Sign out</button></form></div>
+        <div className="top"><strong>Global account admin</strong><form action={signOut}><Submit className="btn">Sign out</Submit></form></div>
         {children}
       </div>
     </div>

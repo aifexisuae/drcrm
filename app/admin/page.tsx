@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { requirePlatformAdmin, flash } from '@/lib/auth'
 import { createOrg } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Admin({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const f = flash(await searchParams)
@@ -18,7 +19,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
         <label className="lbl">Country<input className="fld" name="country" defaultValue="AE" maxLength={2} required /></label>
         <label className="lbl">Currency<input className="fld" name="currency" defaultValue="AED" maxLength={3} required /></label>
         <label className="lbl">Plan<input className="fld" name="plan" defaultValue="pilot" required /></label>
-        <button className="btn pri" type="submit">Create organisation</button>
+        <Submit className="btn pri">Create organisation</Submit>
       </form>
       <div className="card scroll"><table>
         <thead><tr><th>Name</th><th>Country</th><th>Plan</th><th>Users</th><th>Status</th><th /></tr></thead>

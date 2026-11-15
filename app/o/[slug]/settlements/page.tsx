@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chipClass, day, money } from '@/lib/format'
 import { calculateSettlement } from './actions'
+import { Submit } from '@/components/Submit'
 
 export const maxDuration = 60
 
@@ -43,7 +44,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
               </select>
             </label>
             <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
-            <button className="btn pri auto" type="submit">Calculate draft</button>
+            <Submit className="btn pri auto">Calculate draft</Submit>
           </div>
           <details style={{ marginTop: 12 }}><summary>Use a custom period instead</summary>
             <div className="row" style={{ marginTop: 10 }}>

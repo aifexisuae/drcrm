@@ -2,6 +2,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, today } from '@/lib/format'
 import { proposeCommitment, approveCommitment, withdrawCommitment, openCommitmentDocument } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Commitments({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -41,7 +42,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
           <div className="row" style={{ marginTop: 14 }}>
             <label className="lbl">Note<input className="fld" name="note" placeholder="reference to the agreement, optional" /></label>
             <label className="lbl">Supporting document<input className="fld" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xlsx,.csv,.txt" /></label>
-            <button className="btn pri auto" type="submit">Propose</button>
+            <Submit className="btn pri auto">Propose</Submit>
           </div>
         </form>
       )}
@@ -53,7 +54,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
               {rows.map(c => (
                 <tr key={c.id}>
                   <td>{docName(c.doctor_id)}{c.note ? <><br /><small>{c.note}</small></> : null}
-                    {c.document_path && <form action={openCommitmentDocument.bind(null, slug)} style={{ marginTop: 4 }}><input type="hidden" name="id" value={c.id} /><button className="btn sm" type="submit">Open document</button></form>}</td>
+                    {c.document_path && <form action={openCommitmentDocument.bind(null, slug)} style={{ marginTop: 4 }}><input type="hidden" name="id" value={c.id} /><Submit className="btn sm">Open document</Submit></form>}</td>
                   <td>v{c.version}</td><td>{Number(c.percentage)}%</td><td>{day(c.start_date)}</td><td>{day(c.end_date)}</td>
                   <td><span className={chipClass(c.status)}>{c.status}</span></td>
                   <td>{nameOf(team, c.created_by)}</td><td>{nameOf(team, c.approved_by)}</td>
@@ -62,8 +63,8 @@ export default async function Commitments({ params, searchParams }: { params: Pr
                       <div className="row">
                         {approve && (c.created_by === ctx.user.id
                           ? <small>You proposed this, so someone else must approve.</small>
-                          : <form action={approveCommitment.bind(null, slug)}><input type="hidden" name="id" value={c.id} /><button className="btn sm pri" type="submit">Approve</button></form>)}
-                        {(manage || approve) && <form action={withdrawCommitment.bind(null, slug)}><input type="hidden" name="id" value={c.id} /><button className="btn sm danger" type="submit">Withdraw</button></form>}
+                          : <form action={approveCommitment.bind(null, slug)}><input type="hidden" name="id" value={c.id} /><Submit className="btn sm pri">Approve</Submit></form>)}
+                        {(manage || approve) && <form action={withdrawCommitment.bind(null, slug)}><input type="hidden" name="id" value={c.id} /><Submit className="btn sm danger">Withdraw</Submit></form>}
                       </div>
                     )}
                   </td>

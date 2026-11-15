@@ -6,6 +6,7 @@ import { Bell } from '@/components/Bell'
 import { NavToggle } from '@/components/NavToggle'
 import { AssistantPanel } from '@/components/AssistantPanel'
 import { signOut } from '@/app/login/actions'
+import { Submit } from '@/components/Submit'
 
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -31,7 +32,7 @@ export default async function OrgLayout({ children, params }: { children: React.
             {can(ctx, 'ai.use') && <AssistantPanel slug={slug} demo={can(ctx, 'demo.view')} />}
             <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
             <Link className="me" href={`/o/${slug}/settings`} title={ctx.user.email ?? 'My settings'}><span className="avatar">{(ctx.user.email ?? '?').slice(0, 1).toUpperCase()}</span><span>My settings</span></Link>
-            <form action={signOut}><button className="btn" type="submit">Sign out</button></form>
+            <form action={signOut}><Submit className="btn">Sign out</Submit></form>
           </div>
         </div>
         {ctx.org.status === 'suspended' && <div className="flash error" role="alert">This organisation is suspended. Contact your platform administrator.</div>}

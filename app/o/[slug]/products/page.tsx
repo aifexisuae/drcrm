@@ -2,6 +2,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { day, money, today } from '@/lib/format'
 import { priceOn } from '@/lib/statements/stocksale'
 import { createProduct, addPrice, setProductActive } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function Products({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -37,7 +38,7 @@ export default async function Products({ params, searchParams }: { params: Promi
               <label className="lbl">NRV<input className="fld" name="nrv" type="number" step="0.01" min="0" required /></label>
               <label className="lbl">PTR<input className="fld" name="ptr" type="number" step="0.01" min="0" required /></label>
               <label className="lbl">Valid from<input className="fld" name="valid_from" type="date" /></label>
-              <button className="btn pri auto" type="submit">Add product</button>
+              <Submit className="btn pri auto">Add product</Submit>
             </div>
             <p className="sub">Leave Valid from blank for “always”. Many products at once: use Bulk import, Products and prices.</p>
           </form>
@@ -69,11 +70,11 @@ export default async function Products({ params, searchParams }: { params: Promi
                               <label className="lbl">New price valid from<input className="fld" name="valid_from" type="date" required /></label>
                               <label className="lbl">NRV<input className="fld" name="nrv" type="number" step="0.01" min="0" required /></label>
                               <label className="lbl">PTR<input className="fld" name="ptr" type="number" step="0.01" min="0" required /></label>
-                              <button className="btn pri sm" type="submit">Add price version</button>
+                              <Submit className="btn pri sm">Add price version</Submit>
                             </form>
                             <form action={setProductActive.bind(null, slug)} style={{ marginTop: 10 }}>
                               <input type="hidden" name="id" value={p.id} /><input type="hidden" name="active" value={String(!p.active)} />
-                              <button className="btn sm" type="submit">{p.active ? 'Deactivate' : 'Activate'}</button>
+                              <Submit className="btn sm">{p.active ? 'Deactivate' : 'Activate'}</Submit>
                             </form>
                           </div>
                         </details>

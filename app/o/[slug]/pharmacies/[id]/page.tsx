@@ -4,6 +4,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, today } from '@/lib/format'
 import { addAlias, removeAlias, linkDistributor, unlinkDistributor, proposeMapping, approveMapping, revokeMapping } from './actions'
+import { Submit } from '@/components/Submit'
 
 export default async function PharmacyDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
@@ -45,7 +46,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
             </label>
             <label className="lbl">Effective from<input className="fld" type="date" name="valid_from" defaultValue={today()} required /></label>
             <label className="lbl">Note<input className="fld" name="note" placeholder="optional" /></label>
-            <button className="btn pri auto" type="submit">Propose mapping</button>
+            <Submit className="btn pri auto">Propose mapping</Submit>
           </form>
         )}
         <div className="scroll" style={{ marginTop: 14 }}>
@@ -64,10 +65,10 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
                         {m.status === 'proposed' && approve && (
                           m.proposed_by === ctx.user.id
                             ? <small>You proposed this, so someone else must approve.</small>
-                            : <form action={approveMapping.bind(null, slug, id)}><input type="hidden" name="id" value={m.id} /><button className="btn sm pri" type="submit">Approve</button></form>
+                            : <form action={approveMapping.bind(null, slug, id)}><input type="hidden" name="id" value={m.id} /><Submit className="btn sm pri">Approve</Submit></form>
                         )}
                         {(m.status === 'proposed' || m.status === 'approved') && (manage || approve) && (
-                          <form action={revokeMapping.bind(null, slug, id)}><input type="hidden" name="id" value={m.id} /><button className="btn sm danger" type="submit">Revoke</button></form>
+                          <form action={revokeMapping.bind(null, slug, id)}><input type="hidden" name="id" value={m.id} /><Submit className="btn sm danger">Revoke</Submit></form>
                         )}
                       </div>
                     </td>
@@ -86,14 +87,14 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
           {manage && (
             <form className="row" action={addAlias.bind(null, slug, id)}>
               <input className="fld" name="alias" placeholder="e.g. Apollo Pharmacy Koramangala" aria-label="Alias" required minLength={2} />
-              <button className="btn sm auto" type="submit">Add</button>
+              <Submit className="btn sm auto">Add</Submit>
             </form>
           )}
           {!aliases?.length ? <div className="empty">No aliases.</div> : (
             <table><tbody>
               {aliases.map(a => (
                 <tr key={a.id}><td>{a.alias}</td>
-                  {manage && <td><form action={removeAlias.bind(null, slug, id)}><input type="hidden" name="id" value={a.id} /><button className="btn sm danger" type="submit">Remove</button></form></td>}
+                  {manage && <td><form action={removeAlias.bind(null, slug, id)}><input type="hidden" name="id" value={a.id} /><Submit className="btn sm danger">Remove</Submit></form></td>}
                 </tr>
               ))}
             </tbody></table>
@@ -108,14 +109,14 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
                 <option value="" disabled>Choose…</option>
                 {dists?.filter(d => d.active && !linked.has(d.id)).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
-              <button className="btn sm auto" type="submit">Link</button>
+              <Submit className="btn sm auto">Link</Submit>
             </form>
           )}
           {linked.size === 0 ? <div className="empty">None linked.</div> : (
             <table><tbody>
               {dists?.filter(d => linked.has(d.id)).map(d => (
                 <tr key={d.id}><td>{d.name}</td>
-                  {manage && <td><form action={unlinkDistributor.bind(null, slug, id)}><input type="hidden" name="distributor_id" value={d.id} /><button className="btn sm danger" type="submit">Unlink</button></form></td>}
+                  {manage && <td><form action={unlinkDistributor.bind(null, slug, id)}><input type="hidden" name="distributor_id" value={d.id} /><Submit className="btn sm danger">Unlink</Submit></form></td>}
                 </tr>
               ))}
             </tbody></table>
