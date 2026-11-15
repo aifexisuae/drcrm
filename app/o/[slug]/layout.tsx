@@ -20,9 +20,10 @@ import { Submit } from '@/components/Submit'
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const ctx = await loadOrg(slug, `/o/${slug}`)
+  const initial = (Array.from(ctx.org.name as string).find(c => /[\p{L}\p{N}]/u.test(c)) ?? 'N').toUpperCase()
   const groups = [...new Set(NAV.map(n => n.group))]
   return (
-    <div className="shell">
+    <div className="shell" style={{ '--org-initial': JSON.stringify(initial) } as React.CSSProperties}>
       <aside className="side" id="sidenav">
         <div className="brand"><b>Nemus CRM</b><span>{ctx.org.name}</span></div>
         {groups.map(g => (
