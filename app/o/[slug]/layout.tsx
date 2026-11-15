@@ -6,13 +6,20 @@ import { Bell } from '@/components/Bell'
 import { NavToggle } from '@/components/NavToggle'
 import { AssistantPanel } from '@/components/AssistantPanel'
 import { signOut } from '@/app/login/actions'
+import { Suspense } from 'react'
+import type { OrgCtx } from '@/lib/auth'
+
+/** Notifications load after the page frame is already on screen. */
+async function BellLoader({ ctx, slug }: { ctx: OrgCtx; slug: string }) {
+  const { data: notes } = await ctx.sb.from('notifications').select('id,title,body,link,severity,read_at,created_at')
+    .eq('user_id', ctx.user.id).eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(30)
+  return <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
+}
 import { Submit } from '@/components/Submit'
 
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const ctx = await loadOrg(slug, `/o/${slug}`)
-  const { data: notes } = await ctx.sb.from('notifications').select('id,title,body,link,severity,read_at,created_at')
-    .eq('user_id', ctx.user.id).eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(30)
   const groups = [...new Set(NAV.map(n => n.group))]
   return (
     <div className="shell">
@@ -30,7 +37,7 @@ export default async function OrgLayout({ children, params }: { children: React.
           <div><NavToggle /><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
           <div className="sp">
             {can(ctx, 'ai.use') && <AssistantPanel slug={slug} demo={can(ctx, 'demo.view')} />}
-            <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
+            <Suspense fallback={<span className="btn" aria-hidden="true">Notifications</span>}><BellLoader ctx={ctx} slug={slug} /></Suspense>
             <Link className="me" href={`/o/${slug}/settings`} title={ctx.user.email ?? 'My settings'}><span className="avatar">{(ctx.user.email ?? '?').slice(0, 1).toUpperCase()}</span><span>My settings</span></Link>
             <form action={signOut}><Submit className="btn">Sign out</Submit></form>
           </div>

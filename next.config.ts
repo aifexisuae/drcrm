@@ -4,7 +4,8 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   // Statement uploads go through a server action; Vercel's request limit is 4.5 MB.
-  experimental: { serverActions: { bodySizeLimit: '4.4mb' } },
+  // staleTimes: pages already visited re-open instantly from the browser's copy for 30 s (any save or action refreshes it).
+  experimental: { serverActions: { bodySizeLimit: '4.4mb' }, staleTimes: { dynamic: 30, static: 180 } },
   serverExternalPackages: ['exceljs'],
   async headers() {
     return [{

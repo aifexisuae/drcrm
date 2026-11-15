@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import './globals.css'
 import { Toaster } from '@/components/Toaster'
+import { NavProgress } from '@/components/NavProgress'
+import { Suspense } from 'react'
 
 export const metadata: Metadata = { title: { default: 'Nemus CRM', template: '%s · Nemus CRM' }, description: 'Doctor business calculation and settlement for pharmaceutical companies', robots: { index: false, follow: false } }
 
@@ -9,5 +11,5 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   await headers()   // forces dynamic rendering so the per-request CSP nonce is applied
-  return <html lang="en"><body>{children}<Toaster /></body></html>
+  return <html lang="en"><body><Suspense fallback={null}><NavProgress /></Suspense>{children}<Toaster /></body></html>
 }

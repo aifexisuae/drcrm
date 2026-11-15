@@ -322,3 +322,10 @@ tbody tr[hidden]{display:none}
 .skel{background:linear-gradient(90deg,#eef1f8 25%,#f7f8fc 50%,#eef1f8 75%);background-size:200% 100%;animation:shim 1.2s infinite;border-radius:12px}
 @keyframes shim{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.spin,.skel,.toast{animation:none}}
+
+/* ---------- instant click feedback ---------- */
+.navbar{position:fixed;top:0;left:0;right:0;height:3px;z-index:90;background:linear-gradient(90deg,#6366f1,#a78bfa,#6366f1);background-size:200% 100%;transform-origin:0 50%;animation:navgrow 12s cubic-bezier(.1,.6,.2,1) forwards,shim 1s linear infinite}
+@keyframes navgrow{from{transform:scaleX(.04)}to{transform:scaleX(.92)}}
+.nav .nav-pend{margin-left:auto;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;opacity:.8}
+.nav:has(.nav-pend){background:rgba(255,255,255,.14);color:#fff}
+@media (prefers-reduced-motion:reduce){.navbar,.nav .nav-pend{animation:none}}

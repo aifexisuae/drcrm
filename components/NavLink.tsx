@@ -1,5 +1,5 @@
 'use client'
-import Link from 'next/link'
+import Link, { useLinkStatus } from 'next/link'
 import { usePathname } from 'next/navigation'
 
 const ICONS: Record<string, string> = {
@@ -27,6 +27,9 @@ const ICONS: Record<string, string> = {
   audit: 'M9 12h6M9 16h6M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v5h5',
 }
 
+/** Shows at once that this link was clicked, before the next page has arrived. */
+function Pend() { const { pending } = useLinkStatus(); return pending ? <span className="nav-pend" aria-hidden="true" /> : null }
+
 export function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
   const path = usePathname()
   const root = href.split('/').length <= 3
@@ -36,6 +39,7 @@ export function NavLink({ href, children }: { href: string; children: React.Reac
     <Link className={on ? 'nav on' : 'nav'} href={href} aria-current={on ? 'page' : undefined}>
       <span className={`ico t-${key || 'home'}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[key] ?? ICONS['']} /></svg></span>
       {children}
+      <Pend />
     </Link>
   )
 }
