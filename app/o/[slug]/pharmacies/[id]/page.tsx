@@ -15,13 +15,14 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
   const approve = can(ctx, 'mappings.approve')
   const { data: ph } = await ctx.sb.from('pharmacies').select('*').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
   if (!ph) notFound()
-  const [{ data: aliases }, { data: links }, { data: dists }, { data: maps }, { data: docs }, team] = await Promise.all([
+  const [{ data: aliases }, { data: links }, { data: dists }, { data: maps }, { data: docs }, team, { data: prods }] = await Promise.all([
     ctx.sb.from('pharmacy_aliases').select('id,alias').eq('pharmacy_id', id).order('alias'),
     ctx.sb.from('pharmacy_distributors').select('distributor_id,distributor_code').eq('pharmacy_id', id),
     ctx.sb.from('distributors').select('id,name,active').eq('org_id', ctx.org.id).order('name'),
-    ctx.sb.from('doctor_pharmacy_map').select('id,doctor_id,status,valid_from,valid_to,proposed_by,approved_by,note').eq('pharmacy_id', id).order('created_at', { ascending: false }),
+    ctx.sb.from('doctor_pharmacy_map').select('id,doctor_id,product_id,status,valid_from,valid_to,proposed_by,approved_by,note').eq('pharmacy_id', id).order('created_at', { ascending: false }),
     ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
     people(ctx),
+    ctx.sb.from('products').select('id,code,name').eq('org_id', ctx.org.id).order('name'),
   ])
   const codeOf = new Map((links ?? []).map(l => [l.distributor_id, l.distributor_code ?? '']))
   const linked = new Set((links ?? []).map(l => l.distributor_id))
@@ -45,6 +46,9 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
                 {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
               </select>
             </label>
+            <label className="lbl">Product (only if this chemist is shared)
+              <select className="fld" name="product_id" defaultValue=""><option value="">All products</option>{prods?.map(x => <option key={x.id} value={x.id}>{x.name} ({x.code})</option>)}</select>
+            </label>
             <label className="lbl">Effective from<input className="fld" type="date" name="valid_from" defaultValue={today()} required /></label>
             <label className="lbl">Note<input className="fld" name="note" placeholder="optional" /></label>
             <Submit className="btn pri auto">Propose mapping</Submit>
@@ -57,7 +61,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
               <tbody>
                 {maps.map(m => (
                   <tr key={m.id}>
-                    <td>{docName(m.doctor_id)}{m.note ? <><br /><small>{m.note}</small></> : null}</td>
+                    <td>{docName(m.doctor_id)}{m.product_id ? <><br /><small>Only: {prods?.find(x => x.id === m.product_id)?.name ?? 'one product'}</small></> : null}{m.note ? <><br /><small>{m.note}</small></> : null}</td>
                     <td><span className={chipClass(m.status)}>{m.status}</span></td>
                     <td>{day(m.valid_from)}</td><td>{day(m.valid_to)}</td>
                     <td>{nameOf(team, m.proposed_by)}</td><td>{nameOf(team, m.approved_by)}</td>

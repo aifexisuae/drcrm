@@ -65,7 +65,7 @@ export async function unlinkDistributor(slug: string, pharmacyId: string, fd: Fo
   back(path, 'ok', 'Distributor unlinked.')
 }
 
-const Propose = z.object({ doctor_id: Id, valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().max(300).optional() })
+const Propose = z.object({ doctor_id: Id, valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().max(300).optional(), product_id: z.string().uuid().optional() })
 
 export async function proposeMapping(slug: string, pharmacyId: string, fd: FormData) {
   const path = `/o/${slug}/pharmacies/${pharmacyId}`
@@ -73,8 +73,12 @@ export async function proposeMapping(slug: string, pharmacyId: string, fd: FormD
   const p = Propose.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Choose a doctor and a start date.')
   try { await assertPerm(sb, org.id, 'pharmacies.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  if (!p.data.product_id) {
+    const { data: clash } = await sb.from('doctor_pharmacy_map').select('id').eq('org_id', org.id).eq('pharmacy_id', pharmacyId).neq('doctor_id', p.data.doctor_id).is('product_id', null).in('status', ['proposed', 'approved']).or(`valid_to.is.null,valid_to.gte.${p.data.valid_from}`).limit(1)
+    if (clash?.length) back(path, 'error', 'This chemist is already linked to another doctor for all products. Choose a product on each mapping to split it, or end the earlier mapping first.')
+  }
   const { error } = await sb.from('doctor_pharmacy_map').insert({
-    org_id: org.id, doctor_id: p.data.doctor_id, pharmacy_id: pharmacyId, valid_from: p.data.valid_from, note: p.data.note ?? null,
+    org_id: org.id, doctor_id: p.data.doctor_id, pharmacy_id: pharmacyId, valid_from: p.data.valid_from, note: p.data.note ?? null, product_id: p.data.product_id ?? null,
   })
   if (error) back(path, 'error', friendly(error.message))
   back(path, 'ok', 'Mapping proposed. A second person with approval rights must approve it before it counts.')

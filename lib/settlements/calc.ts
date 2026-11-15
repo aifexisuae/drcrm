@@ -80,3 +80,17 @@ export function monthRange(ym: string): { start: string; end: string } | null {
 export function mappingCovers(m: { valid_from: string; valid_to: string | null }, d: string): boolean {
   return m.valid_from <= d && (!m.valid_to || m.valid_to >= d)
 }
+
+export type MapIn = { doctor_id: string; pharmacy_id: string; product_id: string | null; valid_from: string; valid_to: string | null }
+
+/** Does this doctor own a statement line? A mapping with a product covers only that product. When a chemist is shared, a product named on another doctor's mapping belongs to that doctor, unless this doctor also names it. */
+export function ownsLine(doctorId: string, line: { pharmacy_id: string; product_id: string | null; txn_date: string }, maps: MapIn[]): boolean {
+  const live = maps.filter(m => m.pharmacy_id === line.pharmacy_id && mappingCovers(m, line.txn_date))
+  const mine = live.filter(m => m.doctor_id === doctorId)
+  if (!mine.length) return false
+  const named = mine.some(m => m.product_id !== null && m.product_id === line.product_id)
+  if (named) return true
+  const claimedByOther = line.product_id !== null && live.some(m => m.doctor_id !== doctorId && m.product_id === line.product_id)
+  if (claimedByOther) return false
+  return mine.some(m => m.product_id === null)
+}

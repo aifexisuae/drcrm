@@ -13,7 +13,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   requirePerm(ctx, 'doctors.view')
   const manage = can(ctx, 'doctors.manage')
   const [{ data: docs }, team] = await Promise.all([
-    ctx.sb.from('doctors').select('id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active').eq('org_id', ctx.org.id).order('code'),
+    ctx.sb.from('doctors').select('id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active,cleared_till').eq('org_id', ctx.org.id).order('code'),
     people(ctx),
   ])
   const picker = (name: string, def?: string | null) => (
@@ -84,6 +84,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                               <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={d.scheme ?? ''} placeholder="e.g. 10+2" /></label>
                               <label className="lbl">Medical representative{picker('mr_user_id', d.mr_user_id)}</label>
                               <label className="lbl">Area sales manager{picker('asm_user_id', d.asm_user_id)}</label>
+                              <label className="lbl">Cleared till<input className="fld" type="date" name="cleared_till" defaultValue={d.cleared_till ?? ''} /></label>
                               <label className="lbl">Status<select className="fld" name="active" defaultValue={String(d.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>
                               <Submit className="btn pri sm">Save changes</Submit>
                             </form>

@@ -15,6 +15,7 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'scheme', label: 'Scheme', synonyms: ['scheme', 'scheme (buy+free)'], example: '10+2' },
     { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'AE' },
     { key: 'mr_name', label: 'MR name', synonyms: ['mr name', 'mr code', 'medical representative', 'mr', 'representative', 'field staff'], example: 'Ravi Kumar' },
+    { key: 'cleared_till', label: 'Cleared till (month or date)', synonyms: ['cleared till', 'cleared up to', 'cleared upto', 'settled till'], example: '2026-09' },
     { key: 'mr_email', label: 'MR email', synonyms: ['mr email', 'mr login'], example: 'mr@nemus.com' },
     { key: 'asm_email', label: 'ASM email', synonyms: ['asm email', 'asm', 'asm login'], example: 'asm@nemus.com' },
   ] },
@@ -54,6 +55,7 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'pharmacy_code', label: 'Pharmacy code', synonyms: ['pharmacy code', 'pharmacy'], example: 'PH-0001' },
     { key: 'distributor', label: 'Distributor (when using chemist code)', synonyms: ['distributor', 'distributor name', 'stockist'], example: '' },
     { key: 'chemist_code', label: 'Chemist code (when no pharmacy code)', synonyms: ['chemist code', 'distributor chemist code', 'retailer code'], example: '' },
+    { key: 'product_code', label: 'Product code (only if the chemist is shared)', synonyms: ['product code', 'product', 'sku'], example: '' },
     { key: 'valid_from', label: 'Valid from', required: true, synonyms: ['valid from', 'from', 'start date', 'start'], example: '2026-07-01' },
     { key: 'note', label: 'Note', synonyms: ['note', 'remarks', 'comment'], example: '' },
   ] },
@@ -129,4 +131,20 @@ export function nextCodes(prefix: string, taken: Set<string>, count: number): st
     n++
   }
   return out
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+/** "Cleared till" as the last day of a month (2026-09, 09/2026, Sep-2026) or an exact date. Returns null when it cannot be read. */
+export function parseClearedTill(s: string): string | null {
+  const t = s.trim()
+  if (!t) return null
+  let y: number, m: number
+  let x = /^(\d{4})-(\d{1,2})$/.exec(t)
+  if (x) { y = +x[1]; m = +x[2] }
+  else if ((x = /^(\d{1,2})[/.-](\d{4})$/.exec(t))) { m = +x[1]; y = +x[2] }
+  else if ((x = /^([A-Za-z]{3})[A-Za-z]*[\s-]+(\d{4})$/.exec(t))) { m = MONTHS.indexOf(x[1].toLowerCase()) + 1; y = +x[2] }
+  else return parseDay(t)
+  if (m < 1 || m > 12) return null
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return `${y}-${String(m).padStart(2, '0')}-${String(last).padStart(2, '0')}`
 }

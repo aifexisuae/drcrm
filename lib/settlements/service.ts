@@ -1,7 +1,7 @@
 import 'server-only'
 import type { OrgCtx } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { calculate, mappingCovers, type LineIn, type CalcResult } from './calc'
+import { calculate, ownsLine, type MapIn, type LineIn, type CalcResult } from './calc'
 
 type Opts = { doctorId: string; start: string; end: string; settlementId?: string }
 export type Built = { calc: CalcResult; currency: string; ruleId: string; commitmentId: string; notes: string[] }
@@ -24,9 +24,10 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   const notes: string[] = []
   if (o.end < o.start) throw new Error('The period end cannot be before the start.')
 
-  const { data: doc } = await sb.from('doctors').select('id,name,country,active').eq('id', o.doctorId).eq('org_id', org.id).maybeSingle()
+  const { data: doc } = await sb.from('doctors').select('id,name,country,active,cleared_till').eq('id', o.doctorId).eq('org_id', org.id).maybeSingle()
   if (!doc) throw new Error('Doctor not found, or outside your scope.')
   if (!doc.active) throw new Error('This doctor is inactive.')
+  if (doc.cleared_till && o.start <= doc.cleared_till) throw new Error(`Business up to ${doc.cleared_till} is already cleared for this doctor. Choose a period that starts after that date.`)
 
   // Inputs the calculator may not be allowed to browse (rules, packs, advances) are read with the service client; the caller already holds settlements.calculate and can see the doctor.
   const { data: rule } = await admin.from('rule_versions').select('id,version,business_base,credit_notes_deducted').eq('org_id', org.id).eq('status', 'active').maybeSingle()
@@ -45,16 +46,20 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   if (!pack) notes.push(`No approved compliance rule pack for ${doc.country} yet. You can calculate and verify, but approval for payment will be blocked until one is approved.`)
   const maxPct = (pack?.config as { max_percentage?: number } | null)?.max_percentage ?? null
 
-  const { data: maps } = await sb.from('doctor_pharmacy_map').select('pharmacy_id,valid_from,valid_to').eq('org_id', org.id).eq('doctor_id', doc.id).eq('status', 'approved')
+  const { data: maps } = await sb.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id,product_id,valid_from,valid_to').eq('org_id', org.id).eq('doctor_id', doc.id).eq('status', 'approved')
   if (!maps?.length) throw new Error('This doctor has no approved pharmacy mapping. Approve mappings on the Pharmacies screen.')
   const pharmacyIds = [...new Set(maps.map(m => m.pharmacy_id as string))]
 
   // Lines attributable to this doctor: matched, in period, pharmacy mapped on that day.
-  const raw = await pageAll<{ id: string; pharmacy_id: string; doc_type: LineIn['doc_type']; value: string; collected_value: string | null; txn_date: string; currency: string }>(
-    (a, b) => admin.from('statement_lines').select('id,pharmacy_id,doc_type,value,collected_value,txn_date,currency')
+  // Other doctors' approved mappings on the same pharmacies decide who owns a product when a chemist is shared.
+  const others = await pageAll<MapIn>((a, b) => admin.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id,product_id,valid_from,valid_to')
+    .eq('org_id', org.id).eq('status', 'approved').neq('doctor_id', doc.id).not('product_id', 'is', null).in('pharmacy_id', pharmacyIds).order('id').range(a, b))
+  const allMaps: MapIn[] = [...(maps as MapIn[]), ...others]
+  const raw = await pageAll<{ id: string; pharmacy_id: string; product_id: string | null; doc_type: LineIn['doc_type']; value: string; collected_value: string | null; txn_date: string; currency: string }>(
+    (a, b) => admin.from('statement_lines').select('id,pharmacy_id,product_id,doc_type,value,collected_value,txn_date,currency')
       .eq('org_id', org.id).eq('match_status', 'matched').in('pharmacy_id', pharmacyIds).gte('txn_date', o.start).lte('txn_date', o.end).order('id').range(a, b))
-  const mapped = raw.filter(l => maps.some(m => m.pharmacy_id === l.pharmacy_id && mappingCovers(m as { valid_from: string; valid_to: string | null }, l.txn_date)))
-  if (mapped.length < raw.length) notes.push(`${raw.length - mapped.length} line(s) were left out because the pharmacy was not mapped to this doctor on the transaction date.`)
+  const mapped = raw.filter(l => ownsLine(doc.id, l, allMaps))
+  if (mapped.length < raw.length) notes.push(`${raw.length - mapped.length} line(s) were left out because the pharmacy (or the product at that pharmacy) was not mapped to this doctor on the transaction date.`)
 
   // A statement line can feed only one settlement.
   const ids = mapped.map(l => l.id)

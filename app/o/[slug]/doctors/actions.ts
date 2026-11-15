@@ -39,6 +39,7 @@ const Update = z.object({
   mr_user_id: z.string().uuid().optional(),
   asm_user_id: z.string().uuid().optional(),
   active: z.enum(['true', 'false']),
+  cleared_till: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).optional(),
 })
 
 export async function updateDoctor(slug: string, fd: FormData) {
@@ -48,7 +49,7 @@ export async function updateDoctor(slug: string, fd: FormData) {
   if (!p.success) back(path, 'error', 'Invalid input.')
   const { error, count } = await sb.from('doctors').update({
     territory: p.data.territory ?? null, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
-    active: p.data.active === 'true',
+    active: p.data.active === 'true', cleared_till: p.data.cleared_till || null,
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted or not found.')
