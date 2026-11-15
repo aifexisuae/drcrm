@@ -26,7 +26,7 @@ describe('bulk import parsing', () => {
     expect(p.rows[0].row).toBe(4)
   })
   it('reports rows missing required values and skips blank rows', () => {
-    const p = parseTable('doctors', [['Name', 'Territory'], ['Dr A', 'X'], ['', 'Y'], ['', '']])
+    const p = parseTable('doctors', [['Doctor code', 'Name', 'Territory'], ['D1', 'Dr A', 'X'], ['D2', '', 'Y'], ['', '', '']])
     expect(p.rows).toHaveLength(1)
     expect(p.errors).toEqual([{ row: 3, message: 'Missing Name.' }])
   })

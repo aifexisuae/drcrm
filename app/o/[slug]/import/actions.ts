@@ -3,7 +3,7 @@ import { loadOrg, can } from '@/lib/auth'
 import { runImport, type ImportResult } from '@/lib/import/service'
 import type { Kind } from '@/lib/import/rows'
 
-const NEEDS: Record<Kind, string> = { doctors: 'doctors.manage', distributors: 'distributors.manage', pharmacies: 'pharmacies.manage', mappings: 'pharmacies.manage', products: 'products.manage' }
+const NEEDS: Record<Kind, string> = { doctors: 'doctors.manage', distributors: 'distributors.manage', pharmacies: 'pharmacies.manage', mappings: 'pharmacies.manage', products: 'products.manage', chemistcodes: 'pharmacies.manage' }
 
 export async function importFile(slug: string, _prev: ImportResult | null, fd: FormData): Promise<ImportResult> {
   const { sb, org, user, ...rest } = await loadOrg(slug, `/o/${slug}/import`)

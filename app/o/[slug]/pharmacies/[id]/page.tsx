@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, today } from '@/lib/format'
-import { addAlias, removeAlias, linkDistributor, unlinkDistributor, proposeMapping, approveMapping, revokeMapping } from './actions'
+import { addAlias, removeAlias, setChemistCode, linkDistributor, unlinkDistributor, proposeMapping, approveMapping, revokeMapping } from './actions'
 import { Submit } from '@/components/Submit'
 
 export default async function PharmacyDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -17,19 +17,20 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
   if (!ph) notFound()
   const [{ data: aliases }, { data: links }, { data: dists }, { data: maps }, { data: docs }, team] = await Promise.all([
     ctx.sb.from('pharmacy_aliases').select('id,alias').eq('pharmacy_id', id).order('alias'),
-    ctx.sb.from('pharmacy_distributors').select('distributor_id').eq('pharmacy_id', id),
+    ctx.sb.from('pharmacy_distributors').select('distributor_id,distributor_code').eq('pharmacy_id', id),
     ctx.sb.from('distributors').select('id,name,active').eq('org_id', ctx.org.id).order('name'),
     ctx.sb.from('doctor_pharmacy_map').select('id,doctor_id,status,valid_from,valid_to,proposed_by,approved_by,note').eq('pharmacy_id', id).order('created_at', { ascending: false }),
     ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
     people(ctx),
   ])
+  const codeOf = new Map((links ?? []).map(l => [l.distributor_id, l.distributor_code ?? '']))
   const linked = new Set((links ?? []).map(l => l.distributor_id))
   const docName = (did: string) => { const d = docs?.find(x => x.id === did); return d ? `${d.name} (${d.code})` : did.slice(0, 8) }
   return (
     <main>
       <p className="sub"><Link href={`/o/${slug}/pharmacies`}>← All pharmacies</Link></p>
       <h1>{ph.registered_name}</h1>
-      <p className="sub">{ph.code}{ph.trading_name ? ` · trades as ${ph.trading_name}` : ''}{ph.address ? ` · ${ph.address}` : ''}{ph.tax_id ? ` · ${ph.tax_id_type ?? ''} ${ph.tax_id}` : ''}</p>
+      <p className="sub">{ph.code}{ph.trading_name ? ` · trades as ${ph.trading_name}` : ''}{ph.address ? ` · ${ph.address}` : ''}{ph.city ? ` · ${ph.city}` : ''}{ph.tax_id ? ` · ${ph.tax_id_type ?? ''} ${ph.tax_id}` : ''}</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
@@ -109,6 +110,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
                 <option value="" disabled>Choose…</option>
                 {dists?.filter(d => d.active && !linked.has(d.id)).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
+              <input className="fld" name="distributor_code" placeholder="Distributor’s chemist code (optional)" aria-label="Chemist code" />
               <Submit className="btn sm auto">Link</Submit>
             </form>
           )}
@@ -116,6 +118,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
             <table><tbody>
               {dists?.filter(d => linked.has(d.id)).map(d => (
                 <tr key={d.id}><td>{d.name}</td>
+                  <td>{manage ? <form className="row" action={setChemistCode.bind(null, slug, id)}><input type="hidden" name="distributor_id" value={d.id} /><input className="fld" name="distributor_code" defaultValue={codeOf.get(d.id) ?? ''} placeholder="chemist code" aria-label={`Chemist code at ${d.name}`} /><Submit className="btn sm">Save</Submit></form> : <span className="mono">{codeOf.get(d.id) || '—'}</span>}</td>
                   {manage && <td><form action={unlinkDistributor.bind(null, slug, id)}><input type="hidden" name="distributor_id" value={d.id} /><Submit className="btn sm danger">Unlink</Submit></form></td>}
                 </tr>
               ))}

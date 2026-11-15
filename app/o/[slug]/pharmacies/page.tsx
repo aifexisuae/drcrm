@@ -12,7 +12,7 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
   requirePerm(ctx, 'pharmacies.view')
   const manage = can(ctx, 'pharmacies.manage')
   const [{ data: rows }, { data: maps }, { data: als }] = await Promise.all([
-    ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,tax_id_type,tax_id,active').eq('org_id', ctx.org.id).order('code'),
+    ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id,active').eq('org_id', ctx.org.id).order('code'),
     ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,status').eq('org_id', ctx.org.id),
     ctx.sb.from('pharmacy_aliases').select('pharmacy_id').eq('org_id', ctx.org.id),
   ])

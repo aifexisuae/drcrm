@@ -13,7 +13,7 @@ export function buildRows(opts: {
   const counts = { matched: 0, exception: 0 }
   for (const l of lines) {
     const id = newId()
-    const m = matchPharmacy(idx, l.pharmacy_name_raw, l.pharmacy_tax_id_raw, threshold, l.pharmacy_address_raw)
+    const m = matchPharmacy(idx, l.pharmacy_name_raw, l.pharmacy_tax_id_raw, threshold, l.pharmacy_address_raw, file.distributor_id)
     lineRows.push({
       id, org_id: orgId, file_id: file.id, distributor_id: file.distributor_id, line_no: l.line_no, doc_type: l.doc_type,
       invoice_ref: l.invoice_ref, line_ref: l.line_ref, txn_date: l.txn_date, pharmacy_name_raw: l.pharmacy_name_raw,

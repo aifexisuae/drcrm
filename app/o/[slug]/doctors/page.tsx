@@ -13,7 +13,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   requirePerm(ctx, 'doctors.view')
   const manage = can(ctx, 'doctors.manage')
   const [{ data: docs }, team] = await Promise.all([
-    ctx.sb.from('doctors').select('id,code,name,specialty,territory,scheme,mr_user_id,asm_user_id,active').eq('org_id', ctx.org.id).order('code'),
+    ctx.sb.from('doctors').select('id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active').eq('org_id', ctx.org.id).order('code'),
     people(ctx),
   ])
   const picker = (name: string, def?: string | null) => (
@@ -71,7 +71,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                       </td>
                       <td>{d.territory ? <span className="loc"><PinIcon />{d.territory}</span> : <span className="muted">—</span>}</td>
                       <td>{d.scheme ? <span className="chip">{d.scheme}</span> : <span className="muted">—</span>}</td>
-                      <td><Who label={nameOf(team, d.mr_user_id)} /></td>
+                      <td><Who label={d.mr_user_id ? nameOf(team, d.mr_user_id) : (d.mr_name || nameOf(team, null))} /></td>
                       <td><Who label={nameOf(team, d.asm_user_id)} /></td>
                       <td><span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'Active' : 'Inactive'}</span></td>
                       {manage && (

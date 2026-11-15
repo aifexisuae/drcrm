@@ -189,12 +189,19 @@ export async function extractFile(o: {
   const fresh = ex.lines.filter(l => !existing.has(l.dedupe_key))
   const crossDup = ex.lines.length - fresh.length
 
-  const [{ data: phs }, { data: als }, { data: rule }] = await Promise.all([
-    admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id),
-    admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id),
+  // Hosted Supabase returns at most 1000 rows per request, so master lists are read page by page.
+  const pages = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => {
+    const out: T[] = []
+    for (let f = 0; ; f += 1000) { const { data } = await q(f, f + 999); out.push(...(data ?? [])); if (!data || data.length < 1000) break }
+    return out
+  }
+  const [phs, als, { data: rule }, dcs] = await Promise.all([
+    pages((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id).order('id').range(a, b)),
+    pages((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id).order('id').range(a, b)),
     admin.from('rule_versions').select('match_threshold').eq('org_id', org.id).eq('status', 'active').maybeSingle(),
+    pages((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', org.id).eq('distributor_id', file.distributor_id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),
   ])
-  const idx = buildIndex(phs ?? [], als ?? [])
+  const idx = buildIndex(phs, als, dcs)
   const threshold = Number(rule?.match_threshold ?? 85)
   const { lineRows, exceptions, counts } = buildRows({ lines: fresh, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })
   const skipped = ex.issues.length

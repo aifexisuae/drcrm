@@ -64,10 +64,18 @@ export function addressSimilarity(a: string | null | undefined, b: string | null
 }
 
 export type MatchResult =
-  | { status: 'matched'; pharmacyId: string; method: 'tax_id' | 'alias' | 'fuzzy'; confidence: number }
+  | { status: 'matched'; pharmacyId: string; method: 'tax_id' | 'alias' | 'fuzzy' | 'code'; confidence: number }
   | { status: 'exception'; kind: 'unmatched' | 'low_confidence' | 'conflict'; suggestedPharmacyId: string | null; confidence: number | null; detail: string }
 
-export function buildIndex(pharmacies: Pharmacy[], aliases: Alias[]) {
+export type DistCode = { distributor_id: string; pharmacy_id: string; distributor_code: string | null }
+export const normCode = (c: string | null | undefined) => String(c ?? '').trim().toLowerCase().replace(/\s+/g, '')
+/** The distributor's own chemist code is the last token of the printed chemist text, e.g. "SRI RAM MEDICALS JAYANAGAR 104522". */
+export function trailingCode(raw: string): string | null {
+  const m = /(?:^|\s)([A-Za-z]{0,3}\d{3,9})\s*$/.exec(raw.trim())
+  return m ? normCode(m[1]) : null
+}
+
+export function buildIndex(pharmacies: Pharmacy[], aliases: Alias[], codes: DistCode[] = []) {
   const active = pharmacies.filter(p => p.active)
   const byTax = new Map<string, string[]>()
   const byName = new Map<string, Set<string>>()
@@ -81,7 +89,12 @@ export function buildIndex(pharmacies: Pharmacy[], aliases: Alias[]) {
   const activeIds = new Set(active.map(p => p.id))
   for (const a of aliases) if (activeIds.has(a.pharmacy_id)) add(a.normalized, a.pharmacy_id)
   const byId = new Map(active.map(p => [p.id, p]))
-  return { active, byTax, byName, byId }
+  const byCode = new Map<string, Set<string>>()
+  for (const c of codes) {
+    const k = normCode(c.distributor_code)
+    if (k && byId.has(c.pharmacy_id)) { const key = `${c.distributor_id}|${k}`; (byCode.get(key) ?? byCode.set(key, new Set()).get(key)!).add(c.pharmacy_id) }
+  }
+  return { active, byTax, byName, byId, byCode }
 }
 export type Index = ReturnType<typeof buildIndex>
 
@@ -95,7 +108,13 @@ function pickByAddress(idx: Index, cands: { id: string; nameScore: number }[], r
   return confidence >= threshold ? { pharmacyId: top.id, confidence } : null
 }
 
-export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null, threshold: number, rawAddress?: string | null): MatchResult {
+export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null, threshold: number, rawAddress?: string | null, distributorId?: string | null): MatchResult {
+  const codeKey = distributorId ? trailingCode(rawName) : null
+  if (codeKey) {
+    const hits = [...(idx.byCode.get(`${distributorId}|${codeKey}`) ?? [])]
+    if (hits.length === 1) return { status: 'matched', pharmacyId: hits[0], method: 'code', confidence: 100 }
+    if (hits.length > 1) return { status: 'exception', kind: 'conflict', suggestedPharmacyId: hits[0], confidence: null, detail: `Chemist code ${codeKey} is used for more than one pharmacy` }
+  }
   const tax = normTax(rawTax)
   const name = normName(rawName)
   const taxHits = tax ? idx.byTax.get(tax) ?? [] : []

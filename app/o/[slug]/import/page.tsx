@@ -6,7 +6,7 @@ export const maxDuration = 60
 export default async function ImportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const ctx = await loadOrg(slug, `/o/${slug}/import`)
-  const allowed = ([can(ctx, 'distributors.manage') && 'distributors', can(ctx, 'doctors.manage') && 'doctors', can(ctx, 'pharmacies.manage') && 'pharmacies', can(ctx, 'pharmacies.manage') && 'mappings', can(ctx, 'products.manage') && 'products'].filter(Boolean)) as ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products')[]
+  const allowed = ([can(ctx, 'distributors.manage') && 'distributors', can(ctx, 'doctors.manage') && 'doctors', can(ctx, 'pharmacies.manage') && 'pharmacies', can(ctx, 'pharmacies.manage') && 'chemistcodes', can(ctx, 'pharmacies.manage') && 'mappings', can(ctx, 'products.manage') && 'products'].filter(Boolean)) as ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products')[]
   return (
     <main>
       <h1>Bulk import</h1>
@@ -18,12 +18,13 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
             <p>
               {allowed.includes('distributors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=distributors`}>Distributors template</a>{' '}</>}
               {allowed.includes('doctors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=doctors`}>Doctors template</a>{' '}</>}
-              {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=pharmacies`}>Pharmacies template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=mappings`}>Mappings template</a></>}
+              {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=pharmacies`}>Pharmacies template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=chemistcodes`}>Chemist codes template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=mappings`}>Mappings template</a></>}
               {allowed.includes('products') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=products`}>Products and prices template</a></>}
             </p>
             <ul>
-              <li><b>Codes</b> are optional. Leave them blank and the system numbers them (DR-0001, PH-0001…). Mappings refer to doctors and pharmacies by code, so keep your own codes or export the list after importing.</li>
-              <li><b>Doctors</b>: MR and ASM are matched by the email they log in with. Leave blank to assign later.</li>
+              <li><b>Doctor code</b> is required and must be unique. Pharmacy and product codes are optional; blank ones are numbered (PH-0001…). Mappings refer to doctors and pharmacies by code.</li>
+              <li><b>Chemist codes</b>: the distributor’s own code for a chemist (the number printed in the distributor’s statement). Import them after pharmacies and distributors; statement lines are then matched by this code first. In Mappings you may give Distributor + Chemist code instead of a Pharmacy code.</li>
+              <li><b>Doctors</b>: MR name is plain text, so doctors can be loaded before the MR has a login. MR and ASM email (optional) link to a user.</li>
               <li><b>Pharmacies</b>: put other spellings in Aliases, separated by semicolons. They are used to match distributor statements.</li>
               <li><b>Products</b>: NRV and PTR per unit. Importing the same code again with a new Valid from date adds a new price version; old prices are kept. Leave Valid from blank for “always”.</li>
               <li><b>Dates</b> as 2026-07-01 or 01/07/2026. Up to 5,000 rows per file.</li>

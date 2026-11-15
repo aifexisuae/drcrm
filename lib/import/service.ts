@@ -3,6 +3,7 @@ import type { OrgCtx } from '@/lib/auth'
 import { normalizeName } from '@/lib/forms'
 import { readTable, kindOf } from '@/lib/statements/read'
 import { parseTable, parseDay, nextCodes, type Kind, type RowErr } from './rows'
+import { normCode } from '@/lib/statements/match'
 import { parseNumber } from '@/lib/statements/parse'
 import { priceDate } from '@/lib/statements/stocksale'
 
@@ -59,17 +60,13 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     const good: { row: number; rec: Record<string, unknown>; needsCode: boolean }[] = []
     for (const { row, v } of parsed.rows) {
       const code = v.code
-      if (code) {
-        const k = code.toLowerCase()
-        if (taken.has(k) || seen.has(k)) { skip(row, `Code ${code} already exists.`); continue }
-        seen.add(k)
-      }
+      { const k = code.toLowerCase(); if (taken.has(k) || seen.has(k)) { skip(row, `Doctor code ${code} already exists.`); continue }; seen.add(k) }
       const country = (v.country || org.country).toUpperCase()
       if (!/^[A-Z]{2}$/.test(country)) { skip(row, `Country “${v.country}” must be a two-letter code such as AE or IN.`); continue }
       let mr: string | null = null, asm: string | null = null
       if (v.mr_email) { mr = byEmail.get(v.mr_email.toLowerCase()) ?? null; if (!mr) { skip(row, `MR ${v.mr_email} is not a user in this organisation.`); continue } }
       if (v.asm_email) { asm = byEmail.get(v.asm_email.toLowerCase()) ?? null; if (!asm) { skip(row, `ASM ${v.asm_email} is not a user in this organisation.`); continue } }
-      good.push({ row, needsCode: !code, rec: { org_id: org.id, code: code || null, name: v.name, specialty: v.specialty || null, territory: v.territory || null, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
+      good.push({ row, needsCode: false, rec: { org_id: org.id, code, mr_name: v.mr_name || null, name: v.name, specialty: v.specialty || null, territory: v.territory || null, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
     }
     const gen = nextCodes('DR', new Set([...taken, ...seen]), good.filter(g => g.needsCode).length)
     let gi = 0
@@ -96,7 +93,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       if (v.tax_id) { const k = `${tt}|${v.tax_id}`.toLowerCase(); if (tax.has(k)) { skip(row, `Tax ID ${v.tax_id} is already registered.`); continue } tax.add(k) }
       names.add(nm)
       const aliases = v.aliases.split(/[;|]/).map(s => s.trim()).filter(Boolean).filter(a => { const n = normalizeName(a); if (n.length < 2 || names.has(n)) return false; names.add(n); return true })
-      good.push({ row, needsCode: !v.code, aliases, rec: { org_id: org.id, code: v.code || null, registered_name: v.registered_name, trading_name: v.trading_name || null, address: v.address || null, country: org.country, tax_id_type: tt, tax_id: v.tax_id || null } })
+      good.push({ row, needsCode: !v.code, aliases, rec: { org_id: org.id, code: v.code || null, registered_name: v.registered_name, trading_name: v.trading_name || null, address: v.address || null, city: v.city || null, country: org.country, tax_id_type: tt, tax_id: v.tax_id || null } })
     }
     const gen = nextCodes('PH', new Set([...taken, ...seenCode]), good.filter(g => g.needsCode).length)
     let gi = 0
@@ -180,27 +177,77 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     }
   }
 
-  if (kind === 'mappings') {
-    const docs = await all<{ id: string; code: string }>((a, b) => sb.from('doctors').select('id,code').eq('org_id', org.id).order('id').range(a, b))
-    const phs = await all<{ id: string; code: string }>((a, b) => sb.from('pharmacies').select('id,code').eq('org_id', org.id).order('id').range(a, b))
-    const maps = await all<{ doctor_id: string; pharmacy_id: string; valid_from: string }>((a, b) =>
-      sb.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id,valid_from').eq('org_id', org.id).in('status', ['proposed', 'approved']).order('id').range(a, b))
-    const dm = new Map(docs.map(d => [d.code.toLowerCase(), d.id])), pm = new Map(phs.map(p => [p.code.toLowerCase(), p.id]))
-    const have = new Set(maps.map(m => `${m.doctor_id}|${m.pharmacy_id}|${m.valid_from}`))
-    const good: { row: number; rec: Record<string, unknown> }[] = []
-    for (const { row, v } of parsed.rows) {
-      const d = dm.get(v.doctor_code.toLowerCase()), p = pm.get(v.pharmacy_code.toLowerCase())
-      if (!d) { skip(row, `Doctor code ${v.doctor_code} not found. Import doctors first.`); continue }
-      if (!p) { skip(row, `Pharmacy code ${v.pharmacy_code} not found. Import pharmacies first.`); continue }
-      const day = parseDay(v.valid_from)
-      if (!day) { skip(row, `“${v.valid_from}” is not a valid date. Use 2026-07-01 or 01/07/2026.`); continue }
-      const k = `${d}|${p}|${day}`
-      if (have.has(k)) { skip(row, 'This mapping already exists.'); continue }
-      have.add(k)
-      good.push({ row, rec: { org_id: org.id, doctor_id: d, pharmacy_id: p, valid_from: day, note: v.note || null } })
+  if (kind === 'chemistcodes' || kind === 'mappings') {
+    const dists = await all<{ id: string; name: string }>((a, b) => sb.from('distributors').select('id,name').eq('org_id', org.id).order('id').range(a, b))
+    const phs = await all<{ id: string; code: string; registered_name: string }>((a, b) => sb.from('pharmacies').select('id,code,registered_name').eq('org_id', org.id).order('id').range(a, b))
+    const links = await all<{ pharmacy_id: string; distributor_id: string; distributor_code: string | null }>((a, b) => sb.from('pharmacy_distributors').select('pharmacy_id,distributor_id,distributor_code').eq('org_id', org.id).order('pharmacy_id').range(a, b))
+    const dn = new Map(dists.map(d => [normalizeName(d.name), d.id]))
+    const pm = new Map(phs.map(p => [p.code.toLowerCase(), p.id]))
+    const pn = new Map<string, string[]>()
+    for (const p of phs) { const k = normalizeName(p.registered_name); pn.set(k, [...(pn.get(k) ?? []), p.id]) }
+    const byCode = new Map<string, string>()
+    for (const l of links) if (l.distributor_code) byCode.set(`${l.distributor_id}|${normCode(l.distributor_code)}`, l.pharmacy_id)
+    const linked = new Set(links.map(l => `${l.pharmacy_id}|${l.distributor_id}`))
+
+    if (kind === 'chemistcodes') {
+      const good: { row: number; rec: Record<string, unknown> }[] = []
+      const seen = new Map<string, string>()
+      for (const { row, v } of parsed.rows) {
+        const d = dn.get(normalizeName(v.distributor))
+        if (!d) { skip(row, `Distributor “${v.distributor}” not found. Import distributors first.`); continue }
+        let p: string | undefined
+        if (v.pharmacy_code) { p = pm.get(v.pharmacy_code.toLowerCase()); if (!p) { skip(row, `Pharmacy code ${v.pharmacy_code} not found.`); continue } }
+        else if (v.pharmacy_name) {
+          const hit = pn.get(normalizeName(v.pharmacy_name)) ?? []
+          if (hit.length !== 1) { skip(row, hit.length ? `“${v.pharmacy_name}” matches more than one pharmacy. Use the pharmacy code.` : `Pharmacy “${v.pharmacy_name}” not found. Import pharmacies first.`); continue }
+          p = hit[0]
+        } else { skip(row, 'Give a pharmacy code or a pharmacy name.'); continue }
+        const ck = normCode(v.chemist_code), key = `${d}|${ck}`
+        if (!ck) { skip(row, 'The chemist code is blank.'); continue }
+        const other = byCode.get(key) ?? seen.get(key)
+        if (other && other !== p) { skip(row, `Chemist code ${v.chemist_code} already belongs to another pharmacy for this distributor.`); continue }
+        seen.set(key, p)
+        good.push({ row, rec: { org_id: org.id, pharmacy_id: p, distributor_id: d, distributor_code: v.chemist_code.trim() } })
+      }
+      if (dry) created = good.length
+      else for (let s0 = 0; s0 < good.length; s0 += 200) {
+        const part = good.slice(s0, s0 + 200)
+        const { error } = await sb.from('pharmacy_distributors').upsert(part.map(g => g.rec), { onConflict: 'pharmacy_id,distributor_id' })
+        if (!error) { created += part.length; continue }
+        for (const g of part) {
+          const one = await sb.from('pharmacy_distributors').upsert(g.rec, { onConflict: 'pharmacy_id,distributor_id' })
+          if (one.error) errors.push({ row: g.row, message: one.error.message.includes('row-level') ? 'Not permitted.' : one.error.message }); else created++
+        }
+      }
+      void linked
+    } else {
+      const docs = await all<{ id: string; code: string }>((a, b) => sb.from('doctors').select('id,code').eq('org_id', org.id).order('id').range(a, b))
+      const maps = await all<{ doctor_id: string; pharmacy_id: string; valid_from: string }>((a, b) =>
+        sb.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id,valid_from').eq('org_id', org.id).in('status', ['proposed', 'approved']).order('id').range(a, b))
+      const dm = new Map(docs.map(d => [d.code.toLowerCase(), d.id]))
+      const have = new Set(maps.map(m => `${m.doctor_id}|${m.pharmacy_id}|${m.valid_from}`))
+      const good: { row: number; rec: Record<string, unknown> }[] = []
+      for (const { row, v } of parsed.rows) {
+        const d = dm.get(v.doctor_code.toLowerCase())
+        if (!d) { skip(row, `Doctor code ${v.doctor_code} not found. Import doctors first.`); continue }
+        let p: string | undefined
+        if (v.pharmacy_code) { p = pm.get(v.pharmacy_code.toLowerCase()); if (!p) { skip(row, `Pharmacy code ${v.pharmacy_code} not found. Import pharmacies first.`); continue } }
+        else if (v.chemist_code) {
+          const dist = dn.get(normalizeName(v.distributor))
+          if (!dist) { skip(row, v.distributor ? `Distributor “${v.distributor}” not found.` : 'Give the distributor together with the chemist code.'); continue }
+          p = byCode.get(`${dist}|${normCode(v.chemist_code)}`)
+          if (!p) { skip(row, `Chemist code ${v.chemist_code} is not registered for ${v.distributor}. Import the chemist codes first.`); continue }
+        } else { skip(row, 'Give a pharmacy code, or a distributor with a chemist code.'); continue }
+        const day = parseDay(v.valid_from)
+        if (!day) { skip(row, `“${v.valid_from}” is not a valid date. Use 2026-07-01 or 01/07/2026.`); continue }
+        const k = `${d}|${p}|${day}`
+        if (have.has(k)) { skip(row, 'This mapping already exists.'); continue }
+        have.add(k)
+        good.push({ row, rec: { org_id: org.id, doctor_id: d, pharmacy_id: p, valid_from: day, note: v.note || null } })
+      }
+      if (!dry) created = (await insertChunks(good.map(g => g.rec), 'doctor_pharmacy_map', ctx, i => good[i].row, errors)).length
+      else created = good.length
     }
-    if (!dry) created = (await insertChunks(good.map(g => g.rec), 'doctor_pharmacy_map', ctx, i => good[i].row, errors)).length
-    else created = good.length
   }
 
   return { dry, kind, total: parsed.rows.length + parsed.errors.length, created, skipped: errors.length, errors: errors.sort((a, b) => a.row - b.row) }

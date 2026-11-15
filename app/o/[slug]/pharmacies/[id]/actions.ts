@@ -35,9 +35,23 @@ export async function linkDistributor(slug: string, pharmacyId: string, fd: Form
   const d = Id.safeParse(fd.get('distributor_id'))
   if (!d.success) back(path, 'error', 'Choose a distributor.')
   try { await assertPerm(sb, org.id, 'pharmacies.manage') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { error } = await sb.from('pharmacy_distributors').insert({ org_id: org.id, pharmacy_id: pharmacyId, distributor_id: d.data })
-  if (error) back(path, 'error', friendly(error.message, { 'pharmacy_distributors_pkey': 'Already linked to that distributor.' }))
+  const code = String(fd.get('distributor_code') ?? '').trim().slice(0, 40) || null
+  const { error } = await sb.from('pharmacy_distributors').insert({ org_id: org.id, pharmacy_id: pharmacyId, distributor_id: d.data, distributor_code: code })
+  if (error) back(path, 'error', friendly(error.message, { 'pharmacy_distributors_pkey': 'Already linked to that distributor.', 'pharmacy_distributors_code_uq': 'That chemist code is already used by another pharmacy for this distributor.' }))
   back(path, 'ok', 'Distributor linked.')
+}
+
+export async function setChemistCode(slug: string, pharmacyId: string, fd: FormData) {
+  const path = `/o/${slug}/pharmacies/${pharmacyId}`
+  const { sb, org } = await loadOrg(slug, path)
+  const d = Id.safeParse(fd.get('distributor_id'))
+  if (!d.success) back(path, 'error', 'Invalid input.')
+  try { await assertPerm(sb, org.id, 'pharmacies.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const code = String(fd.get('distributor_code') ?? '').trim().slice(0, 40) || null
+  const { error, count } = await sb.from('pharmacy_distributors').update({ distributor_code: code }, { count: 'exact' }).eq('pharmacy_id', pharmacyId).eq('distributor_id', d.data).eq('org_id', org.id)
+  if (error) back(path, 'error', friendly(error.message, { 'pharmacy_distributors_code_uq': 'That chemist code is already used by another pharmacy for this distributor.' }))
+  if (!count) back(path, 'error', 'Not permitted or not found.')
+  back(path, 'ok', 'Chemist code saved.')
 }
 
 export async function unlinkDistributor(slug: string, pharmacyId: string, fd: FormData) {

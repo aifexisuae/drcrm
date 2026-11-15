@@ -1,20 +1,21 @@
 // Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
 import { normalizeName } from '../forms'
 
-export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products'
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes'
 export const MAX_IMPORT_ROWS = 5000
 
 type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
 
 export const SPECS: Record<Kind, Spec> = {
   doctors: { columns: [
-    { key: 'code', label: 'Code', synonyms: ['code', 'doctor code', 'dr code'], example: 'DR-0001' },
+    { key: 'code', label: 'Doctor code', required: true, synonyms: ['doctor code', 'dr code', 'code'], example: 'DR-0001' },
     { key: 'name', label: 'Name', required: true, synonyms: ['name', 'doctor name', 'doctor'], example: 'Dr Layla Hassan' },
     { key: 'specialty', label: 'Specialty', synonyms: ['specialty', 'speciality'], example: 'Cardiology' },
     { key: 'territory', label: 'Territory', synonyms: ['territory', 'area', 'region', 'place', 'town', 'city'], example: 'Abu Dhabi' },
     { key: 'scheme', label: 'Scheme', synonyms: ['scheme', 'scheme (buy+free)'], example: '10+2' },
     { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'AE' },
-    { key: 'mr_email', label: 'MR email', synonyms: ['mr email', 'mr', 'mr login'], example: 'mr@nemus.com' },
+    { key: 'mr_name', label: 'MR name', synonyms: ['mr name', 'mr code', 'medical representative', 'mr', 'representative', 'field staff'], example: 'Ravi Kumar' },
+    { key: 'mr_email', label: 'MR email', synonyms: ['mr email', 'mr login'], example: 'mr@nemus.com' },
     { key: 'asm_email', label: 'ASM email', synonyms: ['asm email', 'asm', 'asm login'], example: 'asm@nemus.com' },
   ] },
   pharmacies: { columns: [
@@ -22,6 +23,7 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'registered_name', label: 'Registered name', required: true, synonyms: ['registered name', 'name', 'pharmacy name', 'pharmacy'], example: 'Al Noor Pharmacy' },
     { key: 'trading_name', label: 'Trading name', synonyms: ['trading name', 'trade name'], example: 'Al Noor' },
     { key: 'address', label: 'Address', synonyms: ['address'], example: 'Street 4, Abu Dhabi' },
+    { key: 'city', label: 'City / area', synonyms: ['city', 'area', 'town', 'location', 'place'], example: 'Jayanagar' },
     { key: 'tax_id_type', label: 'Tax ID type', synonyms: ['tax id type', 'tax type'], example: 'TRN' },
     { key: 'tax_id', label: 'Tax ID', synonyms: ['tax id', 'tax no', 'trn', 'gstin', 'vat'], example: '100123456700003' },
     { key: 'aliases', label: 'Aliases (separate with ;)', synonyms: ['aliases', 'alias', 'other names'], example: 'Alnoor Pharm; Al-Noor Pharmacy LLC' },
@@ -41,9 +43,17 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'valid_from', label: 'Valid from', synonyms: ['valid from', 'from', 'effective from', 'effective date', 'start date'], example: '2026-10-01' },
     { key: 'aliases', label: 'Aliases (separate with ;)', synonyms: ['aliases', 'alias', 'other names'], example: 'Alocerene Bar-100 Gm' },
   ] },
+  chemistcodes: { columns: [
+    { key: 'distributor', label: 'Distributor', required: true, synonyms: ['distributor', 'distributor name', 'stockist'], example: 'Gulf Med' },
+    { key: 'chemist_code', label: 'Chemist code', required: true, synonyms: ['chemist code', 'distributor chemist code', 'retailer code', 'code'], example: '104522' },
+    { key: 'pharmacy_code', label: 'Pharmacy code', synonyms: ['pharmacy code'], example: 'PH-0001' },
+    { key: 'pharmacy_name', label: 'Pharmacy name (when no pharmacy code)', synonyms: ['pharmacy name', 'chemist name', 'chemist', 'name'], example: '' },
+  ] },
   mappings: { columns: [
     { key: 'doctor_code', label: 'Doctor code', required: true, synonyms: ['doctor code', 'dr code', 'doctor'], example: 'DR-0001' },
-    { key: 'pharmacy_code', label: 'Pharmacy code', required: true, synonyms: ['pharmacy code', 'pharmacy'], example: 'PH-0001' },
+    { key: 'pharmacy_code', label: 'Pharmacy code', synonyms: ['pharmacy code', 'pharmacy'], example: 'PH-0001' },
+    { key: 'distributor', label: 'Distributor (when using chemist code)', synonyms: ['distributor', 'distributor name', 'stockist'], example: '' },
+    { key: 'chemist_code', label: 'Chemist code (when no pharmacy code)', synonyms: ['chemist code', 'distributor chemist code', 'retailer code'], example: '' },
     { key: 'valid_from', label: 'Valid from', required: true, synonyms: ['valid from', 'from', 'start date', 'start'], example: '2026-07-01' },
     { key: 'note', label: 'Note', synonyms: ['note', 'remarks', 'comment'], example: '' },
   ] },
