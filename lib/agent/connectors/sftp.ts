@@ -32,7 +32,7 @@ export async function sftpConnector(cfg: Cfg, secret: Secret): Promise<Connector
     async fetch(item): Promise<Fetched> {
       const path = item.externalId.split(':')[1]
       const buf = (await c.get(path)) as Buffer
-      if (buf.length > MAX_FETCH_BYTES) throw new Error('over 4 MB')
+      if (buf.length > MAX_FETCH_BYTES) throw new Error('over 25 MB')
       return { buf }
     },
     async close() { await c.end().catch(() => undefined) },

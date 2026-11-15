@@ -16,4 +16,4 @@ export interface Connector {
 }
 
 export const STATEMENT_EXT = /\.(csv|xlsx|xlsm|pdf|txt)$/i
-export const MAX_FETCH_BYTES = 4 * 1024 * 1024
+export const MAX_FETCH_BYTES = 25 * 1024 * 1024

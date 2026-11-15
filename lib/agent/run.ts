@@ -11,7 +11,7 @@ import type { SsBasis } from '@/lib/statements/stocksale'
 import { derivePeriod, nextRunAt, nextStep, periodFromContent, periodFromFilename, pickRule, type Period, type RemoteItem, type Rule, type SourceType } from './rules'
 import { CLASSIFY_SYSTEM, classifyPrompt, parseProposal } from './classify'
 import { openConnector } from './connectors'
-import type { Secret } from './connectors/types'
+import { MAX_FETCH_BYTES, type Secret } from './connectors/types'
 
 // The import agent. It acts without a signed-in person, so every database call here uses the service client and is scoped to the
 // source's organisation. Who may configure it is decided by the screens (agent.manage); what it may do on its own is decided by each rule's autonomy.
@@ -79,11 +79,11 @@ export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, conten
   const note = `Picked up by the import agent from ${source.name} (${how || `rule “${rule.name}”`}; period ${period.how}).` + (isPdf && !steps.length ? ' This is a PDF: use “Read PDF with AI” on this screen to turn it into rows you can review.' : '')
   const stored = await storeStatement({
     admin, db: admin, orgId: org.id, distributorId: rule.distributor_id, periodStart: period.start, periodEnd: period.end,
-    kind: rule.kind, valueBasis: rule.value_basis as SsBasis, filename: item.filename, buf, contentType, uploadedBy: null, note,
+    kind: rule.kind, valueBasis: rule.value_basis as SsBasis, filename: item.filename, buf, contentType, uploadedBy: null, note, maxBytes: MAX_FETCH_BYTES,
   })
   if (!stored.ok) {
     if (stored.duplicate) return out('duplicate', stored.error, { ruleId })
-    return out(/over 4 MB/.test(stored.error) ? 'needs_review' : 'failed', stored.error, { ruleId })
+    return out(/over \d+ MB/.test(stored.error) ? 'needs_review' : 'failed', stored.error, { ruleId })
   }
   const fileId = stored.id
   const done = (status: ItemStatus, reason?: string, detail?: Record<string, unknown>) => out(status, reason, { fileId, ruleId, detail: { period: period!.start + ' to ' + period!.end, ...detail } })
@@ -198,7 +198,7 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
         o = await handleFile(ctx, it, f.buf, f.contentType)
       } catch (e) {
         const m = (e as Error).message
-        o = /over 4 MB/.test(m) ? out('needs_review', 'The file is over 4 MB. Ask for it to be split by month.') : out('failed', m.slice(0, 300))
+        o = /over \d+ MB/.test(m) ? out('needs_review', `The file is over ${Math.round(MAX_FETCH_BYTES / 1048576)} MB. Ask for it to be split by month.`) : out('failed', m.slice(0, 300))
       }
       await admin.from('agent_items').update({ status: o.status, reason: o.reason ?? null, statement_file_id: o.fileId ?? null, rule_id: o.ruleId ?? null, sha256: sha, detail: o.detail ?? {}, updated_at: new Date().toISOString() }).eq('id', itemId)
       if (o.status === 'staged' || o.status === 'read') counts.staged++

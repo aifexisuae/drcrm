@@ -33,7 +33,7 @@ export async function gdriveConnector(cfg: Cfg, secret: Secret): Promise<Connect
       const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, { headers: auth })
       if (!r.ok) throw new Error(`Could not download the file (${r.status}).`)
       const buf = Buffer.from(await r.arrayBuffer())
-      if (buf.length > MAX_FETCH_BYTES) throw new Error('over 4 MB')
+      if (buf.length > MAX_FETCH_BYTES) throw new Error('over 25 MB')
       return { buf, contentType: r.headers.get('content-type') ?? undefined }
     },
     async close() { /* nothing to release */ },

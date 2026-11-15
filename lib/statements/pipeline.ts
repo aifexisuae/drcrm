@@ -36,12 +36,14 @@ export type StoreResult =
 export async function storeStatement(o: {
   admin: SupabaseClient; db: SupabaseClient; orgId: string; distributorId: string; periodStart: string; periodEnd: string
   kind: 'invoice' | 'stock_sale'; valueBasis: SsBasis; filename: string; buf: Buffer; contentType?: string; uploadedBy: string | null; note?: string | null
+  maxBytes?: number // browser uploads and the webhook stay at MAX_BYTES (Vercel's request limit); files the agent fetches itself may be larger
 }): Promise<StoreResult> {
   const { admin, db, orgId, buf } = o
   const type = kindOf(o.filename)
   if (type === 'unsupported') return { ok: false, duplicate: null, error: 'Upload a CSV, XLSX or PDF file.' }
   if (buf.length === 0) return { ok: false, duplicate: null, error: 'The file is empty.' }
-  if (buf.length > MAX_BYTES) return { ok: false, duplicate: null, error: 'That file is over 4 MB. Split it by month and upload the parts.' }
+  const limit = o.maxBytes ?? MAX_BYTES
+  if (buf.length > limit) return { ok: false, duplicate: null, error: `That file is over ${Math.round(limit / 1048576)} MB. Split it by month and upload the parts.` }
   if (o.periodEnd < o.periodStart) return { ok: false, duplicate: null, error: 'The period end cannot be before its start.' }
   const sha = createHash('sha256').update(buf).digest('hex')
   const { data: dup } = await db.from('statement_files').select('filename,period_start,period_end').eq('org_id', orgId).eq('sha256', sha).maybeSingle()

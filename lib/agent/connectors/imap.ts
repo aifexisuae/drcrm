@@ -48,7 +48,7 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
       if (!content) throw new Error('The attachment could not be found in the message.')
       const chunks: Buffer[] = []
       let n = 0
-      for await (const c of content) { n += c.length; if (n > MAX_FETCH_BYTES) throw new Error('over 4 MB'); chunks.push(Buffer.from(c)) }
+      for await (const c of content) { n += c.length; if (n > MAX_FETCH_BYTES) throw new Error('over 25 MB'); chunks.push(Buffer.from(c)) }
       return { buf: Buffer.concat(chunks), contentType: meta?.contentType }
     },
     async done(item) { if (cfg.mark_seen) await client.messageFlagsAdd(String(uidOf(item)), ['\\Seen'], { uid: true }) },
