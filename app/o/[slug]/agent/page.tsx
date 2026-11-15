@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { when } from '@/lib/format'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
-import { createSource, runNow, setSourceEnabled, itemAction } from './actions'
+import { createSource, runNow, runAllNow, setSourceEnabled, itemAction } from './actions'
 import { Submit } from '@/components/Submit'
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -10,6 +10,8 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   needs_review: { label: 'Needs review', cls: 'chip amber' }, failed: { label: 'Failed', cls: 'chip red' }, skipped: { label: 'No rule', cls: 'chip' },
   duplicate: { label: 'Already had', cls: 'chip' }, dismissed: { label: 'Dismissed', cls: 'chip' }, new: { label: 'Waiting', cls: 'chip' },
 }
+
+export const maxDuration = 300
 
 export default async function Agent({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -42,6 +44,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   return (
     <main>
       <h1>Import agent</h1>
+      {manage && <form action={runAllNow.bind(null, slug)} style={{ float: 'right' }}><Submit className="btn pri">Check all now</Submit></form>}
       <p className="sub">Watches email inboxes, SFTP folders, Google Drive folders and upload addresses for distributor statements. Rules say what each file is; each rule decides how far the agent goes on its own. Anything it is not sure about waits here for a person.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}

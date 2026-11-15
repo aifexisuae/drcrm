@@ -113,7 +113,7 @@ export async function setSourceEnabled(slug: string, id: string, fd: FormData) {
   }
   const { error } = await sb.from('agent_sources').update({ enabled: on, next_run_at: on ? new Date().toISOString() : null }).eq('id', id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))
-  back(path, 'ok', on ? 'Switched on. It will run within a few minutes, or use Run now.' : 'Switched off.')
+  back(path, 'ok', on ? 'Switched on. It runs at the next daily check, or use Run now.' : 'Switched off.')
 }
 
 export async function deleteSource(slug: string, id: string) {
@@ -132,6 +132,24 @@ export async function runNow(slug: string, id: string, fd: FormData) {
   await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.run_now', p_entity: 'agent_source', p_entity_id: id, p_details: {} })
   const r = await runSource(supabaseAdmin(), id, 'manual')
   back(path, r.ok ? 'ok' : 'error', r.message)
+}
+
+/** Checks every switched-on source of this organisation now (webhook sources act on upload, so they are not polled). */
+export async function runAllNow(slug: string) {
+  const path = root(slug)
+  const { sb, org } = await manage(slug, path)
+  const { data: srcs } = await sb.from('agent_sources').select('id,name').eq('org_id', org.id).eq('enabled', true).neq('type', 'webhook').order('name')
+  if (!srcs?.length) back(path, 'error', 'No source is switched on. Turn one on first (webhook sources act as soon as a file arrives).')
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.run_all_now', p_entity: 'organization', p_entity_id: org.id, p_details: { sources: srcs.length } })
+  const started = Date.now()
+  let ok = 0, failed = 0, left = 0
+  for (const s of srcs) {
+    if (Date.now() - started > 200_000) { left++; continue }
+    const r = await runSource(supabaseAdmin(), s.id, 'manual')
+    if (r.ok) ok++; else failed++
+  }
+  const msg = `Checked ${ok + failed} source(s): ${ok} ok${failed ? `, ${failed} failed (see each source)` : ''}${left ? `. ${left} not reached in time, press again` : ''}.`
+  back(path, failed || left ? 'error' : 'ok', msg)
 }
 
 export async function testConnection(slug: string, id: string) {
@@ -205,5 +223,5 @@ export async function itemAction(slug: string, itemId: string, fd: FormData) {
   const { error } = await sb.from('agent_items').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', itemId).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))
   await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.item_action', p_entity: 'agent_item', p_entity_id: itemId, p_details: { action: act } })
-  back(path, 'ok', act === 'retry' ? 'It will be tried again on the next run (or use Run now).' : 'Dismissed.')
+  back(path, 'ok', act === 'retry' ? 'It will be tried again at the next daily check (or use Run now).' : 'Dismissed.')
 }
