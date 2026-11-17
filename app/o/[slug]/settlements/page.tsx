@@ -35,16 +35,16 @@ export default async function Settlements({ params, searchParams }: { params: Pr
       {calc && (
         <form className="card" action={calculateSettlement.bind(null, slug)}>
           <h2>Calculate a settlement</h2>
-          <p className="sub">Uses only matched statement lines for pharmacies with an approved mapping, the active business rule and the doctor’s approved commitment.</p>
+          <p className="sub">Uses only matched statement lines for pharmacies with an approved mapping, the active business rule and the doctor’s approved commitment. Leave Doctor on “All doctors” to calculate every active doctor for the period in one go; doctors that already have a settlement, or have no business, are skipped.</p>
           <div className="row">
             <label className="lbl">Doctor
-              <select className="fld" name="doctor_id" required defaultValue="">
-                <option value="" disabled>Choose…</option>
+              <select className="fld" name="doctor_id" defaultValue="">
+                <option value="">All doctors</option>
                 {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
               </select>
             </label>
             <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
-            <Submit className="btn pri auto">Calculate draft</Submit>
+            <Submit className="btn pri auto">Calculate draft(s)</Submit>
           </div>
           <details style={{ marginTop: 12 }}><summary>Use a custom period instead</summary>
             <div className="row" style={{ marginTop: 10 }}>

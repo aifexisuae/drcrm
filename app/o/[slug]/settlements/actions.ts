@@ -22,8 +22,35 @@ export async function calculateSettlement(slug: string, fd: FormData) {
   let start = raw.period_start, end = raw.period_end
   // Explicit dates win over the month box, which always holds a default.
   if (raw.month && !(start && end)) { const r = monthRange(raw.month); if (r) { start = r.start; end = r.end } }
-  if (!doctorId.success || !Date_.safeParse(start).success || !Date_.safeParse(end).success) back(path, 'error', 'Choose a doctor and a month (or a start and end date).')
+  if (!Date_.safeParse(start).success || !Date_.safeParse(end).success) back(path, 'error', 'Choose a month (or a start and end date).')
   try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
+  if (!doctorId.success) {
+    // No doctor chosen: work out every active doctor you can see for this period.
+    const t0 = Date.now()
+    const { data: docs } = await sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code')
+    if (!docs?.length) back(path, 'error', 'There are no active doctors to calculate.')
+    let made = 0, existing = 0, nothing = 0, left = 0
+    const failed: string[] = []
+    for (const d of docs) {
+      if (Date.now() - t0 > 45000) { left++; continue }
+      const { data: dup } = await sb.from('settlements').select('id').eq('org_id', org.id).eq('doctor_id', d.id).eq('period_start', start).eq('period_end', end).neq('status', 'void').maybeSingle()
+      if (dup) { existing++; continue }
+      try {
+        const o = { doctorId: d.id, start, end }
+        const built = await buildSettlement({ sb, org } as never, o)
+        if (!built.calc.lines.length && Number(built.calc.eligible_business) === 0) { nothing++; continue }
+        await saveSettlement({ sb, org } as never, o, built)
+        made++
+      } catch (e) { failed.push(`${d.code}: ${friendly((e as Error).message)}`) }
+    }
+    const parts = [`${made} draft settlement${made === 1 ? '' : 's'} calculated`]
+    if (existing) parts.push(`${existing} already existed`)
+    if (nothing) parts.push(`${nothing} had no business in the period`)
+    if (left) parts.push(`${left} not reached in time, run again to finish them`)
+    let msg = parts.join(', ') + '.'
+    if (failed.length) msg += ` ${failed.length} could not be calculated, ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? '; …' : ''}`
+    back(path, made || !failed.length ? 'ok' : 'error', msg)
+  }
   const { data: dup } = await sb.from('settlements').select('id,status').eq('org_id', org.id).eq('doctor_id', doctorId.data).eq('period_start', start).eq('period_end', end).neq('status', 'void').maybeSingle()
   if (dup) redirect(`${one(slug, dup.id)}?error=${encodeURIComponent('A settlement for this doctor and period already exists. Opened it for you.')}`)
   let id: string
