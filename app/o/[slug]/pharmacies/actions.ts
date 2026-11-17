@@ -34,3 +34,18 @@ export async function createPharmacy(slug: string, fd: FormData) {
   }))
   back(path, 'ok', `Pharmacy ${p.data.registered_name} added (${code}).`)
 }
+
+/** Approves every proposed doctor–pharmacy mapping that someone else proposed. The person's own proposals are left for a second person: the database refuses a self-approval anyway. */
+export async function approveAllMappings(slug: string) {
+  const path = `/o/${slug}/pharmacies`
+  const { sb, org, user } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'mappings.approve') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { count: mine } = await sb.from('doctor_pharmacy_map').select('id', { count: 'exact', head: true })
+    .eq('org_id', org.id).eq('status', 'proposed').eq('proposed_by', user.id)
+  const { error, count } = await sb.from('doctor_pharmacy_map').update({ status: 'approved' }, { count: 'exact' })
+    .eq('org_id', org.id).eq('status', 'proposed').neq('proposed_by', user.id)
+  if (error) back(path, 'error', friendly(error.message))
+  const left = mine ? ` ${mine} you proposed yourself ${mine === 1 ? 'needs' : 'need'} a second person.` : ''
+  if (!count) back(path, 'error', mine ? `Nothing to approve: all ${mine} awaiting mappings were proposed by you, so someone else must approve them.` : 'No mappings are waiting for approval.')
+  back(path, 'ok', `Approved ${count} mapping${count === 1 ? '' : 's'}.${left}`)
+}

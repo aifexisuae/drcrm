@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { createPharmacy } from './actions'
+import { createPharmacy, approveAllMappings } from './actions'
 import { Avatar, Stat, ICON } from '@/components/ui'
 import { TableSearch } from '@/components/TableSearch'
 import { Submit } from '@/components/Submit'
@@ -13,7 +13,7 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
   const manage = can(ctx, 'pharmacies.manage')
   const [{ data: rows }, { data: maps }, { data: als }] = await Promise.all([
     ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id,active').eq('org_id', ctx.org.id).order('code'),
-    ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,status').eq('org_id', ctx.org.id),
+    ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,status,proposed_by').eq('org_id', ctx.org.id),
     ctx.sb.from('pharmacy_aliases').select('pharmacy_id').eq('org_id', ctx.org.id),
   ])
   const approved: Record<string, number> = {}
@@ -22,6 +22,9 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
     if (m.status === 'approved') approved[m.pharmacy_id] = (approved[m.pharmacy_id] ?? 0) + 1
     if (m.status === 'proposed') proposed[m.pharmacy_id] = (proposed[m.pharmacy_id] ?? 0) + 1
   }
+  const canApprove = can(ctx, 'mappings.approve')
+  const proposedByMe = (maps ?? []).filter(m => m.status === 'proposed' && m.proposed_by === ctx.user.id).length
+  const proposedByOthers = (maps ?? []).filter(m => m.status === 'proposed' && m.proposed_by !== ctx.user.id).length
   const aliases: Record<string, number> = {}
   for (const a of als ?? []) aliases[a.pharmacy_id] = (aliases[a.pharmacy_id] ?? 0) + 1
   return (
@@ -35,6 +38,17 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
         <Stat icon={ICON.check} label="Approved mappings" value={Object.values(approved).reduce((a, b) => a + b, 0)} color="green" />
         <Stat icon={ICON.link} label="Awaiting approval" value={Object.values(proposed).reduce((a, b) => a + b, 0)} color="amber" />
       </div>
+      {canApprove && (proposedByOthers > 0 || proposedByMe > 0) && (
+        <form className="card" action={approveAllMappings.bind(null, slug)} style={{ marginBottom: 14 }}>
+          <div className="row" style={{ alignItems: 'center' }}>
+            <div>
+              <b>{proposedByOthers} mapping{proposedByOthers === 1 ? '' : 's'} proposed by others {proposedByOthers === 1 ? 'is' : 'are'} ready to approve.</b>
+              {proposedByMe > 0 && <div className="muted">{proposedByMe} you proposed yourself {proposedByMe === 1 ? 'is' : 'are'} not included: a second person must approve {proposedByMe === 1 ? 'it' : 'them'}.</div>}
+            </div>
+            {proposedByOthers > 0 && <Submit className="btn pri auto">Approve all {proposedByOthers}</Submit>}
+          </div>
+        </form>
+      )}
       {manage && (
         <details className="add"><summary className="btn pri">+ Add pharmacy</summary>
         <form className="card" action={createPharmacy.bind(null, slug)}>
