@@ -169,7 +169,7 @@ const Rule = z.object({
   priority: z.coerce.number().int().min(1).max(9999).default(100),
   match_sender: z.string().max(200).optional(), match_subject: z.string().max(200).optional(),
   match_filename: z.string().max(200).optional(), match_folder: z.string().max(200).optional(),
-  distributor_id: z.string().uuid(),
+  distributor_id: z.union([z.literal(''), z.string().uuid()]).optional(),
   kind: z.enum(['invoice', 'stock_sale']),
   value_basis: z.enum(['ptr', 'nrv', 'statement']).default('ptr'),
   period_mode: z.enum(['previous_month', 'current_month', 'from_filename', 'from_content', 'from_received_month']),
@@ -181,10 +181,10 @@ export async function saveRule(slug: string, sourceId: string, fd: FormData) {
   const path = here(slug, sourceId)
   const { sb, org } = await manage(slug, path)
   const p = Rule.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Check the rule: it needs a name, a distributor, a statement type, how to find the period, and how far the agent may go.')
+  if (!p.success) back(path, 'error', 'Check the rule: it needs a name, a statement type, how to find the period, and how far the agent may go.')
   const d = p.data
   const row = {
-    name: d.name, priority: d.priority, enabled: true, distributor_id: d.distributor_id, kind: d.kind, value_basis: d.kind === 'stock_sale' ? d.value_basis : 'ptr',
+    name: d.name, priority: d.priority, enabled: true, distributor_id: d.distributor_id || null, kind: d.kind, value_basis: d.kind === 'stock_sale' ? d.value_basis : 'ptr',
     period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai === 'on',
     match_sender: d.match_sender?.trim() || null, match_subject: d.match_subject?.trim() || null, match_filename: d.match_filename?.trim() || null, match_folder: d.match_folder?.trim() || null,
   }

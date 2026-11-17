@@ -34,6 +34,7 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'IN' },
     { key: 'tax_id_type', label: 'Tax ID type', synonyms: ['tax id type', 'tax type'], example: 'GSTIN' },
     { key: 'tax_id', label: 'Tax ID', synonyms: ['tax id', 'tax no', 'trn', 'gstin', 'vat'], example: '' },
+    { key: 'aliases', label: 'Aliases (separate with ;)', synonyms: ['aliases', 'alias', 'other names'], example: 'RSM Pharma Private Limited' },
   ] },
   products: { columns: [
     { key: 'code', label: 'Code', synonyms: ['code', 'product code', 'item code', 'sku'], example: 'PR-0001' },

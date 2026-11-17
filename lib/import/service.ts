@@ -123,7 +123,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       const country = (v.country || org.country).toUpperCase()
       if (!/^[A-Z]{2}$/.test(country)) { skip(row, `Country “${v.country}” must be a two-letter code such as AE or IN.`); continue }
       names.add(nm)
-      good.push({ row, rec: { org_id: org.id, name: v.name, country, tax_id_type: v.tax_id ? (v.tax_id_type || 'TAX') : null, tax_id: v.tax_id || null } })
+      good.push({ row, rec: { org_id: org.id, name: v.name, country, tax_id_type: v.tax_id ? (v.tax_id_type || 'TAX') : null, tax_id: v.tax_id || null, aliases: [...new Set(v.aliases.split(';').map(x => x.trim()).filter(x => x.length >= 2))].slice(0, 20) } })
     }
     if (!dry) created = (await insertChunks(good.map(g => g.rec), 'distributors', ctx, i => good[i].row, errors)).length
     else created = good.length

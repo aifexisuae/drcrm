@@ -56,6 +56,16 @@ describe('sources and rules', () => {
     const d2 = (await c.query(`insert into distributors (org_id, name, country) values ($1,'Theirs','IN') returning id`, [org2])).rows[0].id
     await asUserCommit(c, U.admin, () => denied(c, () => c.query(`insert into agent_rules (org_id, source_id, name, distributor_id) values ($1,$2,'x',$3)`, [org, source, d2]), /foreign key|violates/))
   })
+  it('a rule may leave the distributor open (detected from each file); distributors carry other names', async () => {
+    await asUserCommit(c, U.admin, async () => {
+      await c.query(`insert into agent_rules (org_id, source_id, name, distributor_id, kind, period_mode, autonomy) values ($1,$2,'Any distributor',null,'stock_sale','from_content','stage')`, [org, source])
+      await c.query(`update distributors set aliases = array['RSM Pharma Private Limited'] where id=$1`, [dist])
+    })
+    await asUserCommit(c, U.admin, async () => {
+      expect((await c.query(`select distributor_id from agent_rules where org_id=$1 and name='Any distributor'`, [org])).rows[0].distributor_id).toBeNull()
+      expect((await c.query(`select aliases from distributors where id=$1`, [dist])).rows[0].aliases).toEqual(['RSM Pharma Private Limited'])
+    })
+  })
   it('Finance and Sales Operations cannot see or change sources, rules, runs or items', async () => {
     for (const u of ['finance', 'ops']) {
       await asUser(c, U[u], async () => {

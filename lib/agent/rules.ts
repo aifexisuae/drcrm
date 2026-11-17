@@ -20,7 +20,7 @@ export type Autonomy = 'stage' | 'read' | 'extract'
 export type Rule = {
   id: string; name: string; priority: number; enabled: boolean
   match_sender: string | null; match_subject: string | null; match_filename: string | null; match_folder: string | null
-  distributor_id: string; kind: 'invoice' | 'stock_sale'; value_basis: 'ptr' | 'nrv' | 'statement'
+  distributor_id: string | null; kind: 'invoice' | 'stock_sale'; value_basis: 'ptr' | 'nrv' | 'statement'
   period_mode: PeriodMode; autonomy: Autonomy; allow_ai: boolean
 }
 
@@ -43,6 +43,43 @@ export function pickRule(rules: Rule[], item: RemoteItem): Rule | null {
     if (globMatch(r.match_sender, item.sender) && globMatch(r.match_subject, item.subject) && globMatch(r.match_filename, item.filename) && globMatch(r.match_folder, item.folder)) return r
   }
   return null
+}
+
+// ---------- which distributor sent a file ----------
+
+export type DistributorHint = { id: string; name: string; aliases?: string[] | null }
+export type Detected = { ok: true; id: string; name: string; how: string } | { ok: false; reason: string }
+const squash = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+
+/** The distributors whose name or alias is printed in `haystack` (whole words), each with the longest phrase that matched. Nested hits (a short name inside a longer one) keep only the longer. */
+function namesIn(haystack: string, dists: DistributorHint[]): { d: DistributorHint; phrase: string }[] {
+  const h = squash(haystack)
+  const hits: { d: DistributorHint; phrase: string }[] = []
+  for (const d of dists) {
+    let best = ''
+    for (const raw of [d.name, ...(d.aliases ?? [])]) {
+      const phrase = squash(raw)
+      if (phrase.trim().length < 4) continue
+      if (h.includes(phrase) && phrase.length > best.length) best = phrase
+    }
+    if (best) hits.push({ d, phrase: best })
+  }
+  return hits.filter(a => !hits.some(b => b !== a && b.phrase.length > a.phrase.length && b.phrase.includes(a.phrase)))
+}
+
+/**
+ * Works out which distributor a statement is from, by what the file prints at its top, then by sender, subject and file name.
+ * Never guesses: it answers only when exactly one distributor fits.
+ */
+export function detectDistributor(text: string | null | undefined, item: { filename: string; sender?: string | null; subject?: string | null }, dists: DistributorHint[]): Detected {
+  const head = (text ?? '').slice(0, 1500)
+  const inText = namesIn(head, dists)
+  if (inText.length === 1) return { ok: true, id: inText[0].d.id, name: inText[0].d.name, how: 'detected from the name printed on the file' }
+  if (inText.length > 1) return { ok: false, reason: `The file names more than one distributor (${inText.map(x => x.d.name).join(', ')}), so it was not decided automatically. Choose the distributor on the statement screen.` }
+  const meta = namesIn([item.sender, item.subject, item.filename].filter(Boolean).join(' '), dists)
+  if (meta.length === 1) return { ok: true, id: meta[0].d.id, name: meta[0].d.name, how: 'detected from the sender, subject or file name' }
+  if (meta.length > 1) return { ok: false, reason: `The sender, subject and file name point to more than one distributor (${meta.map(x => x.d.name).join(', ')}), so it was not decided automatically.` }
+  return { ok: false, reason: 'No distributor name printed on the file matches your distributors. Add the distributor, or add the name printed on the statement as an alias of it, then retry.' }
 }
 
 // ---------- periods ----------

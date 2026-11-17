@@ -8,7 +8,7 @@ import { kindOf, readTable } from '@/lib/statements/read'
 import { buildMapping } from '@/lib/statements/mapping'
 import { extractFile, readPdfFile, storeStatement, BUCKET, type FileRow } from '@/lib/statements/pipeline'
 import type { SsBasis } from '@/lib/statements/stocksale'
-import { derivePeriod, nextRunAt, nextStep, periodFromContent, periodFromFilename, pickRule, type Period, type RemoteItem, type Rule, type SourceType } from './rules'
+import { derivePeriod, detectDistributor, nextRunAt, nextStep, periodFromContent, periodFromFilename, pickRule, type Period, type RemoteItem, type Rule, type SourceType } from './rules'
 import { CLASSIFY_SYSTEM, classifyPrompt, parseProposal } from './classify'
 import { openConnector } from './connectors'
 import { MAX_FETCH_BYTES, type Secret } from './connectors/types'
@@ -26,7 +26,7 @@ export type Source = {
 }
 export type ItemStatus = 'staged' | 'read' | 'extracted' | 'needs_review' | 'duplicate' | 'skipped' | 'failed'
 export type Outcome = { status: ItemStatus; reason?: string; fileId?: string; ruleId?: string | null; detail?: Record<string, unknown> }
-type Dist = { id: string; name: string; statement_map: unknown }
+type Dist = { id: string; name: string; statement_map: unknown; aliases: string[] | null }
 type Ctx = { admin: SupabaseClient; org: { id: string; reporting_currency: string }; source: Source; rules: Rule[]; distributors: Dist[]; aiEnabled: boolean }
 
 const out = (status: ItemStatus, reason?: string, extra: Partial<Outcome> = {}): Outcome => ({ status, reason, ...extra })
@@ -74,11 +74,20 @@ export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, conten
     period = d.period
   }
 
+  let distributorId = rule.distributor_id
+  let found = ''
+  if (!distributorId) {
+    const det = detectDistributor(await fileText(), item, ctx.distributors)
+    if (!det.ok) return out('needs_review', det.reason, { ruleId })
+    distributorId = det.id
+    found = `; distributor ${det.name} ${det.how}`
+  }
+
   const isPdf = type === 'pdf'
   const steps = nextStep(rule.autonomy, isPdf)
-  const note = `Picked up by the import agent from ${source.name} (${how || `rule “${rule.name}”`}; period ${period.how}).` + (isPdf && !steps.length ? ' This is a PDF: use “Read PDF with AI” on this screen to turn it into rows you can review.' : '')
+  const note = `Picked up by the import agent from ${source.name} (${how || `rule “${rule.name}”`}${found}; period ${period.how}).` + (isPdf && !steps.length ? ' This is a PDF: use “Read PDF with AI” on this screen to turn it into rows you can review.' : '')
   const stored = await storeStatement({
-    admin, db: admin, orgId: org.id, distributorId: rule.distributor_id, periodStart: period.start, periodEnd: period.end,
+    admin, db: admin, orgId: org.id, distributorId, periodStart: period.start, periodEnd: period.end,
     kind: rule.kind, valueBasis: rule.value_basis as SsBasis, filename: item.filename, buf, contentType, uploadedBy: null, note, maxBytes: MAX_FETCH_BYTES,
   })
   if (!stored.ok) {
@@ -130,7 +139,7 @@ async function loadCtx(admin: SupabaseClient, source: Source): Promise<Ctx> {
   const [{ data: org }, { data: rules }, { data: dists }, { count }] = await Promise.all([
     admin.from('organizations').select('id,reporting_currency').eq('id', source.org_id).single(),
     admin.from('agent_rules').select('*').eq('org_id', source.org_id).eq('source_id', source.id),
-    admin.from('distributors').select('id,name,statement_map').eq('org_id', source.org_id),
+    admin.from('distributors').select('id,name,statement_map,aliases').eq('org_id', source.org_id),
     admin.from('ai_model_configs').select('id', { count: 'exact', head: true }).eq('org_id', source.org_id).eq('enabled', true),
   ])
   if (!org) throw new Error('Organisation not found.')

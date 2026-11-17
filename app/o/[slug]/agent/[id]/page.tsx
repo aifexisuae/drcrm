@@ -43,8 +43,8 @@ function RuleForm({ slug, sourceId, dists, rule }: { slug: string; sourceId: str
       <p className="sub" style={{ marginTop: 10 }}><b>What they are.</b></p>
       <div className="row">
         <label className="lbl">Distributor
-          <select className="fld" name="distributor_id" required defaultValue={rule?.distributor_id ?? ''}>
-            <option value="" disabled>— choose —</option>
+          <select className="fld" name="distributor_id" defaultValue={rule?.distributor_id ?? ''}>
+            <option value="">Detect from the file (recommended)</option>
             {dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </label>
@@ -113,7 +113,7 @@ export default async function Source({ params, searchParams }: { params: Promise
     }
   }
   const dl = (dists ?? []) as Dist[]
-  const distName = (did: string) => dl.find(d => d.id === did)?.name ?? '—'
+  const distName = (did: string | null) => (did ? dl.find(d => d.id === did)?.name ?? '—' : 'Detected from each file')
 
   return (
     <main>
