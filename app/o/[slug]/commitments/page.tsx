@@ -1,7 +1,7 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, today } from '@/lib/format'
-import { proposeCommitment, approveCommitment, withdrawCommitment, openCommitmentDocument } from './actions'
+import { proposeCommitment, approveCommitment, approveAllCommitments, withdrawCommitment, openCommitmentDocument } from './actions'
 import { Submit } from '@/components/Submit'
 
 export default async function Commitments({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -30,8 +30,8 @@ export default async function Commitments({ params, searchParams }: { params: Pr
           <h2>Propose a commitment</h2>
           <div className="row">
             <label className="lbl">Doctor
-              <select className="fld" name="doctor_id" required defaultValue="">
-                <option value="" disabled>Choose…</option>
+              <select className="fld" name="doctor_id" defaultValue="">
+                <option value="">All active doctors</option>
                 {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
               </select>
             </label>
@@ -46,6 +46,10 @@ export default async function Commitments({ params, searchParams }: { params: Pr
           </div>
         </form>
       )}
+      {approve && (() => { const n = rows?.filter(r => r.status === 'pending' && r.created_by !== ctx.user.id).length ?? 0; return n > 0 && (
+        <form className="card" action={approveAllCommitments.bind(null, slug)}>
+          <div className="row"><p style={{ margin: 0 }}><b>{n}</b> pending commitment{n === 1 ? '' : 's'} proposed by others {n === 1 ? 'is' : 'are'} ready to approve.</p><Submit className="btn pri auto">Approve all {n}</Submit></div>
+        </form>) })()}
       <div className="card scroll">
         {!rows?.length ? <div className="empty">No commitments yet.</div> : (
           <table>

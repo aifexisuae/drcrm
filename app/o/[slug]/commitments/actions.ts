@@ -8,7 +8,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 
 const Date_ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const Propose = z.object({
-  doctor_id: z.string().uuid(),
+  doctor_id: z.string().uuid().optional(),
   percentage: z.coerce.number().gt(0).lte(100),
   start_date: Date_,
   end_date: Date_.optional(),
@@ -19,24 +19,38 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   const path = `/o/${slug}/commitments`
   const { sb, org } = await loadOrg(slug, path)
   const p = Propose.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Choose a doctor, a percentage between 0 and 100, and a start date.')
+  if (!p.success) back(path, 'error', 'Enter a percentage between 0 and 100, and a start date.')
   if (p.data.end_date && p.data.end_date < p.data.start_date) back(path, 'error', 'The end date cannot be before the start date.')
   try { await assertPerm(sb, org.id, 'commitments.manage') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { data: last } = await sb.from('commitments').select('version').eq('org_id', org.id).eq('doctor_id', p.data.doctor_id)
-    .order('version', { ascending: false }).limit(1).maybeSingle()
-  const version = (last?.version ?? 0) + 1
-  // Optional supporting document (signed agreement, approval email). Stored privately and opened through a short-lived link.
+  // Doctor left blank = every active doctor you can see.
+  let targets: { id: string; code: string }[]
+  if (p.data.doctor_id) targets = [{ id: p.data.doctor_id, code: '' }]
+  else {
+    const { data: ds } = await sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code')
+    targets = ds ?? []
+    if (!targets.length) back(path, 'error', 'There are no active doctors.')
+  }
+  // Optional supporting document (signed agreement, approval email). Stored privately and opened through a short-lived link; one copy is shared when proposing for everyone.
   let document_path: string | null = null
   const file = fd.get('document')
   if (file instanceof File && file.size > 0) {
-    try { document_path = await storeEvidence(org.id, `commitment/${p.data.doctor_id}`, file) } catch (e) { back(path, 'error', (e as Error).message) }
+    try { document_path = await storeEvidence(org.id, `commitment/${p.data.doctor_id ?? 'all'}`, file) } catch (e) { back(path, 'error', (e as Error).message) }
   }
-  const { error } = await sb.from('commitments').insert({
-    org_id: org.id, doctor_id: p.data.doctor_id, percentage: p.data.percentage, start_date: p.data.start_date,
-    end_date: p.data.end_date ?? null, version, note: p.data.note ?? null, document_path,
-  })
-  if (error) back(path, 'error', friendly(error.message))
-  back(path, 'ok', `Version ${version} proposed. A second person with approval rights must approve it.`)
+  let made = 0, lastVersion = 0
+  const failed: string[] = []
+  for (const t of targets) {
+    const { data: last } = await sb.from('commitments').select('version').eq('org_id', org.id).eq('doctor_id', t.id)
+      .order('version', { ascending: false }).limit(1).maybeSingle()
+    const version = (last?.version ?? 0) + 1
+    const { error } = await sb.from('commitments').insert({
+      org_id: org.id, doctor_id: t.id, percentage: p.data.percentage, start_date: p.data.start_date,
+      end_date: p.data.end_date ?? null, version, note: p.data.note ?? null, document_path,
+    })
+    if (error) { if (p.data.doctor_id) back(path, 'error', friendly(error.message)); failed.push(`${t.code}: ${friendly(error.message)}`); continue }
+    made++; lastVersion = version
+  }
+  if (p.data.doctor_id) back(path, 'ok', `Version ${lastVersion} proposed. A second person with approval rights must approve it.`)
+  back(path, made ? 'ok' : 'error', `${made} commitment${made === 1 ? '' : 's'} proposed for all active doctors.${failed.length ? ` ${failed.length} failed, ${failed.slice(0, 3).join('; ')}` : ' A second person with approval rights must approve them.'}`)
 }
 
 export async function approveCommitment(slug: string, fd: FormData) {
@@ -83,4 +97,27 @@ export async function openCommitmentDocument(slug: string, fd: FormData) {
   if (error || !data) back(path, 'error', 'Could not open the file.')
   await sb.rpc('log_event', { p_org: org.id, p_action: 'download', p_entity: 'commitments', p_entity_id: c.id, p_details: { kind: 'document' } })
   redirect(data.signedUrl)
+}
+
+/** Approves every pending commitment that someone else proposed, using the same rules as approving one at a time. */
+export async function approveAllCommitments(slug: string) {
+  const path = `/o/${slug}/commitments`
+  const { sb, org, user } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'commitments.approve') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: pend } = await sb.from('commitments').select('id,doctor_id,start_date,version').eq('org_id', org.id).eq('status', 'pending').neq('created_by', user.id).order('doctor_id').order('version')
+  if (!pend?.length) back(path, 'error', 'Nothing to approve: no pending commitments proposed by someone else.')
+  let ok = 0
+  for (const cur of pend) {
+    const { error } = await sb.from('commitments').update({ status: 'approved' }).eq('id', cur.id).eq('org_id', org.id).eq('status', 'pending')
+    if (error) continue
+    ok++
+    const { data: older } = await sb.from('commitments').select('id,start_date,end_date').eq('org_id', org.id).eq('doctor_id', cur.doctor_id).eq('status', 'approved').neq('id', cur.id)
+    const dayBefore = new Date(new Date(cur.start_date + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10)
+    for (const o of older ?? []) {
+      const patch: Record<string, string> = { status: 'superseded' }
+      if (dayBefore >= o.start_date && (!o.end_date || o.end_date > dayBefore)) patch.end_date = dayBefore
+      await sb.from('commitments').update(patch).eq('id', o.id).eq('org_id', org.id)
+    }
+  }
+  back(path, 'ok', `${ok} commitment${ok === 1 ? '' : 's'} approved.`)
 }
