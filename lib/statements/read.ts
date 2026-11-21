@@ -33,7 +33,8 @@ export async function readTable(buf: Buffer, filename: string): Promise<unknown[
   if (kind !== 'xlsx') throw new Error('This file type cannot be read yet.')
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(buf as unknown as ArrayBuffer)
-  const ws = wb.worksheets.find(s => s.actualRowCount > 0)
+  // Templates start with an instruction tab ("Read me first"): read the first tab with data that is not one.
+  const ws = wb.worksheets.find(s => s.actualRowCount > 0 && !/^\s*read\s*me/i.test(s.name)) ?? wb.worksheets.find(s => s.actualRowCount > 0)
   if (!ws) throw new Error('The workbook has no data.')
   const rows: unknown[][] = []
   ws.eachRow({ includeEmpty: false }, (row, n) => {

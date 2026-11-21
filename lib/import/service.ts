@@ -90,7 +90,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       if (v.code) { const k = v.code.toLowerCase(); if (taken.has(k) || seenCode.has(k)) { skip(row, `Code ${v.code} already exists.`); continue } seenCode.add(k) }
       const nm = normalizeName(v.registered_name)
       if (nm.length < 2) { skip(row, 'The registered name has no usable letters or numbers.'); continue }
-      if (names.has(nm)) { skip(row, `A pharmacy or alias named “${v.registered_name}” already exists.`); continue }
+      // Several pharmacies may share a name (chains, branches): the pharmacy code is the unique identifier.
       const tt = v.tax_id ? (v.tax_id_type || 'TAX') : null
       if (v.tax_id) { const k = `${tt}|${v.tax_id}`.toLowerCase(); if (tax.has(k)) { skip(row, `Tax ID ${v.tax_id} is already registered.`); continue } tax.add(k) }
       names.add(nm)
