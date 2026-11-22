@@ -29,9 +29,23 @@ export async function calculateSettlement(slug: string, fd: FormData) {
     const t0 = Date.now()
     const { data: docs } = await sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code')
     if (!docs?.length) back(path, 'error', 'There are no active doctors to calculate.')
-    let made = 0, existing = 0, nothing = 0, left = 0
+    // Doctors that cannot be calculated anyway are set aside up front with two cheap queries, so they do not use up the time limit.
+    const page = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => {
+      const out: T[] = []
+      for (let n = 0; ; n += 1000) { const { data } = await q(n, n + 999); out.push(...(data ?? [])); if (!data || data.length < 1000) break }
+      return out
+    }
+    const [coms, maps] = await Promise.all([
+      page<{ doctor_id: string; start_date: string; end_date: string | null }>((a, b) => sb.from('commitments').select('doctor_id,start_date,end_date').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
+      page<{ doctor_id: string }>((a, b) => sb.from('doctor_pharmacy_map').select('doctor_id').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
+    ])
+    const hasCom = new Set(coms.filter(c => c.start_date <= end && (!c.end_date || c.end_date >= start)).map(c => c.doctor_id))
+    const hasMap = new Set(maps.map(m => m.doctor_id))
+    let made = 0, existing = 0, nothing = 0, left = 0, noCom = 0, noMap = 0
     const failed: string[] = []
     for (const d of docs) {
+      if (!hasCom.has(d.id)) { noCom++; continue }
+      if (!hasMap.has(d.id)) { noMap++; continue }
       if (Date.now() - t0 > 45000) { left++; continue }
       const { data: dup } = await sb.from('settlements').select('id').eq('org_id', org.id).eq('doctor_id', d.id).eq('period_start', start).eq('period_end', end).neq('status', 'void').maybeSingle()
       if (dup) { existing++; continue }
@@ -46,6 +60,8 @@ export async function calculateSettlement(slug: string, fd: FormData) {
     const parts = [`${made} draft settlement${made === 1 ? '' : 's'} calculated`]
     if (existing) parts.push(`${existing} already existed`)
     if (nothing) parts.push(`${nothing} had no business in the period`)
+    if (noCom) parts.push(`${noCom} skipped: no approved commitment covering the period`)
+    if (noMap) parts.push(`${noMap} skipped: no approved pharmacy mapping`)
     if (left) parts.push(`${left} not reached in time, run again to finish them`)
     let msg = parts.join(', ') + '.'
     if (failed.length) msg += ` ${failed.length} could not be calculated, ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? '; …' : ''}`
