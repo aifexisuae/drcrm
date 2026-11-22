@@ -3,6 +3,7 @@ import { people, nameOf } from '@/lib/members'
 import { chipClass, day, money, today } from '@/lib/format'
 import { recordAdvance, approveAdvance } from './actions'
 import { Submit } from '@/components/Submit'
+import { SearchSelect } from '@/components/SearchSelect'
 
 export default async function Advances({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -39,10 +40,7 @@ export default async function Advances({ params, searchParams }: { params: Promi
           <h2>Record an advance</h2>
           <div className="row">
             <label className="lbl">Doctor
-              <select className="fld" name="doctor_id" required defaultValue="">
-                <option value="" disabled>Choose…</option>
-                {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
-              </select>
+              <SearchSelect name="doctor_id" required placeholder="Type a doctor’s name or code…" options={(docs ?? []).map(d => ({ value: d.id, label: `${d.name} (${d.code})` }))} />
             </label>
             <label className="lbl">Amount ({cur})<input className="fld" name="amount" type="number" step="0.01" min="0.01" required /></label>
             <label className="lbl">Paid on<input className="fld" type="date" name="paid_on" defaultValue={today()} required /></label>

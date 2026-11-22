@@ -375,3 +375,11 @@ tbody tr[hidden]{display:none}
 .decide input:checked+span{color:#fff;border-color:transparent}
 .d-pending input:checked+span{background:#64748b}.d-accepted input:checked+span{background:#16a34a}.d-rejected input:checked+span{background:#dc2626}
 tr.done{opacity:.6}.savebar{flex-wrap:wrap}
+
+/* Searchable select */
+.ss{position:relative}.ss .fld{width:100%;padding-right:30px}
+.ss-x{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:18px;color:#64748b;cursor:pointer;line-height:1}
+.ss-list{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);max-height:280px;overflow:auto;margin:0;padding:4px;list-style:none;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(15,23,42,.14)}
+.ss-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+.ss-list li.on{background:#eef2ff}.ss-list li[aria-selected=true]{font-weight:600}
+.ss-list small{color:#64748b}.ss-none{color:#64748b;cursor:default!important}
