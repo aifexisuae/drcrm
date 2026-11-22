@@ -5,7 +5,7 @@ import { when } from '@/lib/format'
 import { decryptSecret } from '@/lib/crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
-import { saveSource, saveSecret, newUploadAddress, setSourceEnabled, deleteSource, runNow, testConnection, saveRule, setRuleEnabled, deleteRule } from '../actions'
+import { saveSource, saveSecret, newUploadAddress, setSourceEnabled, deleteSource, runNow, clearAndRerun, testConnection, saveRule, setRuleEnabled, deleteRule } from '../actions'
 import { Submit } from '@/components/Submit'
 import { CloseDetails } from '@/components/CloseDetails'
 
@@ -130,6 +130,7 @@ export default async function Source({ params, searchParams }: { params: Promise
           <div className="row">
             <form action={setSourceEnabled.bind(null, slug, id)}><input type="hidden" name="enabled" value={String(!s.enabled)} /><Submit className="btn pri">{s.enabled ? 'Switch off' : 'Switch on'}</Submit></form>
             {type !== 'webhook' && <form action={runNow.bind(null, slug, id)}><input type="hidden" name="from" value="source" /><Submit className="btn">Run now</Submit></form>}
+            {type !== 'webhook' && <form action={clearAndRerun.bind(null, slug, id)}><Submit className="btn" title="Forgets everything this source imported, then reads it again. Your master data is not touched.">Clear data &amp; run again</Submit></form>}
             {type !== 'webhook' && <form action={testConnection.bind(null, slug, id)}><Submit className="btn">Test connection</Submit></form>}
           </div>
         </div>

@@ -7,7 +7,7 @@ import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
 import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
 import { normHeader } from '@/lib/statements/parse'
-import { extractStatement, downloadOriginal, convertPdf } from '../actions'
+import { extractStatement, downloadOriginal, convertPdf, clearExtraction } from '../actions'
 import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
 import { analyse, type Analysis } from '@/lib/statements/review'
@@ -55,6 +55,7 @@ export default async function StatementDetail({ params, searchParams }: { params
     } catch (e) { readError = (e as Error).message }
   }
   // Match review (stock and sale files, before extraction): what the app understood, how sure it is, and what a person must decide.
+  let saved: Record<string, { target: string | null; decision: string }> = {}
   let review: Analysis | null = null, reviewProducts: { id: string; code: string; name: string; pack: string | null }[] = []
   if (canExtract && stock && !readError && allRows.length && !missingSs(ssMap, file.value_basis).length) {
     try {
@@ -76,6 +77,8 @@ export default async function StatementDetail({ params, searchParams }: { params
         pharmacies: phs, aliases: als, codes: dcs,
       })
     } catch { review = null }
+    const { data: dd } = await ctx.sb.from('statement_match_decisions').select('kind,key,target_id,decision').eq('file_id', id).limit(20000)
+    for (const d of dd ?? []) saved[`${d.kind}|${d.key}`] = { target: d.target_id, decision: d.decision }
   }
   const dateOrder = ((dist?.statement_map as SavedMap | null)?.dateOrder ?? 'dmy') as string
   const missing = stock ? [] : missingRequired(map)
@@ -104,7 +107,10 @@ export default async function StatementDetail({ params, searchParams }: { params
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {file.error && <div className="flash error" role="status">{file.error}</div>}
-      <form action={downloadOriginal.bind(null, slug, id)} style={{ marginBottom: 18 }}><Submit className="btn sm">Download original file</Submit></form>
+      <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
+        <form action={downloadOriginal.bind(null, slug, id)}><Submit className="btn sm">Download original file</Submit></form>
+        {can(ctx, 'statements.upload') && (extracted || Object.keys(saved).length > 0) && <form action={clearExtraction.bind(null, slug, id)}><Submit className="btn sm" title="Removes the extracted lines and your review draft so you can start again. Master data is not touched.">Clear data &amp; start again</Submit></form>}
+      </div>
 
       {isPdf && !extracted && (
         <div className="card"><h2>PDF statement</h2>
@@ -116,7 +122,7 @@ export default async function StatementDetail({ params, searchParams }: { params
       )}
 
       {canExtract && readError && <div className="flash error" role="alert">{readError}</div>}
-      {review && <MatchReview slug={slug} fileId={id} a={review} products={reviewProducts} currency={cur} canSave={can(ctx, 'statements.upload')} />}
+      {review && <MatchReview slug={slug} fileId={id} a={review} products={reviewProducts} saved={saved} currency={cur} canSave={can(ctx, 'statements.upload')} />}
       {canExtract && !readError && (
         <form className="card" action={extractStatement.bind(null, slug, id)}>
           <h2>Confirm the columns</h2>

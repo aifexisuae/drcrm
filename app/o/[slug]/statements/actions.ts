@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, autoMap, detectHeaderRow, missingRequired, toSavedMap, type ColumnMap, type DateOrder, type Field } from '@/lib/statements/parse'
 import { BUCKET, extractFile, readPdfFile, storeStatement } from '@/lib/statements/pipeline'
+import { resetFiles } from '@/lib/statements/reset'
 import { planSave } from '@/lib/statements/review-save'
 import { SS_LABEL, detectSsHeader, missingSs, type SsBasis, type SsField, type SsMap } from '@/lib/statements/stocksale'
 
@@ -118,25 +119,60 @@ export async function convertPdf(slug: string, fileId: string) {
 
 // ---------------------------------------------------------------- match review
 
-/** Saves what a person chose on the match review screen: product names become aliases, chemist codes are tied to the chosen pharmacy. Nothing is imported here. */
-export async function saveMatches(slug: string, fileId: string, fd: FormData) {
+type Mode = 'save' | 'accept_all' | 'reject_all' | 'reset' | 'apply'
+const UUID = /^[0-9a-f-]{36}$/i
+
+/** The match review screen. Decisions are kept as a draft (nothing in the master data changes) until "apply": then every accepted row writes its alias / distributor code. */
+export async function reviewAction(slug: string, fileId: string, mode: Mode, fd: FormData) {
   const path = `/o/${slug}/statements/${fileId}`
-  const { sb, org } = await loadOrg(slug, path)
+  const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: file } = await sb.from('statement_files').select('id,distributor_id').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file) back(path, 'error', 'File not found.')
   const raw = fields(fd)
-  const productPicks: { productId: string; name: string; code: string }[] = []
-  const chemistPicks: { pharmacyId: string; raw: string }[] = []
-  for (const [k, v] of Object.entries(raw)) {
-    const m = /^(p|c)_(\d+)$/.exec(k)
-    if (!m || !/^[0-9a-f-]{36}$/i.test(v)) continue
-    if (m[1] === 'p') productPicks.push({ productId: v, name: raw[`pn_${m[2]}`] ?? '', code: raw[`pc_${m[2]}`] ?? '' })
-    else chemistPicks.push({ pharmacyId: v, raw: raw[`cr_${m[2]}`] ?? '' })
-  }
-  if (!productPicks.length && !chemistPicks.length) back(path, 'error', 'Choose at least one match to save.')
-  if (chemistPicks.length) { try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path, 'error', (e as Error).message) } }
 
+  type Row = { kind: 'product' | 'chemist'; key: string; label: string; target: string | null; decision: 'pending' | 'accepted' | 'rejected' }
+  const rows: Row[] = []
+  const dec = (v: string | undefined): Row['decision'] => (v === 'accepted' || v === 'rejected' ? v : 'pending')
+  for (const k of Object.keys(raw)) {
+    const m = /^(pk|ck)_(\d+)$/.exec(k)
+    if (!m) continue
+    const i = m[2], product = m[1] === 'pk'
+    const target = raw[`${product ? 'p' : 'c'}_${i}`]
+    rows.push({
+      kind: product ? 'product' : 'chemist', key: raw[k].slice(0, 400),
+      label: (product ? `${raw[`pc_${i}`] ?? ''} ${raw[`pn_${i}`] ?? ''}` : raw[`cr_${i}`] ?? '').trim().slice(0, 300),
+      target: target && UUID.test(target) ? target : null, decision: dec(raw[`${product ? 'pd' : 'cd'}_${i}`]),
+    })
+  }
+  const { data: existing } = await sb.from('statement_match_decisions').select('kind,key,decision').eq('file_id', fileId).eq('org_id', org.id)
+  const locked = new Set((existing ?? []).filter(e => e.decision === 'applied').map(e => `${e.kind}|${e.key}`))
+  const todo = rows.filter(r => !locked.has(`${r.kind}|${r.key}`))
+  for (const r of todo) {
+    if (mode === 'accept_all' && r.decision === 'pending' && r.target) r.decision = 'accepted'
+    else if (mode === 'reject_all' && r.decision === 'pending') r.decision = 'rejected'
+    else if (mode === 'reset') r.decision = 'pending'
+  }
+  // Only rows that carry a decision or a chosen target are stored: an untouched row needs no record.
+  const keep = todo.filter(r => r.decision !== 'pending' || r.target)
+  if (keep.length) {
+    const { error } = await sb.from('statement_match_decisions').upsert(
+      keep.map(r => ({ org_id: org.id, file_id: fileId, kind: r.kind, key: r.key, label: r.label, target_id: r.target, decision: r.decision, decided_by: user.id, updated_at: new Date().toISOString() })),
+      { onConflict: 'org_id,file_id,kind,key' })
+    if (error) back(path, 'error', 'Could not save your decisions: ' + error.message)
+  }
+  if (mode === 'reset') {
+    await sb.from('statement_match_decisions').update({ decision: 'pending', target_id: null }).eq('org_id', org.id).eq('file_id', fileId).neq('decision', 'applied')
+  }
+  if (mode !== 'apply') {
+    const n = { accepted: keep.filter(r => r.decision === 'accepted').length, rejected: keep.filter(r => r.decision === 'rejected').length }
+    back(path, 'ok', mode === 'reset' ? 'All decisions were reset. Nothing in your master data changed.' : `Saved as a draft: ${n.accepted} accepted, ${n.rejected} rejected. Nothing in your master data has changed yet. Come back any time, then press “Apply accepted matches”.`)
+  }
+
+  // ---- apply the accepted rows
+  const accepted = keep.filter(r => r.decision === 'accepted' && r.target)
+  if (!accepted.length) back(path, 'error', 'Nothing is accepted yet. Accept some rows first.')
+  if (accepted.some(r => r.kind === 'chemist')) { try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path, 'error', (e as Error).message) } }
   const admin = supabaseAdmin()
   const [{ data: prods }, { data: codes }, { data: als }] = await Promise.all([
     admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id).limit(5000),
@@ -146,9 +182,12 @@ export async function saveMatches(slug: string, fileId: string, fd: FormData) {
   const { normCode } = await import('@/lib/statements/match')
   const owners = new Map<string, string>()
   for (const c of codes ?? []) if (c.distributor_code) owners.set(normCode(c.distributor_code), c.pharmacy_id)
+  const keyOf = (r: Row) => `${r.kind}|${r.key}`
   const plan = planSave({
     products: (prods ?? []).map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
-    productPicks, chemistPicks, codeRows: codes ?? [], otherCodeOwners: owners, aliasOwners: new Map((als ?? []).map(a => [a.normalized, a.pharmacy_id])),
+    productPicks: accepted.filter(r => r.kind === 'product').map(r => { const [name, ...c] = [r.label]; void c; const idx = r.key.indexOf('|'); return { productId: r.target as string, name: r.key.slice(idx + 1), code: r.key.slice(0, idx), key: keyOf(r) } ; void name }),
+    chemistPicks: accepted.filter(r => r.kind === 'chemist').map(r => ({ pharmacyId: r.target as string, raw: r.key, key: keyOf(r) })),
+    codeRows: codes ?? [], otherCodeOwners: owners, aliasOwners: new Map((als ?? []).map(a => [a.normalized, a.pharmacy_id])),
   })
   let failed = 0
   for (const a of plan.productAliases) {
@@ -167,12 +206,31 @@ export async function saveMatches(slug: string, fileId: string, fd: FormData) {
     const { error } = await admin.from('pharmacy_aliases').insert(plan.pharmacyAliases.map(a => ({ org_id: org.id, pharmacy_id: a.pharmacyId, alias: a.alias, normalized: a.normalized })))
     if (error) failed++
   }
-  await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.matches_saved', p_entity: 'statement_file', p_entity_id: file.id, p_details: { products: plan.productAliases.length, chemist_codes: plan.codeUpserts.length, chemist_aliases: plan.pharmacyAliases.length, skipped: plan.skipped.length } })
+  if (!failed && plan.appliedKeys.length) {
+    for (const k of plan.appliedKeys) {
+      const [kind, ...rest] = k.split('|')
+      await sb.from('statement_match_decisions').update({ decision: 'applied' }).eq('org_id', org.id).eq('file_id', fileId).eq('kind', kind).eq('key', rest.join('|'))
+    }
+  }
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.matches_applied', p_entity: 'statement_file', p_entity_id: file.id, p_details: { products: plan.productAliases.length, chemist_codes: plan.codeUpserts.length, chemist_aliases: plan.pharmacyAliases.length, skipped: plan.skipped.length } })
   const bits = [
     plan.productAliases.length ? `${plan.productAliases.length} product(s) learned` : '',
     plan.codeUpserts.length ? `${plan.codeUpserts.length} chemist code(s) saved` : '',
     plan.pharmacyAliases.length ? `${plan.pharmacyAliases.length} chemist name(s) saved` : '',
   ].filter(Boolean).join(', ')
-  const note = [plan.skipped.length ? ` Not saved: ${plan.skipped.slice(0, 3).join('; ')}${plan.skipped.length > 3 ? '…' : ''}.` : '', failed ? ` ${failed} change(s) failed.` : ''].join('')
-  back(path, failed ? 'error' : 'ok', `${bits || 'Nothing new to save'}.${note} Review the rest, then extract.`)
+  const note = [plan.skipped.length ? ` Not applied: ${plan.skipped.slice(0, 3).join('; ')}${plan.skipped.length > 3 ? '…' : ''}.` : '', failed ? ` ${failed} change(s) failed.` : ''].join('')
+  back(path, failed ? 'error' : 'ok', `${bits || 'Nothing new to apply'}.${note}`)
+}
+
+/** Clears the extracted lines, exceptions and review draft of one file so it can be extracted again (the upload stays). */
+export async function clearExtraction(slug: string, fileId: string) {
+  const path = `/o/${slug}/statements/${fileId}`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: file } = await sb.from('statement_files').select('id').eq('id', fileId).eq('org_id', org.id).maybeSingle()
+  if (!file) back(path, 'error', 'File not found.')
+  const r = await resetFiles(supabaseAdmin(), org.id, [fileId], true)
+  if (!r.ok) back(path, 'error', r.message)
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.cleared', p_entity: 'statement_file', p_entity_id: fileId, p_details: { lines: r.lines } })
+  back(path, 'ok', `Cleared ${r.lines} extracted line(s) and your review draft. Master data (aliases, codes) was not touched. You can extract again.`)
 }

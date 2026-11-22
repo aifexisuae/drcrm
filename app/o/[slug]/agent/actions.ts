@@ -7,6 +7,7 @@ import { fields, friendly } from '@/lib/forms'
 import { encryptSecret, decryptSecret } from '@/lib/crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { cleanConfig, type SourceType } from '@/lib/agent/rules'
+import { resetFiles } from '@/lib/statements/reset'
 import { runSource, testSource } from '@/lib/agent/run'
 
 const root = (slug: string) => `/o/${slug}/agent`
@@ -132,6 +133,23 @@ export async function runNow(slug: string, id: string, fd: FormData) {
   await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.run_now', p_entity: 'agent_source', p_entity_id: id, p_details: {} })
   const r = await runSource(supabaseAdmin(), id, 'manual')
   back(path, r.ok ? 'ok' : 'error', r.message)
+}
+
+/** Forgets what this source has imported (extracted lines, the stored files and the item list) and runs it again from scratch. Master data is not touched. */
+export async function clearAndRerun(slug: string, id: string) {
+  const path = here(slug, id)
+  const { sb, org } = await manage(slug, path)
+  const { data: src } = await sb.from('agent_sources').select('id').eq('id', id).eq('org_id', org.id).maybeSingle()
+  if (!src) back(path, 'error', 'Source not found.')
+  const admin = supabaseAdmin()
+  const { data: items } = await admin.from('agent_items').select('id,statement_file_id').eq('org_id', org.id).eq('source_id', id).limit(5000)
+  const fileIds = [...new Set((items ?? []).map(i => i.statement_file_id).filter((x): x is string => !!x))]
+  const r = await resetFiles(admin, org.id, fileIds, false)
+  if (!r.ok) back(path, 'error', r.message)
+  await admin.from('agent_items').delete().eq('org_id', org.id).eq('source_id', id)
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.cleared_and_rerun', p_entity: 'agent_source', p_entity_id: id, p_details: { files: r.files, lines: r.lines } })
+  const run = await runSource(admin, id, 'manual')
+  back(path, run.ok ? 'ok' : 'error', `Cleared ${r.files} file(s) and ${r.lines} line(s). ${run.message}`)
 }
 
 /** Checks every switched-on source of this organisation now (webhook sources act on upload, so they are not polled). */

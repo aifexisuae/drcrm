@@ -363,3 +363,15 @@ tbody tr[hidden]{display:none}
 .savebar{position:sticky;bottom:0;display:flex;align-items:center;gap:14px;margin:18px -4px -4px;padding:14px 4px;background:linear-gradient(0deg,#fff 70%,rgba(255,255,255,0));border-top:1px solid var(--line)}
 .autolist{margin-top:16px}.autolist summary{cursor:pointer;font-weight:600}
 @media (max-width:900px){.mtiles{grid-template-columns:repeat(2,1fr)}}
+
+/* Match review tabs and decisions */
+.tabset{margin-top:18px}
+.tabbar{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tabbar button{padding:10px 16px;cursor:pointer;font-weight:600;color:#64748b;border:0;border-bottom:3px solid transparent;background:none;display:flex;gap:8px;align-items:center;font-size:14px}
+.tabbar button.on{color:#0f172a;border-bottom-color:#2563eb}
+[role=tabpanel][hidden]{display:none}
+.decide{display:flex;gap:4px}.decide label{cursor:pointer}.decide input{position:absolute;opacity:0}
+.decide span{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:12px;background:#fff}
+.decide input:checked+span{color:#fff;border-color:transparent}
+.d-pending input:checked+span{background:#64748b}.d-accepted input:checked+span{background:#16a34a}.d-rejected input:checked+span{background:#dc2626}
+tr.done{opacity:.6}.savebar{flex-wrap:wrap}
