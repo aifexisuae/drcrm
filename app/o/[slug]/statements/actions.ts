@@ -149,7 +149,7 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, fd:
   const locked = new Set((existing ?? []).filter(e => e.decision === 'applied').map(e => `${e.kind}|${e.key}`))
   const todo = rows.filter(r => !locked.has(`${r.kind}|${r.key}`))
   for (const r of todo) {
-    if (mode === 'accept_all' && r.decision === 'pending' && r.target) r.decision = 'accepted'
+    if (mode === 'accept_all' && r.target) r.decision = 'accepted'   // also turns an earlier Reject back into Accept
     else if (mode === 'reject_all' && r.decision === 'pending') r.decision = 'rejected'
     else if (mode === 'reset') r.decision = 'pending'
   }

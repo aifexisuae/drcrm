@@ -116,7 +116,7 @@ export function MatchReview({ slug, fileId, a, products, saved, currency, canSav
       {canSave && !nothing && (
         <div className="savebar">
           <Submit className="btn pri">Save progress</Submit>
-          <Submit className="btn" formAction={act('accept_all')} title="Marks every pending row that has a chosen match as accepted">Accept all suggested</Submit>
+          <Submit className="btn" formAction={act('accept_all')} title="Accepts every row that has a match chosen, including rows you rejected earlier">Accept all suggested</Submit>
           <Submit className="btn" formAction={act('reject_all')} title="Marks every pending row as rejected">Reject all pending</Submit>
           <Submit className="btn" formAction={act('reset')}>Reset</Submit>
           <Submit className="btn ok" formAction={act('apply')} disabled={!acceptedTotal && !toConfirm.length && !chemTodo.length}>Apply accepted matches</Submit>
