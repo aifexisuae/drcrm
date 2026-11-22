@@ -11,7 +11,8 @@ import { extractLines, type ColumnMap, type DateOrder } from '@/lib/statements/p
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
 import { looksLikeRsm, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
-import { SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
+import { collectUnknown, proposeAll, aliasesFor, describe } from '@/lib/statements/product-learn'
+import { buildProductIndex, SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
 import { kindOf } from '@/lib/statements/read'
 
 // The statement pipeline, shared by the screens (a signed-in person, row-level security on `db`) and by the import agent
@@ -182,6 +183,8 @@ export async function readPdfFile(o: {
 
 export type ExtractResult = {
   ok: boolean; message: string
+  /** Product names the app tied to the product list on its own (confident matches only), as "printed → Nemus code". */
+  learned?: string[]
   /** Set when nothing was saved because something must be fixed first (unknown product, no price, no usable rows…). */
   blocked?: string
   counts: { lines: number; matched: number; exception: number; skipped: number; repeated: number; alreadyImported: number }
@@ -193,10 +196,13 @@ const none = { lines: 0, matched: 0, exception: 0, skipped: 0, repeated: 0, alre
 export async function extractFile(o: {
   admin: SupabaseClient; db: SupabaseClient; org: Org; file: FileRow; rows: unknown[][]; headerIdx: number
   map: ColumnMap; ssMap: SsMap; order: DateOrder; dry?: boolean
+  /** 'apply': names that clearly belong to a product (name and price agree) are tied to it automatically. 'suggest' (default): only suggested to a person. */
+  learnProducts?: 'apply' | 'suggest'
 }): Promise<ExtractResult> {
   const { admin, db, org, file, rows, headerIdx, map, ssMap, order } = o
   const dry = !!o.dry
   const stock = file.kind === 'stock_sale'
+  const learned: string[] = []
   let ex: { lines: ReturnType<typeof extractLines>['lines'] | ReturnType<typeof extractStockSale>['lines']; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
   if (stock) {
     // Values come from the product master (or, for the "statement" basis, from the distributor's printed value). If any product or price is missing, nothing is saved, so no business is silently left out.
@@ -204,19 +210,42 @@ export async function extractFile(o: {
       admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id),
       admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', org.id),
     ])
-    const r = extractStockSale({
-      rows, headerIdx, map: ssMap, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end,
-      products: (prods ?? []).map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
-      prices: (prs ?? []).map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
-      basis: (['nrv', 'statement'].includes(file.value_basis) ? file.value_basis : 'ptr') as SsBasis,
-    })
+    const priceRows = (prs ?? []).map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) }))
+    let products = (prods ?? []).map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] }))
+    const basisV = (['nrv', 'statement'].includes(file.value_basis) ? file.value_basis : 'ptr') as SsBasis
+    const run = () => extractStockSale({ rows, headerIdx, map: ssMap, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end, products, prices: priceRows, basis: basisV })
+    let r = run()
+    let suggestions: string[] = []
+    if (r.problem.unknown.length) {
+      // Distributors print their own item codes and short names. Tie them to our products by name AND unit price; apply only the clear-cut ones.
+      const pidx = buildProductIndex(products)
+      const unknownItems = collectUnknown({ rows, headerIdx, map: ssMap, known: (code, name, pack) => !!((code ? pidx.find(code) : null) ?? pidx.find(name, pack || null)) })
+      const proposals = proposeAll(unknownItems, products, priceRows, file.period_end)
+      if (o.learnProducts === 'apply') {
+        for (const pr of proposals.filter(x => x.confidence === 'confident')) {
+          const add = aliasesFor(pr, products)
+          if (!add.length || !pr.product) continue
+          const target = products.find(p => p.id === pr.product!.id)!
+          if (!dry) {
+            const { error } = await admin.from('products').update({ aliases: [...target.aliases, ...add] }).eq('org_id', org.id).eq('id', target.id)
+            if (error) continue
+          }
+          target.aliases = [...target.aliases, ...add]
+          learned.push(`${pr.item.code ? pr.item.code + ' ' : ''}${pr.item.name} → ${pr.product.code}`)
+        }
+        if (learned.length) { products = [...products]; r = run() }
+      }
+      const left = new Set(r.problem.unknown)
+      suggestions = proposals.filter(x => left.has(x.item.code ? `${x.item.code} ${x.item.name}` : x.item.name)).slice(0, 8).map(describe)
+    }
     if (r.problem.unknown.length || r.problem.noPrice.length) {
       const parts = [
         r.problem.unknown.length ? `${r.problem.unknown.length} product(s) are not in the product list: ${r.problem.unknown.slice(0, 12).join(', ')}${r.problem.unknown.length > 12 ? ', …' : ''}.` : '',
+        suggestions.length ? `Suggested matches (please confirm, then add as an alias of the product): ${suggestions.join('; ')}.` : '',
         r.problem.noPrice.length ? `No price is in force on ${file.period_end} for: ${r.problem.noPrice.slice(0, 12).join(', ')}.` : '',
       ].filter(Boolean).join(' ')
       const m = `Nothing was imported. ${parts} Add or import them under Products, then extract again.`
-      return { ok: false, message: m, blocked: m, counts: none, dry }
+      return { ok: false, message: m, blocked: m, counts: none, dry, learned }
     }
     ex = { lines: r.lines, issues: r.issues, duplicates: [] }
   } else {
@@ -250,7 +279,7 @@ export async function extractFile(o: {
   const { lineRows, exceptions, counts } = buildRows({ lines: fresh, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })
   const skipped = ex.issues.length
   const tally = { lines: lineRows.length, matched: counts.matched, exception: counts.exception, skipped, repeated: ex.duplicates.length, alreadyImported: crossDup }
-  if (dry) return { ok: true, message: `Would extract ${lineRows.length} line(s): ${counts.matched} matched, ${counts.exception} to review.`, counts: tally, dry }
+  if (dry) return { ok: true, message: `Would extract ${lineRows.length} line(s): ${counts.matched} matched, ${counts.exception} to review.`, counts: tally, dry, learned }
 
   for (const d of ex.duplicates.slice(0, 100)) exceptions.push({ org_id: org.id, kind: d.same ? 'duplicate' : 'conflict', detail: `Row ${d.row} of ${file.filename} repeats ${d.key.split('|').slice(1).join(' / ')}${d.same ? '' : ' with a different value'}` })
   if (crossDup) exceptions.push({ org_id: org.id, kind: 'duplicate', detail: `${crossDup} line(s) in ${file.filename} were already imported from an earlier file and were not counted again` })
@@ -276,5 +305,5 @@ export async function extractFile(o: {
     const m = 'No usable rows were found. ' + (summary || 'Check the column mapping.')
     return { ok: false, message: m, blocked: m, counts: tally, dry }
   }
-  return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions.`, counts: tally, dry }
+  return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions.`, counts: tally, dry, learned }
 }

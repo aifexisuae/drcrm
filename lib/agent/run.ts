@@ -121,14 +121,16 @@ export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, conten
     const m = buildMapping({ stock: file.kind === 'stock_sale', basis: file.value_basis as SsBasis, rows: str, statementMap: dist?.statement_map })
     if (m.missing.length) return done('needs_review', `Columns not recognised: ${m.missing.join(', ')}. Confirm the columns on the statement screen.`)
     const args = { admin, db: admin, org, file, rows, headerIdx: m.headerIdx, map: m.map, ssMap: m.ssMap, order: m.order }
-    const dry = await extractFile({ ...args, dry: true })
+    const learn = rule.autonomy === 'extract' ? ('apply' as const) : ('suggest' as const)
+    const dry = await extractFile({ ...args, dry: true, learnProducts: learn })
     if (dry.blocked) return done('needs_review', dry.blocked)
     if (!dry.ok) return done('needs_review', dry.message)
     if (dry.counts.skipped > 0 || dry.counts.repeated > 0) return done('needs_review', `Not extracted automatically: ${dry.counts.skipped} unreadable row(s) and ${dry.counts.repeated} repeated row(s) need a person’s check.`, { counts: dry.counts })
     if (dry.counts.lines === 0) return done('needs_review', 'Nothing new to extract: every line was already imported from an earlier file.', { counts: dry.counts })
-    const real = await extractFile({ ...args })
+    const real = await extractFile({ ...args, learnProducts: learn })
     if (!real.ok) return done('needs_review', real.message, { counts: real.counts })
-    return done('extracted', real.counts.exception ? `${real.counts.exception} line(s) need review in Exceptions (chemists not matched yet).` : undefined, { counts: real.counts, method: isPdf ? 'direct' : 'table' })
+    const lrn = real.learned?.length ? `Learned ${real.learned.length} product name(s): ${real.learned.slice(0, 6).join(', ')}${real.learned.length > 6 ? ', …' : ''}.` : ''
+    return done('extracted', [lrn, real.counts.exception ? `${real.counts.exception} line(s) need review in Exceptions (chemists not matched yet).` : ''].filter(Boolean).join(' ') || undefined, { counts: real.counts, method: isPdf ? 'direct' : 'table', learned: real.learned ?? [] })
   }
   return done(status)
 }
