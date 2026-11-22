@@ -9,6 +9,8 @@ import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsFiel
 import { normHeader } from '@/lib/statements/parse'
 import { extractStatement, downloadOriginal, convertPdf } from '../actions'
 import { Submit } from '@/components/Submit'
+import { MatchReview } from './MatchReview'
+import { analyse, type Analysis } from '@/lib/statements/review'
 
 export const maxDuration = 60
 
@@ -31,12 +33,13 @@ export default async function StatementDetail({ params, searchParams }: { params
 
   // Preview and mapping (only before extraction).
   const stock = file.kind === 'stock_sale'
-  let headers: string[] = [], preview: string[][] = [], headerIdx = -1, map: ColumnMap = {}, ssMap: SsMap = {}, readError = ''
+  let allRows: string[][] = [], headers: string[] = [], preview: string[][] = [], headerIdx = -1, map: ColumnMap = {}, ssMap: SsMap = {}, readError = ''
   if (canExtract) {
     try {
       const dl = await supabaseAdmin().storage.from('statements').download(file.storage_path)
       if (dl.error || !dl.data) throw new Error('The stored file could not be read.')
       const rows = (await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename)).map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? ''))))
+      allRows = rows
       headerIdx = stock ? detectSsHeader(rows) : detectHeaderRow(rows)
       if (headerIdx < 0) throw new Error('Could not recognise a header row. Check that the file has column titles such as Invoice No, Date, Customer and Amount.')
       headers = rows[headerIdx]
@@ -50,6 +53,29 @@ export default async function StatementDetail({ params, searchParams }: { params
         ssMap = { ...autoMapSs(headers), ...savedSs }
       } else map = { ...autoMap(headers), ...mapFromSaved(headers, saved) }
     } catch (e) { readError = (e as Error).message }
+  }
+  // Match review (stock and sale files, before extraction): what the app understood, how sure it is, and what a person must decide.
+  let review: Analysis | null = null, reviewProducts: { id: string; code: string; name: string; pack: string | null }[] = []
+  if (canExtract && stock && !readError && allRows.length && !missingSs(ssMap, file.value_basis).length) {
+    try {
+      const admin = supabaseAdmin()
+      const pages = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => { const out: T[] = []; for (let n = 0; ; n += 1000) { const { data } = await q(n, n + 999); out.push(...(data ?? [])); if (!data || data.length < 1000) break } return out }
+      const [prods, prices, phs, als, dcs, { data: rule }] = await Promise.all([
+        pages<{ id: string; code: string; name: string; pack: string | null; aliases: string[] | null }>((a, b) => admin.from('products').select('id,code,name,pack,aliases').eq('org_id', ctx.org.id).order('code').range(a, b)),
+        pages<{ product_id: string; valid_from: string; nrv: number; ptr: number }>((a, b) => admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', ctx.org.id).order('id').range(a, b)),
+        pages<{ id: string; registered_name: string; trading_name: string | null; tax_id: string | null; active: boolean; address: string | null }>((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', ctx.org.id).order('id').range(a, b)),
+        pages<{ pharmacy_id: string; normalized: string }>((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', ctx.org.id).order('id').range(a, b)),
+        pages<{ distributor_id: string; pharmacy_id: string; distributor_code: string | null }>((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', ctx.org.id).eq('distributor_id', file.distributor_id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),
+        admin.from('rule_versions').select('match_threshold').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
+      ])
+      reviewProducts = prods.map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack }))
+      review = analyse({
+        rows: allRows, headerIdx, map: ssMap, periodEnd: file.period_end, distributorId: file.distributor_id, threshold: Number(rule?.match_threshold ?? 85),
+        products: prods.map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
+        prices: prices.map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
+        pharmacies: phs, aliases: als, codes: dcs,
+      })
+    } catch { review = null }
   }
   const dateOrder = ((dist?.statement_map as SavedMap | null)?.dateOrder ?? 'dmy') as string
   const missing = stock ? [] : missingRequired(map)
@@ -90,6 +116,7 @@ export default async function StatementDetail({ params, searchParams }: { params
       )}
 
       {canExtract && readError && <div className="flash error" role="alert">{readError}</div>}
+      {review && <MatchReview slug={slug} fileId={id} a={review} products={reviewProducts} currency={cur} canSave={can(ctx, 'statements.upload')} />}
       {canExtract && !readError && (
         <form className="card" action={extractStatement.bind(null, slug, id)}>
           <h2>Confirm the columns</h2>

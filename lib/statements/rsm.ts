@@ -23,6 +23,9 @@ export function parseRsmStockSale(text: string): RsmResult {
   if (!looksLikeRsm(text)) return { ok: false, reason: 'not the Companywise Customerwise layout' }
   const lines = text.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
   const rows: RsmRow[] = []
+  // The company name and address printed above the report title repeat at the top of every page; they must not be mistaken for the start of a chemist's heading.
+  const colsAt = lines.findIndex(l => /^Item\s+Sale\s+Qty/i.test(l))
+  const pageHeader = new Set(lines.slice(0, Math.max(0, colsAt)))
   let company: string | null = null
   let started = false
   let pending: string[] = []
@@ -35,7 +38,7 @@ export function parseRsmStockSale(text: string): RsmResult {
     if (!started) continue
     const gt = /^Total\s+Sale\s+Value\s*:\s*(-?[\d,]+\.\d\d)$/i.exec(l)
     if (gt) { grand = num(gt[1]); continue }
-    if (NOISE.some(re => re.test(l))) continue
+    if (NOISE.some(re => re.test(l)) || pageHeader.has(l)) continue
     const it = ITEM.exec(l)
     if (it) {
       if (!cur) return { ok: false, reason: `product line "${l.slice(0, 50)}" has no chemist above it` }

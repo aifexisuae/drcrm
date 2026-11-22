@@ -15,7 +15,7 @@ const NOISE = new Set(['pharmacy', 'pharmacies', 'pharma', 'chemist', 'chemists'
 function tokens(s: string): string[] {
   return normName(s).split(' ').filter(Boolean)
 }
-function coreTokens(s: string): string[] {
+export function coreTokens(s: string): string[] {
   const t = tokens(s).filter(w => !NOISE.has(w))
   return t.length ? t : tokens(s)
 }
@@ -106,6 +106,34 @@ function pickByAddress(idx: Index, cands: { id: string; nameScore: number }[], r
   if (top.addr < 60 || top.addr - next.addr < 15) return null
   const confidence = Math.round((top.nameScore * 0.6 + top.addr * 0.4) * 10) / 10
   return confidence >= threshold ? { pharmacyId: top.id, confidence } : null
+}
+
+/** The exact steps only (distributor code, tax ID, name or alias). No fuzzy search, so it is cheap enough to run for every chemist on a page. Null when nothing matches exactly. */
+export function matchExact(idx: Index, rawName: string, rawTax: string | null, rawAddress?: string | null, distributorId?: string | null, threshold = 85): MatchResult | null {
+  const codeKey = distributorId ? trailingCode(rawName) : null
+  if (codeKey) {
+    const hits = [...(idx.byCode.get(`${distributorId}|${codeKey}`) ?? [])]
+    if (hits.length === 1) return { status: 'matched', pharmacyId: hits[0], method: 'code', confidence: 100 }
+    if (hits.length > 1) return { status: 'exception', kind: 'conflict', suggestedPharmacyId: hits[0], confidence: null, detail: `Chemist code ${codeKey} is used for more than one pharmacy` }
+  }
+  const tax = normTax(rawTax)
+  const name = normName(rawName)
+  const taxHits = tax ? idx.byTax.get(tax) ?? [] : []
+  const nameHits = [...(idx.byName.get(name) ?? [])]
+
+  if (taxHits.length > 1) return { status: 'exception', kind: 'conflict', suggestedPharmacyId: taxHits[0], confidence: null, detail: `Tax ID ${tax} belongs to more than one pharmacy` }
+  if (taxHits.length === 1) {
+    if (nameHits.length === 1 && nameHits[0] !== taxHits[0])
+      return { status: 'exception', kind: 'conflict', suggestedPharmacyId: taxHits[0], confidence: null, detail: 'Tax ID and name point to different pharmacies' }
+    return { status: 'matched', pharmacyId: taxHits[0], method: 'tax_id', confidence: 100 }
+  }
+  if (nameHits.length === 1) return { status: 'matched', pharmacyId: nameHits[0], method: 'alias', confidence: 100 }
+  if (nameHits.length > 1) {
+    const byAddr = pickByAddress(idx, nameHits.map(id => ({ id, nameScore: 100 })), rawAddress, threshold)
+    if (byAddr) return { status: 'matched', pharmacyId: byAddr.pharmacyId, method: 'fuzzy', confidence: byAddr.confidence }
+    return { status: 'exception', kind: 'conflict', suggestedPharmacyId: nameHits[0], confidence: null, detail: rawAddress ? 'This name matches more than one pharmacy and the address does not tell them apart' : 'This name matches more than one pharmacy' }
+  }
+  return null
 }
 
 export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null, threshold: number, rawAddress?: string | null, distributorId?: string | null): MatchResult {

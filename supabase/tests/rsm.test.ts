@@ -101,3 +101,12 @@ describe('"statement" value basis', () => {
     expect(missingSs(autoMapSs(['Chemist', 'Product', 'Sale', 'Free']), 'statement')).toEqual(['value'])
   })
 })
+
+describe('page headers between chemists', () => {
+  it('does not glue the company name and address printed at the top of a page onto the next chemist', () => {
+    const body = ['ALPHA PHARMA MAIN ROAD,TOWN 100001', '350032 SLC ACNE BAR 4 0 594.28', '594.28', FOOT, HEAD, 'BETA MEDICALS NEAR BUS STAND 100002', '350077 N SWET POWDER 125GM 5 1 742.85', '742.85'].join('\n')
+    const r = parseRsmStockSale(`${HEAD}\n${body}\nTotal Sale Value : ${(594.28 + 742.85).toFixed(2)}\n${FOOT}`)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.rows.map(x => x.chemist)).toEqual(['ALPHA PHARMA MAIN ROAD,TOWN', 'BETA MEDICALS NEAR BUS STAND'])
+  })
+})

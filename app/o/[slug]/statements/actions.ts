@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, autoMap, detectHeaderRow, missingRequired, toSavedMap, type ColumnMap, type DateOrder, type Field } from '@/lib/statements/parse'
 import { BUCKET, extractFile, readPdfFile, storeStatement } from '@/lib/statements/pipeline'
+import { planSave } from '@/lib/statements/review-save'
 import { SS_LABEL, detectSsHeader, missingSs, type SsBasis, type SsField, type SsMap } from '@/lib/statements/stocksale'
 
 const Upload = z.object({
@@ -112,4 +113,66 @@ export async function convertPdf(slug: string, fileId: string) {
   if (!r.ok) back(path, 'error', r.error)
   if (r.method === 'direct') await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.pdf_read', p_entity: 'statement_file', p_entity_id: file.id, p_details: { method: 'direct', rows: r.rows } })
   back(path, 'ok', r.message)
+}
+
+
+// ---------------------------------------------------------------- match review
+
+/** Saves what a person chose on the match review screen: product names become aliases, chemist codes are tied to the chosen pharmacy. Nothing is imported here. */
+export async function saveMatches(slug: string, fileId: string, fd: FormData) {
+  const path = `/o/${slug}/statements/${fileId}`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: file } = await sb.from('statement_files').select('id,distributor_id').eq('id', fileId).eq('org_id', org.id).maybeSingle()
+  if (!file) back(path, 'error', 'File not found.')
+  const raw = fields(fd)
+  const productPicks: { productId: string; name: string; code: string }[] = []
+  const chemistPicks: { pharmacyId: string; raw: string }[] = []
+  for (const [k, v] of Object.entries(raw)) {
+    const m = /^(p|c)_(\d+)$/.exec(k)
+    if (!m || !/^[0-9a-f-]{36}$/i.test(v)) continue
+    if (m[1] === 'p') productPicks.push({ productId: v, name: raw[`pn_${m[2]}`] ?? '', code: raw[`pc_${m[2]}`] ?? '' })
+    else chemistPicks.push({ pharmacyId: v, raw: raw[`cr_${m[2]}`] ?? '' })
+  }
+  if (!productPicks.length && !chemistPicks.length) back(path, 'error', 'Choose at least one match to save.')
+  if (chemistPicks.length) { try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path, 'error', (e as Error).message) } }
+
+  const admin = supabaseAdmin()
+  const [{ data: prods }, { data: codes }, { data: als }] = await Promise.all([
+    admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id).limit(5000),
+    admin.from('pharmacy_distributors').select('pharmacy_id,distributor_code').eq('org_id', org.id).eq('distributor_id', file.distributor_id).limit(20000),
+    admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id).limit(20000),
+  ])
+  const { normCode } = await import('@/lib/statements/match')
+  const owners = new Map<string, string>()
+  for (const c of codes ?? []) if (c.distributor_code) owners.set(normCode(c.distributor_code), c.pharmacy_id)
+  const plan = planSave({
+    products: (prods ?? []).map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
+    productPicks, chemistPicks, codeRows: codes ?? [], otherCodeOwners: owners, aliasOwners: new Map((als ?? []).map(a => [a.normalized, a.pharmacy_id])),
+  })
+  let failed = 0
+  for (const a of plan.productAliases) {
+    const cur = (prods ?? []).find(p => p.id === a.productId)
+    const { error } = await admin.from('products').update({ aliases: [...(cur?.aliases ?? []), ...a.aliases] }).eq('org_id', org.id).eq('id', a.productId)
+    if (error) failed++
+  }
+  for (const c of plan.codeUpserts) {
+    const { data: ex } = await admin.from('pharmacy_distributors').select('pharmacy_id').eq('org_id', org.id).eq('pharmacy_id', c.pharmacyId).eq('distributor_id', file.distributor_id).maybeSingle()
+    const { error } = ex
+      ? await admin.from('pharmacy_distributors').update({ distributor_code: c.code }).eq('org_id', org.id).eq('pharmacy_id', c.pharmacyId).eq('distributor_id', file.distributor_id)
+      : await admin.from('pharmacy_distributors').insert({ org_id: org.id, pharmacy_id: c.pharmacyId, distributor_id: file.distributor_id, distributor_code: c.code })
+    if (error) failed++
+  }
+  if (plan.pharmacyAliases.length) {
+    const { error } = await admin.from('pharmacy_aliases').insert(plan.pharmacyAliases.map(a => ({ org_id: org.id, pharmacy_id: a.pharmacyId, alias: a.alias, normalized: a.normalized })))
+    if (error) failed++
+  }
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.matches_saved', p_entity: 'statement_file', p_entity_id: file.id, p_details: { products: plan.productAliases.length, chemist_codes: plan.codeUpserts.length, chemist_aliases: plan.pharmacyAliases.length, skipped: plan.skipped.length } })
+  const bits = [
+    plan.productAliases.length ? `${plan.productAliases.length} product(s) learned` : '',
+    plan.codeUpserts.length ? `${plan.codeUpserts.length} chemist code(s) saved` : '',
+    plan.pharmacyAliases.length ? `${plan.pharmacyAliases.length} chemist name(s) saved` : '',
+  ].filter(Boolean).join(', ')
+  const note = [plan.skipped.length ? ` Not saved: ${plan.skipped.slice(0, 3).join('; ')}${plan.skipped.length > 3 ? '…' : ''}.` : '', failed ? ` ${failed} change(s) failed.` : ''].join('')
+  back(path, failed ? 'error' : 'ok', `${bits || 'Nothing new to save'}.${note} Review the rest, then extract.`)
 }
