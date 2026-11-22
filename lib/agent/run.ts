@@ -105,7 +105,7 @@ export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, conten
     const r = await readPdfFile({ admin, db: admin, org, userId: null, file, ai: { allowed: rule.allow_ai && ctx.aiEnabled, denied: rule.allow_ai ? 'AI reading is not configured for this organisation.' : 'AI reading is not enabled for this rule.' } })
     if (!r.ok) return done('needs_review', r.error)
     status = 'read'
-    proved = r.method === 'direct'
+    proved = r.proved
     file = await load()
     if (!steps.includes('extract')) return done('read', 'PDF read. A person should check the rows and extract.', { method: r.method })
     if (!proved) return done('read', 'Read by AI. Rows are checked against the PDF text but quantities and amounts are not proved, so a person should check before extracting.', { method: r.method })

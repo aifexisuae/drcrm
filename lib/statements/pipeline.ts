@@ -3,7 +3,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { friendly } from '@/lib/forms'
 import { runAI } from '@/lib/ai/router'
-import { pdfToText } from '@/lib/statements/pdf-read'
+import { pdfToText, pdfToGrid } from '@/lib/statements/pdf-read'
+import { runProfile, validateProfile } from '@/lib/statements/layout'
+import { learnProfile } from '@/lib/statements/layout-ai'
 import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
 import { extractLines, type ColumnMap, type DateOrder } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
@@ -67,7 +69,7 @@ export async function storeStatement(o: {
 
 // ---------------------------------------------------------------- PDF → rows
 
-export type ReadPdfResult = { ok: true; method: 'direct' | 'ai'; rows: number; note: string; message: string } | { ok: false; error: string }
+export type ReadPdfResult = { ok: true; method: 'direct' | 'profile' | 'learned' | 'ai'; proved: boolean; rows: number; note: string; message: string } | { ok: false; error: string }
 
 /** Turns a stored PDF into a CSV of rows to review. A known layout is read directly and proved; otherwise the AI reads it and every row is checked against the PDF text. */
 export async function readPdfFile(o: {
@@ -79,7 +81,8 @@ export async function readPdfFile(o: {
   const dl = await admin.storage.from(BUCKET).download(file.storage_path)
   if (dl.error || !dl.data) return { ok: false, error: 'Could not read the stored file.' }
   let text = ''
-  try { text = await pdfToText(Buffer.from(await dl.data.arrayBuffer())) } catch { return { ok: false, error: 'The PDF could not be opened. It may be damaged or password protected.' } }
+  const buf = Buffer.from(await dl.data.arrayBuffer())
+  try { text = await pdfToText(buf) } catch { return { ok: false, error: 'The PDF could not be opened. It may be damaged or password protected.' } }
   if (text.replace(/\s/g, '').length < 40) return { ok: false, error: 'This PDF has no readable text (it is probably a scan). Ask the distributor for an Excel / CSV file, or a text-based PDF.' }
 
   const store = async (csvBody: string, note: string) => {
@@ -91,6 +94,28 @@ export async function readPdfFile(o: {
     return error ? friendly(error.message) : null
   }
 
+  // 1. A layout already learned for this organisation (read by code alone, proved against the report's own totals).
+  let grid: string[] | null = null
+  const getGrid = async () => (grid ??= await pdfToGrid(buf).catch(() => []))
+  const stockSale = file.kind === 'stock_sale'
+  if (stockSale) {
+    const { data: saved } = await admin.from('statement_layouts').select('id, distributor_id, profile, times_used').eq('org_id', org.id).eq('status', 'active').order('last_used_at', { ascending: false, nullsFirst: false }).limit(12)
+    const list = [...(saved ?? [])].sort((a, b) => Number(b.distributor_id === file.distributor_id && !!file.distributor_id) - Number(a.distributor_id === file.distributor_id && !!file.distributor_id))
+    for (const l of list) {
+      const v = validateProfile(l.profile)
+      if (!v.ok) continue
+      const g = await getGrid()
+      const r = g.length ? runProfile(g, v.profile) : null
+      if (!r || !r.ok) continue
+      const proofTxt = r.proof === 'source_text' ? 'no printed totals to prove it against' : `proved against the report's ${r.proof === 'both' ? 'subtotals and grand total' : r.proof === 'subtotals' ? 'subtotals' : 'grand total'}`
+      const note = `Read by code with the saved layout "${v.profile.name}" (no AI): ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, ${proofTxt}. Compare the preview with the PDF before extracting.`
+      const bad = await store(rsmToCsv(r.rows), note)
+      if (bad) return { ok: false, error: bad }
+      await admin.from('statement_layouts').update({ times_used: (l.times_used ?? 0) + 1, last_used_at: new Date().toISOString(), last_proof: r.proof }).eq('org_id', org.id).eq('id', l.id)
+      return { ok: true, method: 'profile', proved: !r.unproven, rows: r.rows.length, note, message: `PDF read with a saved layout: ${r.rows.length} lines, total ${r.total.toFixed(2)}. Check the rows below, then extract.` }
+    }
+  }
+
   let rsmWhy = ''
   if (file.kind === 'stock_sale' && looksLikeRsm(text)) {
     const r = parseRsmStockSale(text)
@@ -98,12 +123,30 @@ export async function readPdfFile(o: {
       const note = `Read directly from the PDF (no AI): ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, which matches the total printed on the report. Compare the preview with the PDF before extracting.`
       const bad = await store(rsmToCsv(r.rows), note)
       if (bad) return { ok: false, error: bad }
-      return { ok: true, method: 'direct', rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, total ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
+      return { ok: true, method: 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, total ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
     }
     rsmWhy = r.reason
   }
   if (!o.ai.allowed) {
     return { ok: false, error: rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), and the AI reader is not available. ${o.ai.denied ?? ''}`.trim() : (o.ai.denied ?? 'The AI reader is not available.') }
+  }
+
+  // 3. A layout nobody has taught us yet: the AI describes it from a small masked sample, code reads the whole file and must prove it.
+  let learnWhy = ''
+  if (stockSale) {
+    const g = await getGrid()
+    if (g.length) {
+      const learned = await learnProfile({ rows: g, ask: async messages => { const r = await runAI({ orgId: org.id, userId: o.userId, purpose: 'statement_layout', light: false, messages }); return r.ok ? (r.text ?? null) : null } })
+      if (learned.ok && !learned.result.unproven) {
+        const r = learned.result
+        const note = `New layout learned by AI from a sample (${learned.attempts} attempt(s)) and then read by code: ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, proved against the report's printed totals. The layout is saved for next time. Compare the preview with the PDF before extracting.`
+        const bad = await store(rsmToCsv(r.rows), note)
+        if (bad) return { ok: false, error: bad }
+        await admin.from('statement_layouts').insert({ org_id: org.id, distributor_id: file.distributor_id ?? null, name: learned.profile.name.slice(0, 80), profile: learned.profile, origin: 'ai', times_used: 1, last_used_at: new Date().toISOString(), last_proof: r.proof })
+        return { ok: true, method: 'learned', proved: true, rows: r.rows.length, note, message: `PDF read: new layout learned and proved. ${r.rows.length} lines, total ${r.total.toFixed(2)}. Check the rows below, then extract.` }
+      }
+      learnWhy = learned.ok ? 'the layout read the file but the totals could not be checked' : learned.reason
+    }
   }
 
   const { chunks, truncated } = chunkText(text)
@@ -126,12 +169,13 @@ export async function readPdfFile(o: {
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
     failed ? `${failed} part(s) of the PDF could not be read.` : '',
     truncated ? 'The PDF is long: only the first part was read.' : '',
+    learnWhy ? `A layout could not be proved (${learnWhy}), so rows were read in parts by AI and are not proved.` : '',
     rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), so the AI reader was used instead.` : '',
     'Compare the preview with the PDF before extracting.',
   ].filter(Boolean).join(' ')
   const bad = await store(csvBody, note)
   if (bad) return { ok: false, error: bad }
-  return { ok: true, method: 'ai', rows: ok.length, note, message: 'PDF read. Check the rows below against the original, then extract.' }
+  return { ok: true, method: 'ai', proved: false, rows: ok.length, note, message: 'PDF read. Check the rows below against the original, then extract.' }
 }
 
 // ---------------------------------------------------------------- extract
