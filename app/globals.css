@@ -184,6 +184,12 @@ details.add .card{margin-bottom:0}
 td.act{text-align:right;width:1%;white-space:nowrap}
 details.edit{position:relative;display:inline-block;text-align:left}
 details.edit .pane{position:absolute;right:0;top:40px;z-index:15;width:300px;display:flex;flex-direction:column;gap:12px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 50px -12px rgba(15,23,42,.25);padding:16px}
+/* Wide edit dialog: a centred panel over a dimmed page instead of a narrow popover that spilled off the table. */
+details.edit .pane.wide{position:fixed;left:50%;top:50%;right:auto;transform:translate(-50%,-50%);width:min(960px,94vw);max-height:88vh;overflow:auto;z-index:60;padding:22px 26px;gap:16px;box-shadow:0 0 0 100vmax rgba(15,23,42,.45),0 30px 80px -20px rgba(15,23,42,.4)}
+details.edit .pane.wide .panehead{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:12px}
+details.edit .pane.wide .panehead h2{margin:0;font-size:17px}
+details.edit .pane.wide .panefoot{display:flex;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+details.edit .pane.wide .panefoot form{margin:0}
 tbody tr[hidden]{display:none}
 /* Dashboard: eight tiles sit as two even rows of four instead of leaving one alone on a third row. */
 .kpis.sm.four{grid-template-columns:repeat(4,1fr)}
@@ -246,7 +252,7 @@ tbody tr[hidden]{display:none}
   .fld{font-size:16px;min-height:44px}
   .me span:last-child{display:none}
   .pop{position:fixed;left:10px;right:10px;top:68px;width:auto;max-width:none}
-  details.edit .pane{position:fixed;left:12px;right:12px;bottom:12px;top:auto;width:auto;max-height:80vh;overflow:auto;z-index:60}
+  details.edit .pane,details.edit .pane.wide{position:fixed;left:12px;right:12px;bottom:12px;top:auto;transform:none;width:auto;max-height:80vh;overflow:auto;z-index:60}
   .toolbar{padding:12px}.search{max-width:none;flex-basis:100%}
   .split>.l,.split>.r{flex-basis:100%}
   .inbox .ihead,.inbox .irow{padding-left:14px;padding-right:14px}

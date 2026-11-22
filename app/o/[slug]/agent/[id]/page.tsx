@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
 import { saveSource, saveSecret, newUploadAddress, setSourceEnabled, deleteSource, runNow, testConnection, saveRule, setRuleEnabled, deleteRule } from '../actions'
 import { Submit } from '@/components/Submit'
+import { CloseDetails } from '@/components/CloseDetails'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Rule = Record<string, any>
@@ -222,10 +223,13 @@ export default async function Source({ params, searchParams }: { params: Promise
                     <td className="act">
                       <details className="edit">
                         <summary className="btn sm">Edit</summary>
-                        <div className="pane" style={{ minWidth: 340 }}>
+                        <div className="pane wide">
+                          <div className="panehead"><h2>Edit rule: {r.name}</h2><CloseDetails /></div>
                           <RuleForm slug={slug} sourceId={id} dists={dl} rule={r} />
-                          <form action={setRuleEnabled.bind(null, slug, id, r.id)} style={{ marginTop: 10, display: 'inline' }}><input type="hidden" name="enabled" value={String(!r.enabled)} /><Submit className="btn sm">{r.enabled ? 'Switch rule off' : 'Switch rule on'}</Submit></form>{' '}
-                          <form action={deleteRule.bind(null, slug, id, r.id)} style={{ display: 'inline' }}><Submit className="btn sm">Delete rule</Submit></form>
+                          <div className="panefoot">
+                            <form action={setRuleEnabled.bind(null, slug, id, r.id)}><input type="hidden" name="enabled" value={String(!r.enabled)} /><Submit className="btn sm">{r.enabled ? 'Switch rule off' : 'Switch rule on'}</Submit></form>
+                            <form action={deleteRule.bind(null, slug, id, r.id)}><Submit className="btn sm">Delete rule</Submit></form>
+                          </div>
                         </div>
                       </details>
                     </td>
