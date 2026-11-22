@@ -109,7 +109,7 @@ export default async function StatementDetail({ params, searchParams }: { params
       {file.error && <div className="flash error" role="status">{file.error}</div>}
       <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
         <form action={downloadOriginal.bind(null, slug, id)}><Submit className="btn sm">Download original file</Submit></form>
-        {can(ctx, 'statements.upload') && (extracted || Object.keys(saved).length > 0) && <form action={clearExtraction.bind(null, slug, id)}><Submit className="btn sm" title="Removes the extracted lines and your review draft so you can start again. Master data is not touched.">Clear data &amp; start again</Submit></form>}
+        {can(ctx, 'statements.upload') && <form action={clearExtraction.bind(null, slug, id)}><Submit className="btn sm" title="Removes the extracted lines and your review draft so you can start again. Master data is not touched.">Clear imported data &amp; start again</Submit></form>}
       </div>
 
       {isPdf && !extracted && (
