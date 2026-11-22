@@ -7,7 +7,7 @@ import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
 import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
 import { normHeader } from '@/lib/statements/parse'
-import { extractStatement, downloadOriginal, convertPdf, clearExtraction } from '../actions'
+import { extractStatement, downloadOriginal, convertPdf, clearExtraction, deleteStatement } from '../actions'
 import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
 import { analyse, type Analysis } from '@/lib/statements/review'
@@ -110,6 +110,7 @@ export default async function StatementDetail({ params, searchParams }: { params
       <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
         <form action={downloadOriginal.bind(null, slug, id)}><Submit className="btn sm">Download original file</Submit></form>
         {can(ctx, 'statements.upload') && <form action={clearExtraction.bind(null, slug, id)}><Submit className="btn sm" title="Removes the extracted lines and your review draft so you can start again. Master data is not touched.">Clear imported data &amp; start again</Submit></form>}
+        {can(ctx, 'statements.upload') && <details className="del"><summary className="btn sm danger">Delete this statement…</summary><form action={deleteStatement.bind(null, slug, id)} className="card" style={{ marginTop: 8 }}><p className="sub">This removes the uploaded file and everything extracted from it. It cannot be undone. Your products, chemists, aliases and codes are not touched.</p><Submit className="btn danger">Yes, delete the whole statement</Submit></form></details>}
       </div>
 
       {isPdf && !extracted && (

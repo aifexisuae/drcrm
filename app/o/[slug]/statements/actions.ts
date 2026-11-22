@@ -234,3 +234,19 @@ export async function clearExtraction(slug: string, fileId: string) {
   await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.cleared', p_entity: 'statement_file', p_entity_id: fileId, p_details: { lines: r.lines } })
   back(path, 'ok', `Cleared ${r.lines} extracted line(s) and your review draft. Master data (aliases, codes) was not touched. You can extract again.`)
 }
+
+/** Deletes the whole uploaded statement: its file, extracted lines, exceptions and review draft. If the import agent brought it in, the agent forgets it too and can fetch it again. Master data is not touched. */
+export async function deleteStatement(slug: string, fileId: string) {
+  const path = `/o/${slug}/statements/${fileId}`
+  const list = `/o/${slug}/statements`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: file } = await sb.from('statement_files').select('id,filename').eq('id', fileId).eq('org_id', org.id).maybeSingle()
+  if (!file) back(list, 'error', 'Statement not found.')
+  const admin = supabaseAdmin()
+  const r = await resetFiles(admin, org.id, [fileId], false)
+  if (!r.ok) back(path, 'error', r.message)
+  await admin.from('agent_items').delete().eq('org_id', org.id).eq('statement_file_id', fileId)
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.deleted', p_entity: 'statement_file', p_entity_id: fileId, p_details: { filename: file.filename, lines: r.lines } })
+  back(list, 'ok', `Deleted “${file.filename}” and its ${r.lines} extracted line(s). Your master data was not touched.`)
+}
