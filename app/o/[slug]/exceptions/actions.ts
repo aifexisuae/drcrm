@@ -78,3 +78,27 @@ export async function acknowledgeException(slug: string, fd: FormData) {
   if (!count) back(path(slug), 'error', 'Not permitted, already resolved, or it has a line to assign.')
   back(path(slug), 'ok', 'Acknowledged.')
 }
+
+/** Exclude many lines at once, with one reason. Only open exceptions that have a line are touched. */
+export async function bulkExclude(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, path(slug))
+  const ids = [...new Set(fd.getAll('ids').map(String))].filter(i => Id.safeParse(i).success)
+  const reason = String(fd.get('reason') ?? '').trim()
+  if (!ids.length) back(path(slug), 'error', 'Tick at least one exception first.')
+  if (reason.length < 5 || reason.length > 300) back(path(slug), 'error', 'Give a reason of at least 5 characters for excluding the lines.')
+  try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path(slug), 'error', (e as Error).message) }
+  let done = 0, skipped = 0
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: exs } = await sb.from('match_exceptions').select('id,line_id,status').eq('org_id', org.id).eq('status', 'open').in('id', ids.slice(i, i + 200))
+    const ok = (exs ?? []).filter(e => e.line_id)
+    skipped += ids.slice(i, i + 200).length - ok.length
+    if (!ok.length) continue
+    const l = await sb.from('statement_lines').update({ match_status: 'excluded', pharmacy_id: null, match_method: null }, { count: 'exact' }).in('id', ok.map(e => e.line_id as string)).eq('org_id', org.id)
+    if (l.error) back(path(slug), 'error', friendly(l.error.message))
+    const e = await sb.from('match_exceptions').update({ status: 'resolved', resolution: `Excluded: ${reason}`, resolved_by: user.id, resolved_at: new Date().toISOString() }).in('id', ok.map(x => x.id)).eq('org_id', org.id)
+    if (e.error) back(path(slug), 'error', friendly(e.error.message))
+    done += l.count ?? 0
+  }
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'exception.bulk_excluded', p_entity: 'match_exception', p_entity_id: null, p_details: { count: done, reason } })
+  back(path(slug), 'ok', `${done} line(s) excluded from calculations.${skipped ? ` ${skipped} were already resolved or had no line, and were left alone.` : ''}`)
+}

@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { day, money, when } from '@/lib/format'
 import { AiButton } from '@/components/AiButton'
-import { assignException, excludeException, acknowledgeException } from './actions'
+import { assignException, excludeException, acknowledgeException, bulkExclude } from './actions'
+import { BulkBar } from '@/components/BulkBar'
 import { Submit } from '@/components/Submit'
 
 const KIND: Record<string, { label: string; cls: string }> = {
@@ -19,6 +20,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
   const ai = can(ctx, 'ai.use')
   const cur = ctx.org.reporting_currency as string
   const { data: exs } = await ctx.sb.from('match_exceptions').select('id,line_id,kind,suggested_pharmacy_id,confidence,detail,created_at').eq('org_id', ctx.org.id).eq('status', 'open').order('created_at').limit(200)
+  const { count: totalOpen } = await ctx.sb.from('match_exceptions').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', 'open')
   const lineIds = (exs ?? []).map(e => e.line_id).filter(Boolean) as string[]
   const [{ data: lines }, { data: phs }] = await Promise.all([
     lineIds.length ? ctx.sb.from('statement_lines').select('id,file_id,invoice_ref,txn_date,pharmacy_name_raw,pharmacy_tax_id_raw,value').in('id', lineIds) : Promise.resolve({ data: [] as Record<string, any>[] }),   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -32,12 +34,17 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
       <p className="sub">Lines the system could not safely match to a pharmacy. Nothing here counts towards any doctor until a person resolves it. Assigning a pharmacy can also save the statement’s spelling as an alias, so it matches automatically next time.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+      {resolve && !!exs?.some(e => e.line_id) && (
+        <BulkBar formId="bulk" action={bulkExclude.bind(null, slug)}
+          kinds={Object.entries(KIND).map(([key, v]) => ({ key, label: v.label.toLowerCase(), count: exs.filter(e => e.kind === key && e.line_id).length })).filter(k => k.count > 0)} />
+      )}
+      {!!totalOpen && !!exs && totalOpen > exs.length && <p className="sub">Showing the first {exs.length} of {totalOpen} open items. Resolve these and the next ones appear.</p>}
       {!exs?.length ? <div className="card"><div className="empty">Nothing waiting. All extracted lines are matched.</div></div> : exs.map(e => {
         const l = L(e.line_id); const sug = P(e.suggested_pharmacy_id); const k = KIND[e.kind] ?? { label: e.kind, cls: 'chip' }
         return (
           <div className="card" key={e.id}>
             <div className="row" style={{ alignItems: 'center' }}>
-              <div><span className={k.cls}>{k.label}</span> {e.confidence ? <span className="chip">{Number(e.confidence)}% similar</span> : null}</div>
+              <div>{resolve && l && <input type="checkbox" className="bulk-pick" form="bulk" name="ids" value={e.id} data-kind={e.kind} aria-label="Select for bulk exclude" style={{ marginRight: 10 }} />}<span className={k.cls}>{k.label}</span> {e.confidence ? <span className="chip">{Number(e.confidence)}% similar</span> : null}</div>
               <small className="auto">{when(e.created_at)}</small>
             </div>
             <p className="sub" style={{ marginTop: 10 }}>{e.detail}</p>
