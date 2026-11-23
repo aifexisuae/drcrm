@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly, normalizeName } from '@/lib/forms'
 
@@ -90,6 +91,10 @@ export async function approveMapping(slug: string, pharmacyId: string, fd: FormD
   const id = Id.safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')
   try { await assertPerm(sb, org.id, 'mappings.approve') } catch (e) { back(path, 'error', (e as Error).message) }
+  try {
+    const r = await approveStep(sb, org.id, 'mapping', id.data)
+    if (!r.done) back(path, 'ok', waitingMessage(r))
+  } catch (e) { back(path, 'error', (e as Error).message) }
   const { error, count } = await sb.from('doctor_pharmacy_map').update({ status: 'approved' }, { count: 'exact' })
     .eq('id', id.data).eq('org_id', org.id).eq('status', 'proposed')
   if (error) back(path, 'error', friendly(error.message, { 'doctor_pharmacy_map_check': 'You proposed this mapping, so someone else must approve it.', 'check constraint': 'You proposed this mapping, so someone else must approve it.' }))

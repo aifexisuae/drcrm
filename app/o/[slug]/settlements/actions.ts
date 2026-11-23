@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
@@ -172,6 +173,10 @@ export async function approveSettlement(slug: string, fd: FormData) {
   if (!id.success) back(list(slug), 'error', 'Invalid input.')
   const path = one(slug, id.data)
   try { await assertPerm(sb, org.id, 'settlements.approve') } catch (e) { back(path, 'error', (e as Error).message) }
+  try {
+    const r = await approveStep(sb, org.id, 'settlement', id.data)
+    if (!r.done) back(path, 'ok', waitingMessage(r))
+  } catch (e) { back(path, 'error', (e as Error).message) }
   const { error, count } = await sb.from('settlements').update({ status: 'approved' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'verified')
   if (error) back(path, 'error', friendly(error.message, { 'Maker-checker': 'You created this settlement, so someone else must approve it.', 'Compliance gate': error.message.replace('Compliance gate: ', 'Compliance gate: ') + '. Ask the Compliance Officer to approve the country rule pack.' }))
   if (!count) back(path, 'error', 'Not permitted or not in the verified state.')
@@ -259,6 +264,12 @@ export async function decideAdjustment(slug: string, fd: FormData) {
   try { await assertPerm(sb, org.id, 'settlements.approve') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: s } = await sb.from('settlements').select('status').eq('id', p.data.settlement_id).eq('org_id', org.id).maybeSingle()
   if (!s || s.status !== 'draft') back(path, 'error', 'Adjustments can only be decided while the settlement is a draft.')
+  if (p.data.decision === 'approved') {
+    try {
+      const r = await approveStep(sb, org.id, 'adjustment', p.data.id)
+      if (!r.done) back(path, 'ok', waitingMessage(r))
+    } catch (e) { back(path, 'error', (e as Error).message) }
+  }
   const patch: Record<string, string> = { status: p.data.decision }
   const { error, count } = await sb.from('manual_adjustments').update(patch, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).eq('status', 'pending')
   if (error) back(path, 'error', friendly(error.message, { 'check constraint': 'You proposed this adjustment, so someone else must approve it.' }))

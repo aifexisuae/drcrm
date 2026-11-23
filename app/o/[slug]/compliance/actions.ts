@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -28,13 +29,16 @@ export async function createPack(slug: string, fd: FormData) {
 
 export async function approvePack(slug: string, fd: FormData) {
   const path = `/o/${slug}/compliance`
-  const { sb, org, user } = await loadOrg(slug, path)
+  const { sb, org } = await loadOrg(slug, path)
   const id = z.string().uuid().safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')
   try { await assertPerm(sb, org.id, 'compliance.approve') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: cur } = await sb.from('country_rule_packs').select('id,country,status,created_by').eq('id', id.data).eq('org_id', org.id).maybeSingle()
   if (!cur || cur.status !== 'draft') back(path, 'error', 'Not found or already decided.')
-  if (cur.created_by === user.id) back(path, 'error', 'You drafted this pack, so someone else must approve it.')
+  try {
+    const r = await approveStep(sb, org.id, 'pack', cur.id)
+    if (!r.done) back(path, 'ok', waitingMessage(r))
+  } catch (e) { back(path, 'error', (e as Error).message) }
   // Only one approved pack per country: retire the current one, then approve this one.
   const { data: old } = await sb.from('country_rule_packs').select('id').eq('org_id', org.id).eq('country', cur.country).eq('status', 'approved')
   for (const o of old ?? []) {

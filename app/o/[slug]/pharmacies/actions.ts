@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -35,17 +36,35 @@ export async function createPharmacy(slug: string, fd: FormData) {
   back(path, 'ok', `Pharmacy ${p.data.registered_name} added (${code}).`)
 }
 
-/** Approves every proposed doctor–pharmacy mapping that someone else proposed. The person's own proposals are left for a second person: the database refuses a self-approval anyway. */
+/** Approves the proposed doctor–pharmacy mappings that this person may approve under the organisation's workflow settings. */
 export async function approveAllMappings(slug: string) {
   const path = `/o/${slug}/pharmacies`
   const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'mappings.approve') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { count: mine } = await sb.from('doctor_pharmacy_map').select('id', { count: 'exact', head: true })
-    .eq('org_id', org.id).eq('status', 'proposed').eq('proposed_by', user.id)
-  const { error, count } = await sb.from('doctor_pharmacy_map').update({ status: 'approved' }, { count: 'exact' })
-    .eq('org_id', org.id).eq('status', 'proposed').neq('proposed_by', user.id)
-  if (error) back(path, 'error', friendly(error.message))
-  const left = mine ? ` ${mine} you proposed yourself ${mine === 1 ? 'needs' : 'need'} a second person.` : ''
-  if (!count) back(path, 'error', mine ? `Nothing to approve: all ${mine} awaiting mappings were proposed by you, so someone else must approve them.` : 'No mappings are waiting for approval.')
+  const rule = (await loadSettings(sb, org.id)).mapping
+  const rows: { id: string; proposed_by: string | null }[] = []
+  for (let n = 0; ; n += 1000) {
+    const { data } = await sb.from('doctor_pharmacy_map').select('id,proposed_by').eq('org_id', org.id).eq('status', 'proposed').order('id').range(n, n + 999)
+    rows.push(...(data ?? [])); if (!data || data.length < 1000) break
+  }
+  const mine = maySelfApprove(rule) ? 0 : rows.filter(r => r.proposed_by === user.id).length
+  let ids = rows.filter(r => maySelfApprove(rule) || r.proposed_by !== user.id).map(r => r.id)
+  let waiting = 0
+  if (ids.length && rule.enabled && rule.approvals_required > 1) {
+    try {
+      const ready = await approveMany(sb, org.id, 'mapping', ids)
+      waiting = ids.length - ready.size
+      ids = ids.filter(i => ready.has(i))
+    } catch (e) { back(path, 'error', (e as Error).message) }
+  }
+  let count = 0
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error, count: c } = await sb.from('doctor_pharmacy_map').update({ status: 'approved' }, { count: 'exact' }).eq('org_id', org.id).eq('status', 'proposed').in('id', ids.slice(i, i + 200))
+    if (error) back(path, 'error', friendly(error.message))
+    count += c ?? 0
+  }
+  const left = (mine ? ` ${mine} you proposed yourself ${mine === 1 ? 'needs' : 'need'} a second person.` : '')
+    + (waiting ? ` Your approval is recorded on ${waiting} more that need ${rule.approvals_required} approvals in total.` : '')
+  if (!count && !waiting) back(path, 'error', mine ? `Nothing to approve: all ${mine} awaiting mappings were proposed by you, so someone else must approve them.` : 'No mappings are waiting for approval.')
   back(path, 'ok', `Approved ${count} mapping${count === 1 ? '' : 's'}.${left}`)
 }

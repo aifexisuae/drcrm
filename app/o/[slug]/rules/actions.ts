@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -33,6 +34,10 @@ export async function approveRule(slug: string, fd: FormData) {
   const id = z.string().uuid().safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')
   try { await assertPerm(sb, org.id, 'rules.approve') } catch (e) { back(path, 'error', (e as Error).message) }
+  try {
+    const r = await approveStep(sb, org.id, 'rule', id.data)
+    if (!r.done) back(path, 'ok', waitingMessage(r))
+  } catch (e) { back(path, 'error', (e as Error).message) }
   const { error, count } = await sb.from('rule_versions').update({ status: 'active' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'pending')
   if (error) back(path, 'error', friendly(error.message, { 'check constraint': 'You proposed this version, so someone else must approve it.' }))
   if (!count) back(path, 'error', 'Not permitted, already decided, or not found.')

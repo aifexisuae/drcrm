@@ -20,6 +20,7 @@ export const NAV: { label: string; href: string; perm: Perm; group: string }[] =
   { group: 'Settlement', label: 'Compliance', href: '/compliance', perm: 'compliance.view' },
   { group: 'Administration', label: 'Team', href: '/team', perm: 'users.view' },
   { group: 'Administration', label: 'Roles & permissions', href: '/roles', perm: 'roles.view' },
+  { group: 'Administration', label: 'Approval workflow', href: '/workflow', perm: 'workflow.view' },
   { group: 'Administration', label: 'AI models', href: '/ai', perm: 'ai.view' },
   { group: 'Administration', label: 'Audit log', href: '/audit', perm: 'audit.view' },
 ]

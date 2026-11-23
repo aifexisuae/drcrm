@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
@@ -61,6 +62,10 @@ export async function approveCommitment(slug: string, fd: FormData) {
   try { await assertPerm(sb, org.id, 'commitments.approve') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: cur } = await sb.from('commitments').select('id,doctor_id,start_date,version,status').eq('id', id.data).eq('org_id', org.id).maybeSingle()
   if (!cur || cur.status !== 'pending') back(path, 'error', 'Not found or already decided.')
+  try {
+    const r = await approveStep(sb, org.id, 'commitment', cur.id)
+    if (!r.done) back(path, 'ok', waitingMessage(r))
+  } catch (e) { back(path, 'error', (e as Error).message) }
   const { error } = await sb.from('commitments').update({ status: 'approved' }).eq('id', cur.id).eq('org_id', org.id).eq('status', 'pending')
   if (error) back(path, 'error', friendly(error.message, { 'check constraint': 'You proposed this commitment, so someone else must approve it.' }))
   // The new version replaces earlier approved ones; close their period the day before this one starts.
@@ -111,8 +116,20 @@ export async function approveAllCommitments(slug: string) {
     return out
   }
   type Row = { id: string; doctor_id: string; start_date: string; end_date?: string | null; version?: number }
-  const pend = await page<Row>((a, b) => sb.from('commitments').select('id,doctor_id,start_date,version').eq('org_id', org.id).eq('status', 'pending').neq('created_by', user.id).order('doctor_id').order('version').range(a, b))
+  const rule = (await loadSettings(sb, org.id)).commitment
+  let pend = await page<Row & { created_by: string | null }>((a, b) => sb.from('commitments').select('id,doctor_id,start_date,version,created_by').eq('org_id', org.id).eq('status', 'pending').order('doctor_id').order('version').range(a, b))
+  if (!maySelfApprove(rule)) pend = pend.filter(r => r.created_by !== user.id)
   if (!pend.length) back(path, 'error', 'Nothing to approve: no pending commitments proposed by someone else.')
+  let waiting = 0
+  if (rule.enabled && rule.approvals_required > 1) {
+    // Record this person's approval on each; only those that now have every approval needed are approved below.
+    try {
+      const ready = await approveMany(sb, org.id, 'commitment', pend.map(r => r.id))
+      waiting = pend.length - ready.size
+      pend = pend.filter(r => ready.has(r.id))
+    } catch (e) { back(path, 'error', (e as Error).message) }
+    if (!pend.length) back(path, 'ok', `Your approval is recorded on ${waiting} commitment${waiting === 1 ? '' : 's'}. They need ${rule.approvals_required} approvals in total.`)
+  }
   // One query for every earlier approved version, instead of one per commitment.
   const older = new Map<string, Row[]>()
   for (const o of await page<Row>((a, b) => sb.from('commitments').select('id,doctor_id,start_date,end_date').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b))) {
@@ -143,6 +160,6 @@ export async function approveAllCommitments(slug: string) {
     }
   }
   await Promise.all(Array.from({ length: 8 }, worker))
-  const msg = `${ok} commitment${ok === 1 ? '' : 's'} approved.${failed ? ` ${failed} could not be approved.` : ''}${left ? ` ${left} still waiting: press “Approve all” again to continue.` : ''}`
+  const msg = `${ok} commitment${ok === 1 ? '' : 's'} approved.${waiting ? ` Your approval is recorded on ${waiting} more that still need further approvals.` : ''}${failed ? ` ${failed} could not be approved.` : ''}${left ? ` ${left} still waiting: press “Approve all” again to continue.` : ''}`
   back(path, failed && !ok ? 'error' : 'ok', msg)
 }
