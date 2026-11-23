@@ -39,6 +39,14 @@ export async function calculateSettlement(slug: string, fd: FormData) {
       page<{ doctor_id: string; start_date: string; end_date: string | null }>((a, b) => sb.from('commitments').select('doctor_id,start_date,end_date').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
       page<{ doctor_id: string }>((a, b) => sb.from('doctor_pharmacy_map').select('doctor_id').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
     ])
+    // Only doctors whose approved pharmacies actually have matched business in the period need the full (slow) calculation.
+    const admin = supabaseAdmin()
+    const [pmaps, lp] = await Promise.all([
+      page<{ doctor_id: string; pharmacy_id: string }>((a, b) => admin.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
+      page<{ pharmacy_id: string | null }>((a, b) => admin.from('statement_lines').select('pharmacy_id').eq('org_id', org.id).eq('match_status', 'matched').gte('txn_date', start).lte('txn_date', end).not('pharmacy_id', 'is', null).order('id').range(a, b)),
+    ])
+    const busy = new Set(lp.map(l => l.pharmacy_id as string))
+    const hasBiz = new Set(pmaps.filter(m => busy.has(m.pharmacy_id)).map(m => m.doctor_id))
     const hasCom = new Set(coms.filter(c => c.start_date <= end && (!c.end_date || c.end_date >= start)).map(c => c.doctor_id))
     const hasMap = new Set(maps.map(m => m.doctor_id))
     let made = 0, existing = 0, nothing = 0, left = 0, noCom = 0, noMap = 0
@@ -46,6 +54,7 @@ export async function calculateSettlement(slug: string, fd: FormData) {
     for (const d of docs) {
       if (!hasCom.has(d.id)) { noCom++; continue }
       if (!hasMap.has(d.id)) { noMap++; continue }
+      if (!hasBiz.has(d.id)) { nothing++; continue }
       if (Date.now() - t0 > 45000) { left++; continue }
       const { data: dup } = await sb.from('settlements').select('id').eq('org_id', org.id).eq('doctor_id', d.id).eq('period_start', start).eq('period_end', end).neq('status', 'void').maybeSingle()
       if (dup) { existing++; continue }
@@ -55,7 +64,10 @@ export async function calculateSettlement(slug: string, fd: FormData) {
         if (!built.calc.lines.length && Number(built.calc.eligible_business) === 0) { nothing++; continue }
         await saveSettlement({ sb, org } as never, o, built)
         made++
-      } catch (e) { failed.push(`${d.code}: ${friendly((e as Error).message)}`) }
+      } catch (e) {
+        if ((e as Error).message.startsWith('No eligible business found')) nothing++
+        else failed.push(`${d.code}: ${friendly((e as Error).message)}`)
+      }
     }
     const parts = [`${made} draft settlement${made === 1 ? '' : 's'} calculated`]
     if (existing) parts.push(`${existing} already existed`)
