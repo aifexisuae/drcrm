@@ -99,25 +99,50 @@ export async function openCommitmentDocument(slug: string, fd: FormData) {
   redirect(data.signedUrl)
 }
 
-/** Approves every pending commitment that someone else proposed, using the same rules as approving one at a time. */
+/** Approves pending commitments that someone else proposed, using the same rules as approving one at a time. Works in a time-boxed batch: press again to continue. */
 export async function approveAllCommitments(slug: string) {
   const path = `/o/${slug}/commitments`
   const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'commitments.approve') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { data: pend } = await sb.from('commitments').select('id,doctor_id,start_date,version').eq('org_id', org.id).eq('status', 'pending').neq('created_by', user.id).order('doctor_id').order('version')
-  if (!pend?.length) back(path, 'error', 'Nothing to approve: no pending commitments proposed by someone else.')
-  let ok = 0
-  for (const cur of pend) {
+  const t0 = Date.now()
+  const page = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => {
+    const out: T[] = []
+    for (let n = 0; ; n += 1000) { const { data } = await q(n, n + 999); out.push(...(data ?? [])); if (!data || data.length < 1000) break }
+    return out
+  }
+  type Row = { id: string; doctor_id: string; start_date: string; end_date?: string | null; version?: number }
+  const pend = await page<Row>((a, b) => sb.from('commitments').select('id,doctor_id,start_date,version').eq('org_id', org.id).eq('status', 'pending').neq('created_by', user.id).order('doctor_id').order('version').range(a, b))
+  if (!pend.length) back(path, 'error', 'Nothing to approve: no pending commitments proposed by someone else.')
+  // One query for every earlier approved version, instead of one per commitment.
+  const older = new Map<string, Row[]>()
+  for (const o of await page<Row>((a, b) => sb.from('commitments').select('id,doctor_id,start_date,end_date').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b))) {
+    const l = older.get(o.doctor_id) ?? []; l.push(o); older.set(o.doctor_id, l)
+  }
+  // Different doctors are independent; the versions of one doctor go in order.
+  const byDoctor = new Map<string, Row[]>()
+  for (const c of pend) { const l = byDoctor.get(c.doctor_id) ?? []; l.push(c); byDoctor.set(c.doctor_id, l) }
+  const queue = [...byDoctor.values()]
+  let ok = 0, failed = 0, left = 0
+  const one = async (cur: Row) => {
     const { error } = await sb.from('commitments').update({ status: 'approved' }).eq('id', cur.id).eq('org_id', org.id).eq('status', 'pending')
-    if (error) continue
+    if (error) { failed++; return }
     ok++
-    const { data: older } = await sb.from('commitments').select('id,start_date,end_date').eq('org_id', org.id).eq('doctor_id', cur.doctor_id).eq('status', 'approved').neq('id', cur.id)
     const dayBefore = new Date(new Date(cur.start_date + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10)
-    for (const o of older ?? []) {
+    for (const o of older.get(cur.doctor_id) ?? []) {
+      if (o.id === cur.id) continue
       const patch: Record<string, string> = { status: 'superseded' }
       if (dayBefore >= o.start_date && (!o.end_date || o.end_date > dayBefore)) patch.end_date = dayBefore
       await sb.from('commitments').update(patch).eq('id', o.id).eq('org_id', org.id)
     }
+    older.set(cur.doctor_id, [{ id: cur.id, doctor_id: cur.doctor_id, start_date: cur.start_date }])
   }
-  back(path, 'ok', `${ok} commitment${ok === 1 ? '' : 's'} approved.`)
+  const worker = async () => {
+    for (let g = queue.shift(); g; g = queue.shift()) {
+      if (Date.now() - t0 > 40000) { left += g.length; continue }
+      for (const cur of g) await one(cur)
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker))
+  const msg = `${ok} commitment${ok === 1 ? '' : 's'} approved.${failed ? ` ${failed} could not be approved.` : ''}${left ? ` ${left} still waiting: press “Approve all” again to continue.` : ''}`
+  back(path, failed && !ok ? 'error' : 'ok', msg)
 }

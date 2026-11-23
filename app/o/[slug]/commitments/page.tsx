@@ -4,6 +4,8 @@ import { chipClass, day, today } from '@/lib/format'
 import { proposeCommitment, approveCommitment, approveAllCommitments, withdrawCommitment, openCommitmentDocument } from './actions'
 import { Submit } from '@/components/Submit'
 
+export const maxDuration = 60
+
 export default async function Commitments({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
   const f = flash(await searchParams)
