@@ -55,25 +55,21 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
       {manage && (
         <>
         <form className="card stack" action={quickAddModels.bind(null, slug)}>
-          <h2>Add free models</h2>
-          <p className="sub" style={{ margin: 0 }}>Three steps. The models are tried top to bottom, and the next one is used when one is busy or out of free quota.</p>
-          <div><b>1. Get a free key</b>
-            <div className="sub" style={{ margin: '4px 0 0' }}>OpenRouter (covers the three Nemotron models): <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>. Google Gemini: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>. You only need one of them to start.</div></div>
-          <div><b>2. Paste the key</b>
-            <div style={{ display: 'grid', gap: 10, marginTop: 8, maxWidth: 560 }}>
-              <label className="lbl">OpenRouter key<input className="fld" type="password" name="key_openrouter" autoComplete="off" placeholder="sk-or-…" /></label>
-              <label className="lbl">Google Gemini key<input className="fld" type="password" name="key_google" autoComplete="off" placeholder="AIza…" /></label>
-            </div></div>
-          <div><b>3. Choose models</b>
-            <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-              {QUICK_FREE.map(q => (
-                <label key={q.id} style={{ display: 'grid', gridTemplateColumns: '20px 1fr', gap: 10, alignItems: 'start' }}>
-                  <input type="checkbox" name="m" value={q.id} defaultChecked={q.provider === 'openrouter'} style={{ marginTop: 3 }} />
-                  <span><b>{q.label}</b> <span className="sub" style={{ margin: 0 }}>({q.provider}) {q.note}</span></span>
-                </label>
-              ))}
-            </div></div>
-          <div><Submit className="btn pri">Add selected models</Submit></div>
+          <h2>Connect a free AI</h2>
+          <p className="sub" style={{ margin: 0 }}>Pick a service, paste its key, press Connect. All its free models are added automatically as backups of each other.</p>
+          <div style={{ display: 'grid', gap: 12, maxWidth: 520 }}>
+            <label className="lbl">Service
+              <select className="fld" name="provider" defaultValue="google">
+                <option value="google">Google Gemini (recommended)</option>
+                <option value="openrouter">OpenRouter (Nemotron models)</option>
+              </select>
+            </label>
+            <label className="lbl">Key
+              <input className="fld" type="password" name="key" autoComplete="off" required placeholder="Paste the key here" />
+            </label>
+            <div className="sub" style={{ margin: 0 }}>Get a free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google Gemini</a> or <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a>.</div>
+          </div>
+          <div><Submit className="btn pri">Connect</Submit></div>
         </form>
 
         <details className="card">
