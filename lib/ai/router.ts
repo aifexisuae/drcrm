@@ -22,6 +22,8 @@ export type AIResult = {
  */
 export async function runAI(opts: {
   orgId: string; userId: string | null; purpose: string; messages: ChatMessage[]; light?: boolean
+  /** Epoch ms. After this no further model is tried, so a caller with a hard time limit gets an answer instead of a crash. */
+  deadline?: number
 }): Promise<AIResult> {
   const admin = supabaseAdmin()
   const { orgId, userId, purpose } = opts
@@ -53,6 +55,7 @@ export async function runAI(opts: {
 
   let freeExhaustedNotified = false
   for (const c of chain) {
+    if (opts.deadline && Date.now() > opts.deadline) { trail.push({ label: c.label, tier: c.tier, outcome: 'error', detail: 'Ran out of time' }); continue }
     if (c.tier === 'free' && freeBudget !== null && used.free >= freeBudget) {
       trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: 'Monthly free token budget reached' })
       await log(c, 'skipped_budget')

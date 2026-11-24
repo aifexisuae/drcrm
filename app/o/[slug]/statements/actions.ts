@@ -110,7 +110,9 @@ export async function convertPdf(slug: string, fileId: string) {
   if (!file) back(path, 'error', 'File not found.')
   let ai: { allowed: boolean; denied?: string } = { allowed: true }
   try { await assertPerm(sb, org.id, 'ai.use') } catch (e) { ai = { allowed: false, denied: (e as Error).message } }
-  const r = await readPdfFile({ admin: supabaseAdmin(), db: sb, org: org as { id: string; reporting_currency: string }, userId: user.id, file, ai })
+  let r: Awaited<ReturnType<typeof readPdfFile>>
+  try { r = await readPdfFile({ admin: supabaseAdmin(), db: sb, org: org as { id: string; reporting_currency: string }, userId: user.id, file, ai }) }
+  catch (e) { back(path, 'error', 'The PDF could not be read: ' + ((e as Error).message || 'unexpected error').slice(0, 200) + '. Try again, or upload an Excel / CSV version.') }
   if (!r.ok) back(path, 'error', r.error)
   if (r.method === 'direct') await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.pdf_read', p_entity: 'statement_file', p_entity_id: file.id, p_details: { method: 'direct', rows: r.rows } })
   back(path, 'ok', r.message)

@@ -1,3 +1,4 @@
+import { chunk, mapPool, pageAllWaves } from '@/lib/parallel'
 import 'server-only'
 import { createHash, randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -78,6 +79,7 @@ export async function readPdfFile(o: {
   ai: { allowed: boolean; denied?: string }
 }): Promise<ReadPdfResult> {
   const { admin, db, org, file } = o
+  const deadline = Date.now() + 230_000  // the page may run 300 s; stop calling models well before that
   if (kindOf(file.filename) !== 'pdf') return { ok: false, error: 'This file is not a PDF.' }
   const dl = await admin.storage.from(BUCKET).download(file.storage_path)
   if (dl.error || !dl.data) return { ok: false, error: 'Could not read the stored file.' }
@@ -134,10 +136,11 @@ export async function readPdfFile(o: {
 
   // 3. A layout nobody has taught us yet: the AI describes it from a small masked sample, code reads the whole file and must prove it.
   let learnWhy = ''
+  const learnBy = Date.now() + 110_000  // layout learning may use at most ~2 minutes in total, however many attempts it makes
   if (stockSale) {
     const g = await getGrid()
     if (g.length) {
-      const learned = await learnProfile({ rows: g, ask: async messages => { const r = await runAI({ orgId: org.id, userId: o.userId, purpose: 'statement_layout', light: false, messages }); return r.ok ? (r.text ?? null) : null } })
+      const learned = await learnProfile({ rows: g, ask: async messages => { const r = await runAI({ orgId: org.id, userId: o.userId, purpose: 'statement_layout', light: false, messages, deadline: learnBy }); return r.ok ? (r.text ?? null) : null } })
       if (learned.ok && !learned.result.unproven) {
         const r = learned.result
         const note = `New layout learned by AI from a sample (${learned.attempts} attempt(s)) and then read by code: ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, proved against the report's printed totals. The layout is saved for next time. Compare the preview with the PDF before extracting.`
@@ -151,10 +154,10 @@ export async function readPdfFile(o: {
   }
 
   const { chunks, truncated } = chunkText(text)
-  const results = await Promise.all(chunks.map(c => runAI({
-    orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true,
+  const results = await mapPool(chunks, 3, c => runAI({
+    orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true, deadline,
     messages: [{ role: 'system', content: file.kind === 'stock_sale' ? SS_SYSTEM_PROMPT : SYSTEM_PROMPT }, { role: 'user', content: userPrompt(c) }],
-  })))
+  }))
   const failed = results.filter(r => !r.ok).length
   if (failed === results.length) {
     const why = results[0]?.trail.map(t => `${t.label}: ${t.outcome}${t.detail ? ' (' + t.detail + ')' : ''}`).join('; ') || 'no model configured'
@@ -255,19 +258,15 @@ export async function extractFile(o: {
   // Lines already imported from another file (overlapping periods) are duplicates, never counted twice.
   const keys = ex.lines.map(l => l.dedupe_key)
   const existing = new Set<string>()
-  for (let i = 0; i < keys.length; i += 500) {
-    const { data } = await admin.from('statement_lines').select('dedupe_key').eq('org_id', org.id).in('dedupe_key', keys.slice(i, i + 500))
+  await mapPool(chunk(keys, 100), 6, async part => {
+    const { data } = await admin.from('statement_lines').select('dedupe_key').eq('org_id', org.id).in('dedupe_key', part)
     for (const r of data ?? []) existing.add(r.dedupe_key)
-  }
+  })
   const fresh = ex.lines.filter(l => !existing.has(l.dedupe_key))
   const crossDup = ex.lines.length - fresh.length
 
   // Hosted Supabase returns at most 1000 rows per request, so master lists are read page by page.
-  const pages = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => {
-    const out: T[] = []
-    for (let f = 0; ; f += 1000) { const { data } = await q(f, f + 999); out.push(...(data ?? [])); if (!data || data.length < 1000) break }
-    return out
-  }
+  const pages = pageAllWaves
   const [phs, als, { data: rule }, dcs] = await Promise.all([
     pages((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id).order('id').range(a, b)),
     pages((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id).order('id').range(a, b)),
@@ -284,15 +283,17 @@ export async function extractFile(o: {
   for (const d of ex.duplicates.slice(0, 100)) exceptions.push({ org_id: org.id, kind: d.same ? 'duplicate' : 'conflict', detail: `Row ${d.row} of ${file.filename} repeats ${d.key.split('|').slice(1).join(' / ')}${d.same ? '' : ' with a different value'}` })
   if (crossDup) exceptions.push({ org_id: org.id, kind: 'duplicate', detail: `${crossDup} line(s) in ${file.filename} were already imported from an earlier file and were not counted again` })
 
-  for (let i = 0; i < lineRows.length; i += 500) {
-    const { error } = await db.from('statement_lines').insert(lineRows.slice(i, i + 500))
-    if (error) {
-      // Roll back what was inserted by this run so the file can be retried cleanly.
-      await admin.from('statement_lines').delete().eq('file_id', file.id)
-      return { ok: false, message: 'Import failed and nothing was saved: ' + friendly(error.message), counts: none, dry }
-    }
+  try {
+    await mapPool(chunk(lineRows, 500), 4, async part => {
+      const { error } = await db.from('statement_lines').insert(part)
+      if (error) throw new Error(error.message)
+    })
+  } catch (e) {
+    // Roll back what was inserted by this run so the file can be retried cleanly.
+    await admin.from('statement_lines').delete().eq('file_id', file.id)
+    return { ok: false, message: 'Import failed and nothing was saved: ' + friendly((e as Error).message), counts: none, dry }
   }
-  if (lineRows.length) for (let i = 0; i < exceptions.length; i += 500) await admin.from('match_exceptions').insert(exceptions.slice(i, i + 500))
+  if (lineRows.length) await mapPool(chunk(exceptions, 500), 4, async part => { await admin.from('match_exceptions').insert(part) })
 
   const summary = [
     skipped ? `${skipped} row(s) skipped: ${ex.issues.slice(0, 8).map(i => `row ${i.row} ${i.reason}`).join('; ')}${skipped > 8 ? '; …' : ''}` : '',
