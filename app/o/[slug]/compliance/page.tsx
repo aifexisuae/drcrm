@@ -74,3 +74,5 @@ export default async function Compliance({ params, searchParams }: { params: Pro
     </main>
   )
 }
+
+export const maxDuration = 300

@@ -1,3 +1,4 @@
+import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createPharmacy, approveAllMappings } from './actions'
@@ -12,8 +13,8 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
   requirePerm(ctx, 'pharmacies.view')
   const manage = can(ctx, 'pharmacies.manage')
   const [{ data: rows }, { data: maps }, { data: als }] = await Promise.all([
-    ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id,active').eq('org_id', ctx.org.id).order('code'),
-    ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,status,proposed_by').eq('org_id', ctx.org.id),
+    pageAllWaves<any>((a, b) => ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id,active').eq('org_id', ctx.org.id).order('code').order('id').range(a, b)).then(data => ({ data })),
+    pageAllWaves<any>((a, b) => ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,status,proposed_by').eq('org_id', ctx.org.id).order('id').range(a, b)).then(data => ({ data })),
     ctx.sb.from('pharmacy_aliases').select('pharmacy_id').eq('org_id', ctx.org.id),
   ])
   const approved: Record<string, number> = {}
@@ -94,3 +95,5 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
     </main>
   )
 }
+
+export const maxDuration = 300

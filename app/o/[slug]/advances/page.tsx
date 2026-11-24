@@ -1,3 +1,4 @@
+import { pageAllWaves } from '@/lib/parallel'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, money, today } from '@/lib/format'
@@ -14,10 +15,10 @@ export default async function Advances({ params, searchParams }: { params: Promi
   const approve = can(ctx, 'advances.approve')
   const cur = ctx.org.reporting_currency as string
   const [{ data: rows }, { data: apps }, { data: docs }, { data: coms }, team] = await Promise.all([
-    ctx.sb.from('advances').select('id,doctor_id,commitment_id,amount,currency,paid_on,mode,reference,status,entered_by,approved_by').eq('org_id', ctx.org.id).order('paid_on', { ascending: false }),
+    pageAllWaves<any>((a, b) => ctx.sb.from('advances').select('id,doctor_id,commitment_id,amount,currency,paid_on,mode,reference,status,entered_by,approved_by').eq('org_id', ctx.org.id).order('paid_on', { ascending: false }).order('id').range(a, b)).then(data => ({ data })),
     ctx.sb.from('advance_applications').select('advance_id,amount').eq('org_id', ctx.org.id),
-    ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
-    ctx.sb.from('commitments').select('id,doctor_id,version,percentage').eq('org_id', ctx.org.id).eq('status', 'approved'),
+    pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
+    pageAllWaves<any>((a, b) => ctx.sb.from('commitments').select('id,doctor_id,version,percentage').eq('org_id', ctx.org.id).eq('status', 'approved').order('id').range(a, b)).then(data => ({ data })),
     people(ctx),
   ])
   const docName = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
@@ -101,3 +102,5 @@ export default async function Advances({ params, searchParams }: { params: Promi
     </main>
   )
 }
+
+export const maxDuration = 300

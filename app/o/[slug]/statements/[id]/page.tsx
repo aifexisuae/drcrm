@@ -1,3 +1,4 @@
+import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
@@ -12,7 +13,7 @@ import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
 import { analyse, type Analysis } from '@/lib/statements/review'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 const FIELDS = Object.keys(FIELD_LABEL) as Field[]
 const SS_FIELDS = Object.keys(SS_LABEL) as SsField[]
@@ -90,7 +91,7 @@ export default async function StatementDetail({ params, searchParams }: { params
     const [{ data: l }, { data: all }, { data: ph }] = await Promise.all([
       ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity').eq('file_id', id).order('line_no').limit(300),
       ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).limit(50000),
-      ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id),
+      pageAllWaves<any>((a, b) => ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id).order('id').range(a, b)).then(data => ({ data })),
     ])
     lines = l ?? []
     for (const p of ph ?? []) phName[p.id] = p.registered_name

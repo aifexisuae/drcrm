@@ -1,21 +1,13 @@
 import 'server-only'
 import type { OrgCtx } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { chunk, mapPool, pageAllWaves } from '@/lib/parallel'
 import { calculate, ownsLine, type MapIn, type LineIn, type CalcResult } from './calc'
 
 type Opts = { doctorId: string; start: string; end: string; settlementId?: string }
 export type Built = { calc: CalcResult; currency: string; ruleId: string; commitmentId: string; notes: string[] }
 
-async function pageAll<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
-  const out: T[] = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await q(from, from + 999)
-    if (error) throw new Error(error.message)
-    out.push(...(data ?? []))
-    if (!data || data.length < 1000) break
-  }
-  return out
-}
+const pageAll = pageAllWaves
 
 /** Works out the figures for a doctor and period from approved data only. Throws an Error with a plain-language message when something blocks it. */
 export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
@@ -55,18 +47,20 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   const others = await pageAll<MapIn>((a, b) => admin.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id,product_id,valid_from,valid_to')
     .eq('org_id', org.id).eq('status', 'approved').neq('doctor_id', doc.id).not('product_id', 'is', null).in('pharmacy_id', pharmacyIds).order('id').range(a, b))
   const allMaps: MapIn[] = [...(maps as MapIn[]), ...others]
-  const raw = await pageAll<{ id: string; pharmacy_id: string; product_id: string | null; doc_type: LineIn['doc_type']; value: string; collected_value: string | null; txn_date: string; currency: string }>(
+  type Raw = { id: string; pharmacy_id: string; product_id: string | null; doc_type: LineIn['doc_type']; value: string; collected_value: string | null; txn_date: string; currency: string }
+  // Pharmacy ids go in the request address, so very long lists are split to stay under the size limit.
+  const raw = (await mapPool(chunk(pharmacyIds, 100), 3, ids => pageAll<Raw>(
     (a, b) => admin.from('statement_lines').select('id,pharmacy_id,product_id,doc_type,value,collected_value,txn_date,currency')
-      .eq('org_id', org.id).eq('match_status', 'matched').in('pharmacy_id', pharmacyIds).gte('txn_date', o.start).lte('txn_date', o.end).order('id').range(a, b))
+      .eq('org_id', org.id).eq('match_status', 'matched').in('pharmacy_id', ids).gte('txn_date', o.start).lte('txn_date', o.end).order('id').range(a, b)))).flat()
   const mapped = raw.filter(l => ownsLine(doc.id, l, allMaps))
   if (mapped.length < raw.length) notes.push(`${raw.length - mapped.length} line(s) were left out because the pharmacy (or the product at that pharmacy) was not mapped to this doctor on the transaction date.`)
 
   // A statement line can feed only one settlement.
-  const ids = mapped.map(l => l.id)
   const taken = new Set<string>()
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data } = await admin.from('settlement_lines').select('line_id,settlement_id').eq('org_id', org.id).in('line_id', ids.slice(i, i + 200))
-    for (const t of data ?? []) if (t.settlement_id !== o.settlementId) taken.add(t.line_id)
+  {
+    const { data, error } = await admin.rpc('lines_in_other_settlements', { p_org: org.id, p_pharmacies: pharmacyIds, p_start: o.start, p_end: o.end, p_exclude: o.settlementId ?? null })
+    if (error) throw new Error(error.message)
+    for (const t of (data ?? []) as { line_id: string }[]) taken.add(t.line_id)
   }
   const free = mapped.filter(l => !taken.has(l.id))
   if (taken.size) notes.push(`${taken.size} line(s) already belong to another settlement (for example a pharmacy shared between doctors) and were skipped.`)
@@ -125,11 +119,10 @@ export async function saveSettlement(ctx: OrgCtx, o: Opts, b: Built): Promise<st
     if (error) throw new Error(error.message)
     id = data.id as string
   }
-  for (let i = 0; i < c.lines.length; i += 500) {
-    const chunk = c.lines.slice(i, i + 500).map(l => ({ org_id: org.id, settlement_id: id, ...l }))
-    const { error } = await sb.from('settlement_lines').insert(chunk)
+  await mapPool(chunk(c.lines, 500), 4, async part => {
+    const { error } = await sb.from('settlement_lines').insert(part.map(l => ({ org_id: org.id, settlement_id: id, ...l })))
     if (error) throw new Error(error.message)
-  }
+  })
   if (c.advances.length) {
     const { error } = await sb.from('advance_applications').insert(c.advances.map(a => ({ org_id: org.id, settlement_id: id, ...a })))
     if (error) throw new Error(error.message)

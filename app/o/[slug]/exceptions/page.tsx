@@ -1,3 +1,4 @@
+import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { day, money, when } from '@/lib/format'
@@ -24,7 +25,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
   const lineIds = (exs ?? []).map(e => e.line_id).filter(Boolean) as string[]
   const [{ data: lines }, { data: phs }] = await Promise.all([
     lineIds.length ? ctx.sb.from('statement_lines').select('id,file_id,invoice_ref,txn_date,pharmacy_name_raw,pharmacy_tax_id_raw,value').in('id', lineIds) : Promise.resolve({ data: [] as Record<string, any>[] }),   // eslint-disable-line @typescript-eslint/no-explicit-any
-    ctx.sb.from('pharmacies').select('id,code,registered_name').eq('org_id', ctx.org.id).eq('active', true).order('registered_name'),
+    pageAllWaves<any>((a, b) => ctx.sb.from('pharmacies').select('id,code,registered_name').eq('org_id', ctx.org.id).eq('active', true).order('registered_name').order('id').range(a, b)).then(data => ({ data })),
   ])
   const L = (id: string | null) => (lines ?? []).find(l => l.id === id)
   const P = (id: string | null) => phs?.find(p => p.id === id)
@@ -87,3 +88,5 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
     </main>
   )
 }
+
+export const maxDuration = 300

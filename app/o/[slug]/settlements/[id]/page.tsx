@@ -13,7 +13,7 @@ import {
 } from '../actions'
 import { Submit } from '@/components/Submit'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
 const STEPS = ['draft', 'pending_verification', 'verified', 'approved', 'paid']

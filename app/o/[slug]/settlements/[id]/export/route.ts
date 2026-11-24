@@ -1,3 +1,4 @@
+import { pageAllWaves } from '@/lib/parallel'
 import { loadOrg, can } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { csvResponse } from '@/lib/csv'
@@ -20,7 +21,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
     const { data } = await admin.from('statement_lines').select('id,invoice_ref,txn_date,doc_type').in('id', ids.slice(i, i + 200))
     for (const l of data ?? []) info[l.id] = l
   }
-  const { data: phs } = await sb.from('pharmacies').select('id,code,registered_name').eq('org_id', org.id)
+  const { data: phs } = await pageAllWaves<any>((a, b) => sb.from('pharmacies').select('id,code,registered_name').eq('org_id', org.id).order('id').range(a, b)).then(data => ({ data }))
   const rows: unknown[][] = [
     ['Settlement', `${d?.name} (${d?.code})`, 'Period', `${s.period_start} to ${s.period_end}`, 'Status', s.status],
     ['Eligible business', s.eligible_business, 'Percentage', s.percentage, 'Entitlement', s.entitlement],

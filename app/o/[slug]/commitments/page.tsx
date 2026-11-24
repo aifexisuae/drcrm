@@ -1,10 +1,11 @@
+import { pageAllWaves } from '@/lib/parallel'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, today } from '@/lib/format'
 import { proposeCommitment, approveCommitment, approveAllCommitments, withdrawCommitment, openCommitmentDocument } from './actions'
 import { Submit } from '@/components/Submit'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 export default async function Commitments({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -14,8 +15,8 @@ export default async function Commitments({ params, searchParams }: { params: Pr
   const manage = can(ctx, 'commitments.manage')
   const approve = can(ctx, 'commitments.approve')
   const [{ data: rows }, { data: docs }, { data: rule }, team] = await Promise.all([
-    ctx.sb.from('commitments').select('id,doctor_id,percentage,start_date,end_date,version,status,note,document_path,created_by,approved_by').eq('org_id', ctx.org.id).order('created_at', { ascending: false }),
-    ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
+    pageAllWaves<any>((a, b) => ctx.sb.from('commitments').select('id,doctor_id,percentage,start_date,end_date,version,status,note,document_path,created_by,approved_by').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).order('id').range(a, b)).then(data => ({ data })),
+    pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
     ctx.sb.from('rule_versions').select('business_base,taxes_included,credit_notes_deducted').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
     people(ctx),
   ])

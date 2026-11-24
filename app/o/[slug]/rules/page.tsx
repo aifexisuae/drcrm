@@ -88,3 +88,5 @@ export default async function Rules({ params, searchParams }: { params: Promise<
     </main>
   )
 }
+
+export const maxDuration = 300

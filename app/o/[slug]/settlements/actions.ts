@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { pageAllWaves } from '@/lib/parallel'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
@@ -28,7 +29,7 @@ export async function calculateSettlement(slug: string, fd: FormData) {
   if (!doctorId.success) {
     // No doctor chosen: work out every active doctor you can see for this period.
     const t0 = Date.now()
-    const { data: docs } = await sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code')
+    const docs = await pageAllWaves<{ id: string; code: string }>((a, b) => sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code').order('id').range(a, b))
     if (!docs?.length) back(path, 'error', 'There are no active doctors to calculate.')
     // Doctors that cannot be calculated anyway are set aside up front with two cheap queries, so they do not use up the time limit.
     const page = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => {

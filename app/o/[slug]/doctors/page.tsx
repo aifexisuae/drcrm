@@ -102,3 +102,5 @@ export default async function Doctors({ params, searchParams }: { params: Promis
     </main>
   )
 }
+
+export const maxDuration = 300

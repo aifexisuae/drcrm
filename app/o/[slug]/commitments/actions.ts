@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { chunk, mapPool, pageAllWaves } from '@/lib/parallel'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
@@ -27,8 +28,7 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   let targets: { id: string; code: string }[]
   if (p.data.doctor_id) targets = [{ id: p.data.doctor_id, code: '' }]
   else {
-    const { data: ds } = await sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code')
-    targets = ds ?? []
+    targets = await pageAllWaves<{ id: string; code: string }>((a, b) => sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code').order('id').range(a, b))
     if (!targets.length) back(path, 'error', 'There are no active doctors.')
   }
   // Optional supporting document (signed agreement, approval email). Stored privately and opened through a short-lived link; one copy is shared when proposing for everyone.
@@ -39,17 +39,26 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   }
   let made = 0, lastVersion = 0
   const failed: string[] = []
-  for (const t of targets) {
-    const { data: last } = await sb.from('commitments').select('version').eq('org_id', org.id).eq('doctor_id', t.id)
-      .order('version', { ascending: false }).limit(1).maybeSingle()
-    const version = (last?.version ?? 0) + 1
-    const { error } = await sb.from('commitments').insert({
-      org_id: org.id, doctor_id: t.id, percentage: p.data.percentage, start_date: p.data.start_date,
-      end_date: p.data.end_date ?? null, version, note: p.data.note ?? null, document_path,
-    })
-    if (error) { if (p.data.doctor_id) back(path, 'error', friendly(error.message)); failed.push(`${t.code}: ${friendly(error.message)}`); continue }
-    made++; lastVersion = version
-  }
+  // Latest version per doctor, read a hundred doctors at a time instead of one request each.
+  const latest = new Map<string, number>()
+  await mapPool(chunk(targets, 100), 4, async part => {
+    const { data } = await sb.from('commitments').select('doctor_id,version').eq('org_id', org.id).in('doctor_id', part.map(t => t.id))
+    for (const r of data ?? []) latest.set(r.doctor_id, Math.max(latest.get(r.doctor_id) ?? 0, r.version))
+  })
+  const mk = (t: { id: string }) => ({
+    org_id: org.id, doctor_id: t.id, percentage: p.data.percentage, start_date: p.data.start_date,
+    end_date: p.data.end_date ?? null, version: (latest.get(t.id) ?? 0) + 1, note: p.data.note ?? null, document_path,
+  })
+  await mapPool(chunk(targets, 200), 4, async part => {
+    const { error } = await sb.from('commitments').insert(part.map(mk))
+    if (!error) { made += part.length; lastVersion = (latest.get(part[part.length - 1].id) ?? 0) + 1; return }
+    // One bad row should not sink the batch: retry this batch row by row so each failure is named.
+    for (const t of part) {
+      const r = await sb.from('commitments').insert(mk(t))
+      if (r.error) { if (p.data.doctor_id) back(path, 'error', friendly(r.error.message)); failed.push(`${t.code}: ${friendly(r.error.message)}`) }
+      else { made++; lastVersion = (latest.get(t.id) ?? 0) + 1 }
+    }
+  })
   if (p.data.doctor_id) back(path, 'ok', `Version ${lastVersion} proposed. A second person with approval rights must approve it.`)
   back(path, made ? 'ok' : 'error', `${made} commitment${made === 1 ? '' : 's'} proposed for all active doctors.${failed.length ? ` ${failed.length} failed, ${failed.slice(0, 3).join('; ')}` : ' A second person with approval rights must approve them.'}`)
 }

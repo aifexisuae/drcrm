@@ -1,3 +1,4 @@
+import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
@@ -20,7 +21,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
     ctx.sb.from('pharmacy_distributors').select('distributor_id,distributor_code').eq('pharmacy_id', id),
     ctx.sb.from('distributors').select('id,name,active').eq('org_id', ctx.org.id).order('name'),
     ctx.sb.from('doctor_pharmacy_map').select('id,doctor_id,product_id,status,valid_from,valid_to,proposed_by,approved_by,note').eq('pharmacy_id', id).order('created_at', { ascending: false }),
-    ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
+    pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
     people(ctx),
     ctx.sb.from('products').select('id,code,name').eq('org_id', ctx.org.id).order('name'),
   ])
@@ -133,3 +134,5 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
     </main>
   )
 }
+
+export const maxDuration = 300

@@ -1,10 +1,11 @@
+import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chipClass, day, money } from '@/lib/format'
 import { calculateSettlement } from './actions'
 import { Submit } from '@/components/Submit'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 const STATUS_CHIP: Record<string, string> = { draft: 'chip', pending_verification: 'chip amber', verified: 'chip blue', approved: 'chip green', on_hold: 'chip red', paid: 'chip green', void: 'chip' }
 const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
@@ -21,7 +22,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
   if (status) q = q.eq('status', status)
   const [{ data: rows }, { data: docs }] = await Promise.all([
     q,
-    ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name'),
+    pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
   ])
   const dn = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
   const thisMonth = new Date().toISOString().slice(0, 7)

@@ -1,7 +1,7 @@
 import { loadOrg, can } from '@/lib/auth'
 import ImportForm from './form'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 export default async function ImportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params

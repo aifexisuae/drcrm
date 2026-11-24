@@ -1,3 +1,4 @@
+import { pageAllWaves } from '@/lib/parallel'
 import 'server-only'
 import type { OrgCtx } from './auth'
 import { can } from './auth'
@@ -41,12 +42,12 @@ export async function loadReport(ctx: OrgCtx, from: string, to: string, withDist
   const cur = org.reporting_currency as string
   const head = { count: 'exact' as const, head: true }
   const [{ data: docs }, sets, advs, apps, regs, maps] = await Promise.all([
-    sb.from('doctors').select('id,code,name').eq('org_id', org.id).order('name'),
-    sb.from('settlements').select('doctor_id,status,eligible_business,entitlement,advances_applied,other_deductions,payable').eq('org_id', org.id).neq('status', 'void').gte('period_start', from).lte('period_end', to),
-    sb.from('advances').select('id,doctor_id,amount').eq('org_id', org.id).eq('status', 'approved'),
-    sb.from('advance_applications').select('advance_id,amount').eq('org_id', org.id),
+    pageAllWaves<any>((a, b) => sb.from('doctors').select('id,code,name').eq('org_id', org.id).order('name').order('id').range(a, b)).then(data => ({ data })),
+    pageAllWaves<any>((a, b) => sb.from('settlements').select('doctor_id,status,eligible_business,entitlement,advances_applied,other_deductions,payable').eq('org_id', org.id).neq('status', 'void').gte('period_start', from).lte('period_end', to).order('id').range(a, b)).then(data => ({ data })),
+    pageAllWaves<any>((a, b) => sb.from('advances').select('id,doctor_id,amount').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)).then(data => ({ data })),
+    pageAllWaves<any>((a, b) => sb.from('advance_applications').select('advance_id,amount').eq('org_id', org.id).order('id').range(a, b)).then(data => ({ data })),
     can(ctx, 'doctors.view') ? sb.from('doctors').select('id', head).eq('org_id', org.id).eq('active', true) : Promise.resolve({ count: null }),
-    can(ctx, 'pharmacies.view') ? sb.from('doctor_pharmacy_map').select('pharmacy_id').eq('org_id', org.id).eq('status', 'approved') : Promise.resolve({ data: null }),
+    can(ctx, 'pharmacies.view') ? pageAllWaves<any>((a, b) => sb.from('doctor_pharmacy_map').select('pharmacy_id').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)).then(data => ({ data })) : Promise.resolve({ data: null }),
   ])
   const byDoc: Record<string, DoctorRow> = {}
   const counts = { pendingVerification: 0, pendingApproval: 0, pendingPayment: 0, onHold: 0, paid: 0, draft: 0 }

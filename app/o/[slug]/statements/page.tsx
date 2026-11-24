@@ -82,3 +82,5 @@ export default async function Statements({ params, searchParams }: { params: Pro
     </main>
   )
 }
+
+export const maxDuration = 300

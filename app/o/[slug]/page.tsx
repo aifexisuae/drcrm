@@ -3,6 +3,7 @@ import { AiButton } from '@/components/AiButton'
 import { loadOrg, can, flash } from '@/lib/auth'
 import { money, day } from '@/lib/format'
 import { defaultRange, loadReport } from '@/lib/reports'
+import { pageAllWaves } from '@/lib/parallel'
 
 export default async function Dashboard({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -11,10 +12,10 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
   const { sb, org } = ctx
   const head = { count: 'exact' as const, head: true }
   const [s, ai, docs, maps, mapsPending, comPending, advPending, openEx] = await Promise.all([
-    sb.from('settlements').select('status').eq('org_id', org.id),
+    pageAllWaves<any>((a, b) => sb.from('settlements').select('status').eq('org_id', org.id).order('id').range(a, b)).then(data => ({ data })),
     can(ctx, 'ai.view') ? sb.rpc('ai_usage_this_month', { p_org: org.id }) : Promise.resolve({ data: [] }),
     can(ctx, 'doctors.view') ? sb.from('doctors').select('id', head).eq('org_id', org.id).eq('active', true) : Promise.resolve({ count: null }),
-    can(ctx, 'pharmacies.view') ? sb.from('doctor_pharmacy_map').select('pharmacy_id').eq('org_id', org.id).eq('status', 'approved') : Promise.resolve({ data: null }),
+    can(ctx, 'pharmacies.view') ? pageAllWaves<any>((a, b) => sb.from('doctor_pharmacy_map').select('pharmacy_id').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)).then(data => ({ data })) : Promise.resolve({ data: null }),
     can(ctx, 'mappings.approve') ? sb.from('doctor_pharmacy_map').select('id', head).eq('org_id', org.id).eq('status', 'proposed') : Promise.resolve({ count: 0 }),
     can(ctx, 'commitments.approve') ? sb.from('commitments').select('id', head).eq('org_id', org.id).eq('status', 'pending') : Promise.resolve({ count: 0 }),
     can(ctx, 'advances.approve') ? sb.from('advances').select('id', head).eq('org_id', org.id).eq('status', 'pending') : Promise.resolve({ count: 0 }),
