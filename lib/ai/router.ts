@@ -77,7 +77,19 @@ export async function runAI(opts: {
       continue
     }
     try {
-      const r = await callProvider(c.provider as Provider, c.model, key, messages, c.max_output_tokens ?? 1024)
+      // A busy model (HTTP 503 / 429 / 5xx) is usually back within seconds: retry it twice before moving to the next model.
+      let r: Awaited<ReturnType<typeof callProvider>> | undefined
+      for (let attempt = 0; ; attempt++) {
+        try { r = await callProvider(c.provider as Provider, c.model, key, messages, c.max_output_tokens ?? 1024); break }
+        catch (err) {
+          const st = err instanceof ProviderError ? err.status : undefined
+          const busy = st === 429 || st === 503 || st === 502 || st === 504 || st === 500
+          const wait = [3000, 8000][attempt] + Math.floor(Math.random() * 1000)
+          if (!busy || attempt >= 2 || (opts.deadline && Date.now() + wait + 45000 > opts.deadline)) throw err
+          await new Promise(res => setTimeout(res, wait))
+        }
+      }
+      if (!r) throw new ProviderError('error', 'No response')
       const cost = c.tier === 'paid'
         ? (r.promptTokens * Number(c.input_cost_per_mtok ?? 0) + r.completionTokens * Number(c.output_cost_per_mtok ?? 0)) / 1e6
         : 0
