@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { QUICK_FREE } from '@/lib/ai/catalog'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { encryptSecret } from '@/lib/crypto'
@@ -40,6 +41,32 @@ export async function addModel(slug: string, formData: FormData) {
   if (p.data.key?.trim()) await supabaseAdmin().from('ai_model_configs').update({ api_key_encrypted: encryptSecret(p.data.key.trim()) }).eq('id', data.id).eq('org_id', org.id)
   await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.model_added', p_entity: 'ai_model_config', p_entity_id: data.id, p_details: { label: p.data.label, key_set: !!p.data.key?.trim() } })
   back(path, 'ok', 'Model added.')
+}
+
+/** Adds the chosen free models in one go. One key per provider, shared by every model of that provider. */
+export async function quickAddModels(slug: string, formData: FormData) {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'ai.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const picked = QUICK_FREE.filter(q => formData.getAll('m').includes(q.id))
+  if (!picked.length) back(path, 'error', 'Tick at least one model.')
+  const { data: have } = await sb.from('ai_model_configs').select('provider,model,priority').eq('org_id', org.id)
+  const exists = new Set((have ?? []).map(h => `${h.provider}/${h.model}`))
+  let next = Math.max(90, ...(have ?? []).map(h => Number(h.priority))) + 10
+  let added = 0
+  for (const q of picked) {
+    if (exists.has(`${q.provider}/${q.model}`)) continue
+    const key = String(formData.get(`key_${q.provider}`) ?? '').trim()
+    if (key && (key.length < 8 || key.length > 500)) back(path, 'error', `The ${q.provider} key looks wrong.`)
+    const { data, error } = await sb.from('ai_model_configs').insert({
+      org_id: org.id, label: q.label, tier: 'free', provider: q.provider, model: q.model, priority: next, input_cost_per_mtok: 0, output_cost_per_mtok: 0,
+    }).select('id').single()
+    if (error) back(path, 'error', error.message)
+    next += 10; added++
+    if (key) await supabaseAdmin().from('ai_model_configs').update({ api_key_encrypted: encryptSecret(key) }).eq('id', data.id).eq('org_id', org.id)
+    await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.model_added', p_entity: 'ai_model_config', p_entity_id: data.id, p_details: { label: q.label, key_set: !!key, quick: true } })
+  }
+  back(path, 'ok', added ? `${added} free model${added === 1 ? '' : 's'} added. Run the test below to check they answer.` : 'Those models are already added.')
 }
 
 export async function setKey(slug: string, id: string, formData: FormData) {

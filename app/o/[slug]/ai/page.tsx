@@ -1,6 +1,6 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { PRESETS, PROVIDERS } from '@/lib/ai/catalog'
-import { saveSettings, addModel, setKey, toggleModel, deleteModel, testAI } from './actions'
+import { PROVIDERS, QUICK_FREE } from '@/lib/ai/catalog'
+import { saveSettings, addModel, quickAddModels, setKey, toggleModel, deleteModel, testAI } from './actions'
 import { Submit } from '@/components/Submit'
 
 export default async function AI({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -53,9 +53,27 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
       </table></div>
 
       {manage && (
-        <form className="card stack" action={addModel.bind(null, slug)}>
+        <>
+        <form className="card stack" action={quickAddModels.bind(null, slug)}>
+          <h2>Add free models</h2>
+          <p className="sub">Tick the models, paste a key for each provider you use, and add them all at once. They are tried in this order, and the next one is used when one is busy.</p>
+          {QUICK_FREE.map(q => (
+            <label key={q.id} className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
+              <input type="checkbox" name="m" value={q.id} defaultChecked />
+              <span><b>{q.label}</b> <span className="chip">{q.provider}</span><br /><span className="sub" style={{ margin: 0 }}>{q.note}</span></span>
+            </label>
+          ))}
+          <div className="row">
+            <label className="lbl">OpenRouter key (get one at openrouter.ai/keys)<input className="fld" type="password" name="key_openrouter" autoComplete="off" /></label>
+            <label className="lbl">Google Gemini key (get one at aistudio.google.com/apikey)<input className="fld" type="password" name="key_google" autoComplete="off" /></label>
+          </div>
+          <div className="row"><Submit className="btn pri">Add selected models</Submit></div>
+        </form>
+
+        <details className="card">
+          <summary style={{ cursor: 'pointer', fontWeight: 500 }}>Advanced: add any model manually</summary>
+        <form className="stack" action={addModel.bind(null, slug)} style={{ marginTop: 12 }}>
           <h2>Add a model</h2>
-          <p className="sub">Starting points (verify current model names, limits and prices with the provider): {PRESETS.map(p => `${p.label} [${p.provider}/${p.model}]`).join(' · ')}</p>
           <div className="row">
             <label className="lbl">Label<input className="fld" name="label" required /></label>
             <label className="lbl">Tier<select className="fld" name="tier"><option value="free">free</option><option value="paid">paid</option></select></label>
@@ -70,6 +88,8 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
             <Submit className="btn pri">Add model</Submit>
           </div>
         </form>
+        </details>
+        </>
       )}
 
       {use && (
