@@ -83,9 +83,9 @@ export async function runAI(opts: {
         try { r = await callProvider(c.provider as Provider, c.model, key, messages, c.max_output_tokens ?? 1024); break }
         catch (err) {
           const st = err instanceof ProviderError ? err.status : undefined
-          const busy = st === 429 || st === 503 || st === 502 || st === 504 || st === 500
+          const busy = st === 408 || st === 429 || st === 503 || st === 502 || st === 504 || st === 500
           const wait = [3000, 8000][attempt] + Math.floor(Math.random() * 1000)
-          if (!busy || attempt >= 2 || (opts.deadline && Date.now() + wait + 45000 > opts.deadline)) throw err
+          if (!busy || attempt >= (st === 408 ? 1 : 2) || (opts.deadline && Date.now() + wait + 90_000 > opts.deadline)) throw err
           await new Promise(res => setTimeout(res, wait))
         }
       }

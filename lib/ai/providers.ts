@@ -14,12 +14,14 @@ function classify(status: number, body: string): ProviderError {
   return new ProviderError('error', `HTTP ${status}: ${b}`, status)
 }
 
+export const CALL_TIMEOUT_MS = 90_000  // free models can take over a minute on a long statement
+
 async function post(url: string, headers: Record<string, string>, body: unknown) {
   let res: Response
   try {
-    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(45000) })
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(CALL_TIMEOUT_MS) })
   } catch (e) {
-    throw new ProviderError('error', `Network error: ${(e as Error).message}`)
+    throw new ProviderError('error', `Network error: ${(e as Error).message}`, /timeout|aborted/i.test((e as Error).message) ? 408 : undefined)
   }
   const text = await res.text()
   if (!res.ok) throw classify(res.status, text)
