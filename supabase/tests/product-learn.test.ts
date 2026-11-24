@@ -62,3 +62,38 @@ describe('product learning', () => {
   it('scores names sensibly', () => { expect(nameScore('N SWET POWDER 125GM', 'N SWET POWDER 125G')).toBeGreaterThan(0.9); expect(nameScore('PMT SOAP', 'ALOCERENE CREAM')).toBeLessThan(0.55) })
   it('proposeAll keeps order', () => { expect(proposeAll([it_('a', 'SLC ACNE BAR', 1, 148.57)], products, prices, '2026-10-31')).toHaveLength(1) })
 })
+
+import { parseMeasures, packCompare, scoreCandidate, DEFAULT_SCORE_CONFIG } from '../../lib/statements/product-score'
+describe('product scoring (name 45 / price 40 / pack 15)', () => {
+  it('reads strengths and sizes', () => {
+    expect(parseMeasures('ACNE GEL 30GM')).toEqual([{ dim: 'mass', value: 30 }])
+    expect(parseMeasures('Solution 60 ML')[0]).toEqual({ dim: 'volume', value: 60 })
+    expect(parseMeasures('TAB 500mg')[0].value).toBeCloseTo(0.5)
+  })
+  it('compares packs: match, conflict, or nothing printed', () => {
+    expect(packCompare('SLC ACNE GEL 30G', 'SLC ACNE GEL 30GM')).toBe('match')
+    expect(packCompare('SLC ACNE GEL 10G', 'SLC ACNE GEL 30GM')).toBe('conflict')
+    expect(packCompare('SLC ACNE GEL', 'SLC ACNE GEL 30GM')).toBe('none')
+  })
+  it('a printed size that contradicts the product blocks the match even if name and price fit', () => {
+    const r = propose({ ...it_('X', 'SLC ACNE GEL 10GM', 10, 2705.1) }, [P('2', 'F0085', 'SLC ACNE GEL 30GM', '30g')], [{ product_id: '2', valid_from: '2026-04-01', nrv: 200, ptr: 270.51 }], '2026-10-31')
+    expect(r.confidence).toBe('check'); expect(r.pack).toBe('conflict')
+  })
+  it('same description, different packs: the unit price picks the variant', () => {
+    const r = propose(it_('Z', 'SLC ACNE GEL', 10, 990.5), products, prices, '2026-10-31')
+    expect(r.product?.code).toBe('F0084')
+  })
+  it('missing evidence earns no credit: strict mode cannot reach auto without a printed pack', () => {
+    const strict = { ...DEFAULT_SCORE_CONFIG, packOptional: false }
+    const s = scoreCandidate({ nameEvidence: 0.97, diffPct: 0, printedPack: '', productPack: '100g' }, strict)
+    expect(s.score).toBeLessThan(95)
+    expect(scoreCandidate({ nameEvidence: 0.97, diffPct: 0, printedPack: '100g', productPack: '100g' }, strict).score).toBeGreaterThanOrEqual(95)
+  })
+  it('price bands: 0-2 strong, 2-5 acceptable, 5-10 review, over 10 exception', () => {
+    const b = (d: number) => scoreCandidate({ nameEvidence: 0.97, diffPct: d, printedPack: '', productPack: '' }).priceBand
+    expect([b(1), b(3), b(7), b(12)]).toEqual(['strong', 'ok', 'review', 'exception'])
+  })
+  it('a price more than 10% off is never applied', () => {
+    expect(propose(it_('Q', 'SLC ACNE BAR', 10, 2000), products, prices, '2026-10-31').confidence).toBe('check')
+  })
+})

@@ -4,13 +4,16 @@
 // is called "confident" and may be applied without a person. Everything else is shown to a person with the reason. Pure functions.
 import type { ProductRef, PriceRow } from './stocksale'
 import { priceOn } from './stocksale'
+import { scoreCandidate, DEFAULT_SCORE_CONFIG, type ScoreConfig } from './product-score'
 
-export type Unknown = { code: string; name: string; qty: number; value: number; lines: number }
+export type Unknown = { code: string; name: string; qty: number; value: number; lines: number; pack?: string }
 export type Confidence = 'confident' | 'probable' | 'check'
 export type Proposal = {
   item: Unknown; unit: number | null
   product: ProductRef | null; ptr: number | null; nameScore: number; priceDiffPct: number | null
   confidence: Confidence; reason: string
+  /** 0-100 weighted score (name 45 / price 40 / pack 15) and the pack check, for the review screen. */
+  score?: number; pack?: 'none' | 'match' | 'conflict'
 }
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -50,7 +53,7 @@ export function collectUnknown(o: {
     if (qty === 0) continue
     if (o.known(code, name, cell(r, map.pack))) continue
     const k = `${norm(code)}|${norm(name)}`
-    const u = out.get(k) ?? { code, name, qty: 0, value: 0, lines: 0 }
+    const u = out.get(k) ?? { code, name, qty: 0, value: 0, lines: 0, pack: cell(r, map.pack) }
     u.qty += qty; u.value += num(cell(r, map.value)) ?? 0; u.lines++
     out.set(k, u)
   }
@@ -59,41 +62,51 @@ export function collectUnknown(o: {
 
 const NAME_MIN = 0.55
 
-export function propose(item: Unknown, products: ProductRef[], prices: PriceRow[], onDate: string): Proposal {
+/** 0-1 name evidence for scoring: every printed word found in our name counts as 0.97 (distributors shorten names), else the plain similarity. */
+function nameEvidence(printed: string, ours: string): number {
+  const ns = nameScore(printed, ours)
+  const a = norm(printed).split(' ').filter(Boolean), b = norm(ours).split(' ')
+  const all = a.length > 0 && a.every(w => b.some(v => v === w || (w.length > 3 && ratio(w, v) >= 0.85)))
+  return all ? Math.max(ns, 0.97) : ns
+}
+
+export function propose(item: Unknown, products: ProductRef[], prices: PriceRow[], onDate: string, cfg: ScoreConfig = DEFAULT_SCORE_CONFIG): Proposal {
   const unit = item.qty > 0 && item.value > 0 ? item.value / item.qty : null
-  type C = { p: ProductRef; ns: number; ptr: number | null; diff: number | null }
+  type C = { p: ProductRef; ns: number; ptr: number | null; diff: number | null; score: number; pack: 'none' | 'match' | 'conflict'; band: string }
   const cands: C[] = []
   for (const p of products) {
     const ns = nameScore(item.name, p.name)
     if (ns < NAME_MIN) continue
     const pr = priceOn(prices, p.id, onDate)
-    cands.push({ p, ns, ptr: pr?.ptr ?? null, diff: unit !== null && pr ? Math.abs(unit - pr.ptr) / pr.ptr * 100 : null })
+    const diff = unit !== null && pr ? Math.abs(unit - pr.ptr) / pr.ptr * 100 : null
+    const sc = scoreCandidate({ nameEvidence: nameEvidence(item.name, p.name), diffPct: diff, printedPack: `${item.pack ?? ''} ${item.name}`, productPack: `${p.pack ?? ''} ${p.name}` }, cfg)
+    cands.push({ p, ns, ptr: pr?.ptr ?? null, diff, score: sc.score, pack: sc.pack, band: sc.priceBand })
   }
-  // Best first: a price that agrees beats a better-looking name; then the name.
-  const rank = (c: C) => (c.diff !== null && c.diff <= 1 ? 0 : c.diff !== null && c.diff <= 5 ? 1 : 2)
-  cands.sort((a, b) => rank(a) - rank(b) || b.ns - a.ns || (a.diff ?? 999) - (b.diff ?? 999))
+  // Best first: the weighted score; ties go to the closer price, then the name.
+  cands.sort((a, b) => b.score - a.score || (a.diff ?? 999) - (b.diff ?? 999) || b.ns - a.ns)
   const best = cands[0]
   if (!best && unit !== null) {
     // No similar name. If exactly one product has this very price, show it as a lead for a person, nothing more.
     const same = products.map(p => ({ p, pr: priceOn(prices, p.id, onDate) })).filter(x => x.pr && Math.abs(unit - x.pr.ptr) / x.pr.ptr <= 0.005)
-    if (same.length === 1) return { item, unit, product: same[0].p, ptr: same[0].pr!.ptr, nameScore: 0, priceDiffPct: 0, confidence: 'check', reason: 'Only product with exactly this unit price, but the names differ.' }
+    if (same.length === 1) return { item, unit, product: same[0].p, ptr: same[0].pr!.ptr, nameScore: 0, priceDiffPct: 0, confidence: 'check', reason: 'Only product with exactly this unit price, but the names differ.', score: 0 }
   }
   if (!best) return { item, unit, product: null, ptr: null, nameScore: 0, priceDiffPct: null, confidence: 'check', reason: 'No product in the list has a similar name.' }
-  const base = { item, unit, product: best.p, ptr: best.ptr, nameScore: Math.round(best.ns * 100) / 100, priceDiffPct: best.diff === null ? null : Math.round(best.diff * 10) / 10 }
-  const rivals = cands.slice(1).filter(c => rank(c) === rank(best) && c.ns >= best.ns - 0.1)
+  const base = { item, unit, product: best.p, ptr: best.ptr, nameScore: Math.round(best.ns * 100) / 100, priceDiffPct: best.diff === null ? null : Math.round(best.diff * 10) / 10, score: best.score, pack: best.pack }
+  const runner = cands[1]
+  const lead = runner ? best.score - runner.score : 100
+  if (best.pack === 'conflict') return { ...base, confidence: 'check', reason: `Printed size differs from ${best.p.code} (${best.p.pack ?? best.p.name}); a person must confirm the pack.` }
   if (unit === null) return { ...base, confidence: 'check', reason: 'The statement prints no value for this product, so the price cannot confirm the match.' }
   if (best.diff === null) return { ...base, confidence: 'check', reason: 'The matching product has no price in force, so the price cannot confirm the match.' }
-  if (best.diff <= 1 && best.ns >= NAME_MIN) {
-    if (rivals.length) return { ...base, confidence: 'probable', reason: `Price agrees, but ${rivals[0].p.code} ${rivals[0].p.name} fits about as well.` }
-    return { ...base, confidence: 'confident', reason: 'Name and unit price both agree.' }
-  }
-  if (best.diff <= 5 && best.ns >= 0.8) return { ...base, confidence: 'probable', reason: `Name agrees; the unit price is ${base.priceDiffPct}% off (a scheme or discount may explain it).` }
+  if (best.band === 'exception') return { ...base, confidence: 'check', reason: `Closest name is ${best.p.code} but the unit price is ${base.priceDiffPct}% off (over ${cfg.priceReview}%).` }
+  if (best.score >= cfg.suggest && lead < cfg.margin) return { ...base, confidence: 'probable', reason: `Score ${best.score}, but ${runner.p.code} ${runner.p.name} fits about as well.` }
+  if (best.score >= cfg.auto && best.band === 'strong') return { ...base, confidence: 'confident', reason: `Name and unit price both agree (score ${best.score}).` }
+  if (best.score >= cfg.suggest) return { ...base, confidence: 'probable', reason: best.band === 'strong' ? `Score ${best.score}; confirm the match.` : `Name agrees; the unit price is ${base.priceDiffPct}% off (a scheme or discount may explain it).` }
   if (best.diff <= 1) return { ...base, confidence: 'probable', reason: 'Price agrees exactly but the names differ.' }
-  return { ...base, confidence: 'check', reason: `Closest name is ${best.p.code} but the unit price is ${base.priceDiffPct}% off.` }
+  return { ...base, confidence: 'check', reason: `Closest name is ${best.p.code}; score ${best.score}, unit price ${base.priceDiffPct}% off.` }
 }
 
-export function proposeAll(items: Unknown[], products: ProductRef[], prices: PriceRow[], onDate: string): Proposal[] {
-  return items.map(i => propose(i, products, prices, onDate))
+export function proposeAll(items: Unknown[], products: ProductRef[], prices: PriceRow[], onDate: string, cfg: ScoreConfig = DEFAULT_SCORE_CONFIG): Proposal[] {
+  return items.map(i => propose(i, products, prices, onDate, cfg))
 }
 
 /** Aliases to add for a proposal: the printed name and the distributor's code, skipping any text another product already answers to. */
@@ -106,5 +119,5 @@ export function aliasesFor(p: Proposal, products: ProductRef[]): string[] {
 
 export function describe(p: Proposal): string {
   const left = `${p.item.code ? p.item.code + ' ' : ''}${p.item.name}`
-  return p.product ? `${left} → maybe ${p.product.code} ${p.product.name} (${p.reason})` : `${left} (${p.reason})`
+  return p.product ? `${left} → maybe ${p.product.code} ${p.product.name} (${p.reason}${p.score !== undefined ? `; match score ${p.score}/100` : ""})` : `${left} (${p.reason})`
 }
