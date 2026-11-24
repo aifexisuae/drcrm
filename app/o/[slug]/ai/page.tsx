@@ -56,18 +56,24 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
         <>
         <form className="card stack" action={quickAddModels.bind(null, slug)}>
           <h2>Add free models</h2>
-          <p className="sub">Tick the models, paste a key for each provider you use, and add them all at once. They are tried in this order, and the next one is used when one is busy.</p>
-          {QUICK_FREE.map(q => (
-            <label key={q.id} className="row" style={{ alignItems: 'flex-start', gap: 10 }}>
-              <input type="checkbox" name="m" value={q.id} defaultChecked />
-              <span><b>{q.label}</b> <span className="chip">{q.provider}</span><br /><span className="sub" style={{ margin: 0 }}>{q.note}</span></span>
-            </label>
-          ))}
-          <div className="row">
-            <label className="lbl">OpenRouter key (get one at openrouter.ai/keys)<input className="fld" type="password" name="key_openrouter" autoComplete="off" /></label>
-            <label className="lbl">Google Gemini key (get one at aistudio.google.com/apikey)<input className="fld" type="password" name="key_google" autoComplete="off" /></label>
-          </div>
-          <div className="row"><Submit className="btn pri">Add selected models</Submit></div>
+          <p className="sub" style={{ margin: 0 }}>Three steps. The models are tried top to bottom, and the next one is used when one is busy or out of free quota.</p>
+          <div><b>1. Get a free key</b>
+            <div className="sub" style={{ margin: '4px 0 0' }}>OpenRouter (covers the three Nemotron models): <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>. Google Gemini: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>. You only need one of them to start.</div></div>
+          <div><b>2. Paste the key</b>
+            <div style={{ display: 'grid', gap: 10, marginTop: 8, maxWidth: 560 }}>
+              <label className="lbl">OpenRouter key<input className="fld" type="password" name="key_openrouter" autoComplete="off" placeholder="sk-or-…" /></label>
+              <label className="lbl">Google Gemini key<input className="fld" type="password" name="key_google" autoComplete="off" placeholder="AIza…" /></label>
+            </div></div>
+          <div><b>3. Choose models</b>
+            <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+              {QUICK_FREE.map(q => (
+                <label key={q.id} style={{ display: 'grid', gridTemplateColumns: '20px 1fr', gap: 10, alignItems: 'start' }}>
+                  <input type="checkbox" name="m" value={q.id} defaultChecked={q.provider === 'openrouter'} style={{ marginTop: 3 }} />
+                  <span><b>{q.label}</b> <span className="sub" style={{ margin: 0 }}>({q.provider}) {q.note}</span></span>
+                </label>
+              ))}
+            </div></div>
+          <div><Submit className="btn pri">Add selected models</Submit></div>
         </form>
 
         <details className="card">
