@@ -1,6 +1,6 @@
 'use server'
 import { z } from 'zod'
-import { QUICK_FREE } from '@/lib/ai/catalog'
+import { QUICK_FREE, MODEL_CHOICES } from '@/lib/ai/catalog'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { encryptSecret } from '@/lib/crypto'
@@ -128,4 +128,39 @@ export async function moveModel(slug: string, id: string, dir: 'up' | 'down') {
     if (error) back(path, 'error', error.message)
   }
   back(path, 'ok', 'Order updated.')
+}
+
+/** Adds one model picked from the dropdown. The key is optional when another model of the same provider already has one: it is reused. */
+export async function addChosenModel(slug: string, formData: FormData) {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'ai.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const pick = MODEL_CHOICES.find(c => c.id === String(formData.get('choice') ?? ''))
+  if (!pick) back(path, 'error', 'Choose a model from the list.')
+  const m = pick!
+  const { data: have } = await sb.from('ai_model_configs').select('id,provider,model,priority').eq('org_id', org.id)
+  if ((have ?? []).some(h => h.provider === m.provider && h.model === m.model)) back(path, 'error', `${m.label} is already in the list. Use "Change key" on it.`)
+  let key = String(formData.get('key') ?? '').trim()
+  let encrypted: string | null = null
+  if (key) {
+    if (key.length < 8 || key.length > 500) back(path, 'error', 'That key looks wrong.')
+    encrypted = encryptSecret(key)
+  } else {
+    const sameProvider = (have ?? []).filter(h => h.provider === m.provider).map(h => h.id as string)
+    if (sameProvider.length) {
+      const { data: k } = await supabaseAdmin().from('ai_model_configs').select('api_key_encrypted').in('id', sameProvider).not('api_key_encrypted', 'is', null).limit(1)
+      encrypted = (k?.[0]?.api_key_encrypted as string | undefined) ?? null
+    }
+    if (!encrypted) back(path, 'error', `Paste the ${m.provider} API key for this model.`)
+  }
+  key = ''
+  const top = Math.max(90, ...(have ?? []).map(h => Number(h.priority)))
+  const { data, error } = await sb.from('ai_model_configs').insert({
+    org_id: org.id, label: m.label, tier: m.tier, provider: m.provider, model: m.model, priority: m.tier === 'paid' ? Math.max(top + 10, 900) : top + 10,
+    ...(m.tier === 'free' ? { input_cost_per_mtok: 0, output_cost_per_mtok: 0 } : {}),
+  }).select('id').single()
+  if (error) back(path, 'error', error.message)
+  await supabaseAdmin().from('ai_model_configs').update({ api_key_encrypted: encrypted }).eq('id', data!.id).eq('org_id', org.id)
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.model_added', p_entity: 'ai_model_config', p_entity_id: data!.id, p_details: { label: m.label, key_set: true, picked: true } })
+  back(path, 'ok', `${m.label} added at the end of the list. Press Run test to check it answers.`)
 }

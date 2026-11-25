@@ -24,3 +24,11 @@ export const QUICK_FREE: { id: string; label: string; provider: Provider; model:
   { id: 'nemo-vl', label: 'Nemotron 3.5 Super VL', provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free', note: 'Backup' },
   { id: 'nemo-light', label: 'Nemotron 3.5 Lightning', provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free', note: 'Fast, light backup' },
 ]
+
+/** Everything the "Add a model" dropdown offers. One entry per model; the key is entered at add time. */
+export const MODEL_CHOICES: { id: string; label: string; tier: Tier; provider: Provider; model: string; note: string }[] = [
+  ...QUICK_FREE.map(q => ({ id: q.id, label: q.label, tier: 'free' as Tier, provider: q.provider, model: q.model, note: q.note })),
+  { id: 'claude-haiku', label: 'Claude Haiku 5.5', tier: 'paid', provider: 'anthropic', model: 'claude-haiku-5-5', note: 'Fast and low cost, good for extraction' },
+  { id: 'claude-sonnet', label: 'Claude Sonnet 5.5', tier: 'paid', provider: 'anthropic', model: 'claude-sonnet-5-5', note: 'Balanced quality and cost' },
+  { id: 'claude-opus', label: 'Claude Opus 5.5', tier: 'paid', provider: 'anthropic', model: 'claude-opus-5-5', note: 'Highest quality, for hard reasoning' },
+]

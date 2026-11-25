@@ -1,6 +1,6 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { PROVIDERS } from '@/lib/ai/catalog'
-import { saveSettings, addModel, quickAddModels, setKey, toggleModel, deleteModel, moveModel, testAI } from './actions'
+import { PROVIDERS, MODEL_CHOICES } from '@/lib/ai/catalog'
+import { saveSettings, addModel, addChosenModel, setKey, toggleModel, deleteModel, moveModel, testAI } from './actions'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { Submit } from '@/components/Submit'
 
@@ -62,19 +62,27 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
 
           {manage && (
             <>
-            <form className="card" action={quickAddModels.bind(null, slug)} style={slot}>
-              <b style={{ fontSize: 22, width: 28 }}>{list.length + 1}</b>
-              <div style={{ flex: 1, minWidth: 200 }}><b>Add a free backup</b><div className="sub" style={{ margin: 0 }}>Get a key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google Gemini</a> or <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a>. Added to the end of the list.</div></div>
-              <select className="fld" name="provider" defaultValue="openrouter" aria-label="Service"><option value="openrouter">OpenRouter (free Nemotron)</option><option value="google">Google Gemini</option></select>
-              <input className="fld" type="password" name="key" autoComplete="off" required placeholder="API key" aria-label="API key" />
-              <Submit className="btn pri">Add</Submit>
+            <form className="card stack" action={addChosenModel.bind(null, slug)}>
+              <h2 style={{ margin: 0 }}>Add a model</h2>
+              <div className="row">
+                <label className="lbl">Model
+                  <select className="fld" name="choice" defaultValue="" required>
+                    <option value="" disabled>Choose a model…</option>
+                    <optgroup label="Free">{MODEL_CHOICES.filter(c => c.tier === 'free').map(c => <option key={c.id} value={c.id}>{c.label} ({c.provider})</option>)}</optgroup>
+                    <optgroup label="Paid">{MODEL_CHOICES.filter(c => c.tier === 'paid').map(c => <option key={c.id} value={c.id}>{c.label} ({c.provider})</option>)}</optgroup>
+                  </select></label>
+                <label className="lbl">API key<input className="fld" type="password" name="key" autoComplete="off" placeholder="Paste key (blank = reuse this provider’s key)" /></label>
+                <Submit className="btn pri">Add</Submit>
+              </div>
+              <p className="sub" style={{ margin: 0 }}>Get a key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google Gemini</a>, <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a> or <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic</a>. One key works for every model of the same provider. Paid models go last and are used only after the free ones, up to the paid cap.</p>
             </form>
             <details className="card">
-              <summary style={{ cursor: 'pointer', fontWeight: 500 }}>Add a paid safety net (optional)</summary>
+              <summary style={{ cursor: 'pointer', fontWeight: 500 }}>Other model not in the list</summary>
               <form className="stack" action={addModel.bind(null, slug)} style={{ marginTop: 12 }}>
-                <input type="hidden" name="tier" value="paid" /><input type="hidden" name="priority" value="900" />
+                <input type="hidden" name="priority" value="900" />
                 <div className="row">
-                  <label className="lbl">Name<input className="fld" name="label" required placeholder="Claude Sonnet" /></label>
+                  <label className="lbl">Name<input className="fld" name="label" required /></label>
+                  <label className="lbl">Tier<select className="fld" name="tier"><option value="free">free</option><option value="paid">paid</option></select></label>
                   <label className="lbl">Provider<select className="fld" name="provider">{PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.id}</option>)}</select></label>
                   <label className="lbl">Model ID<input className="fld" name="model" required /></label>
                   <label className="lbl">API key<input className="fld" type="password" name="key" autoComplete="off" /></label>
@@ -82,9 +90,8 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
                 <div className="row">
                   <label className="lbl">Input USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="inp" /></label>
                   <label className="lbl">Output USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="out" /></label>
-                  <Submit className="btn pri">Add paid model</Submit>
+                  <Submit className="btn pri">Add model</Submit>
                 </div>
-                <p className="sub" style={{ margin: 0 }}>Used only when free models fail, and only up to the paid cap on the right. Then move it where you want with the arrows.</p>
               </form>
             </details>
             </>
