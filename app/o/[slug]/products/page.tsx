@@ -3,6 +3,7 @@ import { day, money, today } from '@/lib/format'
 import { priceOn } from '@/lib/statements/stocksale'
 import { createProduct, addPrice, setProductActive } from './actions'
 import { Submit } from '@/components/Submit'
+import { TableSearch } from '@/components/TableSearch'
 
 export default async function Products({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -44,8 +45,9 @@ export default async function Products({ params, searchParams }: { params: Promi
           </form>
         </details>
       )}
-      <div className="card scroll">
-        {!prods?.length ? <div className="empty">No products yet.{manage ? ' Add one above or import a price list.' : ''}</div> : (
+      <div className="card scroll listcard">
+        {!prods?.length ? <div className="empty">No products yet.{manage ? ' Add one above or import a price list.' : ''}</div> : (<>
+          <TableSearch placeholder="Search product, code, pack or alias" statuses={['active', 'inactive']} />
           <table>
             <thead><tr><th>Product</th><th>Pack</th><th>NRV</th><th>PTR</th><th>In force from</th><th>Status</th>{manage && <th />}</tr></thead>
             <tbody>
@@ -53,7 +55,7 @@ export default async function Products({ params, searchParams }: { params: Promi
                 const cp = priceOn(pr, p.id, t)
                 const count = pr.filter(x => x.product_id === p.id).length
                 return (
-                  <tr key={p.id}>
+                  <tr key={p.id} data-status={p.active ? 'active' : 'inactive'}>
                     <td><b>{p.name}</b><br /><small className="mono">{p.code}</small>{(p.aliases ?? []).length ? <><br /><small>{(p.aliases as string[]).join('; ')}</small></> : null}</td>
                     <td>{p.pack ?? <span className="muted">—</span>}</td>
                     <td>{cp ? money(cp.nrv, cur) : <span className="muted">no price yet</span>}</td>
@@ -84,7 +86,7 @@ export default async function Products({ params, searchParams }: { params: Promi
                 )
               })}
             </tbody>
-          </table>
+          </table></>
         )}
       </div>
     </main>
