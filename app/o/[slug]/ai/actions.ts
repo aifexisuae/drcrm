@@ -112,3 +112,20 @@ export async function testAI(slug: string, formData: FormData) {
   if (!r.ok) back(path, 'error', `No model could answer. ${trail}`)
   back(path, 'ok', `${r.model} (${r.tier}) replied: ${(r.text ?? '').slice(0, 250)} | Trail: ${trail}`)
 }
+
+/** Moves a model one place up or down the chain. Priorities are renumbered 10, 20, 30… so ties never block a move. */
+export async function moveModel(slug: string, id: string, dir: 'up' | 'down') {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'ai.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data } = await sb.from('ai_model_configs').select('id').eq('org_id', org.id).order('priority').order('created_at')
+  const ids = (data ?? []).map(r => r.id as string)
+  const i = ids.indexOf(id), j = dir === 'up' ? i - 1 : i + 1
+  if (i < 0 || j < 0 || j >= ids.length) back(path, 'ok', 'Already at the end of the list.')
+  ;[ids[i], ids[j]] = [ids[j], ids[i]]
+  for (let n = 0; n < ids.length; n++) {
+    const { error } = await sb.from('ai_model_configs').update({ priority: (n + 1) * 10 }).eq('id', ids[n]).eq('org_id', org.id)
+    if (error) back(path, 'error', error.message)
+  }
+  back(path, 'ok', 'Order updated.')
+}
