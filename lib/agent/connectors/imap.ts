@@ -20,7 +20,7 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
   const validity = String(client.mailbox && typeof client.mailbox === 'object' ? client.mailbox.uidValidity : '0')
   const uidOf = (it: RemoteItem) => Number(it.externalId.split(':')[2])
 
-  return {
+  const self: Connector = {
     async list(limit) {
       // Today only (the default): the IMAP search works in whole days, so ask for yesterday onward and then keep only mail whose received date,
       // in the configured time zone, is today. Otherwise look back the configured number of days.
@@ -30,12 +30,15 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
       const today = dayOf(new Date())
       const since = new Date(Date.now() - (todayOnly ? 2 : cfg.lookback_days) * 86_400_000)
       const out: RemoteItem[] = []
+      let inWindow = 0, todayCount = 0, withFile = 0
       const uids = (await client.search({ since })) || []
       for (const uid of uids.slice(-200).reverse()) {
         if (out.length >= limit * 3) break
         const msg = await client.fetchOne(String(uid), { envelope: true, bodyStructure: true, internalDate: true }, { uid: true })
         if (!msg) continue
+        inWindow++
         if (todayOnly && (!msg.internalDate || dayOf(new Date(msg.internalDate)) !== today)) continue
+        todayCount++
         const from = msg.envelope?.from?.[0]
         const sender = from ? `${from.name ?? ''} <${from.address ?? ''}>`.trim() : null
         const walk = (node: any, path: string[] = []): void => {   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -45,8 +48,11 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
           if (!name || !STATEMENT_EXT.test(name) || !node.part) return
           out.push({ externalId: `imap:${validity}:${uid}:${node.part}`, filename: name, size: node.size ?? null, receivedAt: (msg.internalDate ? new Date(msg.internalDate) : null)?.toISOString() ?? null, sender, subject: msg.envelope?.subject ?? null, folder: cfg.mailbox })
         }
+        const before = out.length
         walk(msg.bodyStructure)
+        if (out.length > before) withFile++
       }
+      self.diag = `Mailbox ${cfg.mailbox}: ${(uids as number[]).length} message(s) in the date window, ${inWindow} read, ${todayOnly ? todayCount + ' received today (' + tz + '), ' : ''}${withFile} with a csv/xlsx/pdf attachment.`
       return out
     },
     async fetch(item): Promise<Fetched> {
@@ -61,6 +67,7 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
     async done(item) { if (cfg.mark_seen) await client.messageFlagsAdd(String(uidOf(item)), ['\\Seen'], { uid: true }) },
     async close() { lock.release(); await client.logout().catch(() => undefined) },
   }
+  return self
 }
 
 // kept so a message body can be parsed in a test or a later feature without another dependency

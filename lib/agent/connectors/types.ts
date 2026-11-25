@@ -9,6 +9,8 @@ export type Fetched = { buf: Buffer; contentType?: string }
 export interface Connector {
   /** Remote files that look like statements (csv, xlsx, pdf), newest first. Never downloads content. */
   list(limit: number): Promise<RemoteItem[]>
+  /** Set by list(): what the source looked at, so an empty result can be explained. */
+  diag?: string
   fetch(item: RemoteItem): Promise<Fetched>
   /** Called when a file was handled, so the source can mark it (for example mark an email as read). Optional. */
   done?(item: RemoteItem): Promise<void>

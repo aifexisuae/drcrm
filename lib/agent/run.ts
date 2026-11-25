@@ -176,8 +176,9 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
   // Push the next scheduled run out first so an overlapping scheduler tick cannot start it again.
   await admin.from('agent_sources').update({ next_run_at: nextRunAt(source.interval_minutes) }).eq('id', source.id)
 
-  const counts = { found: 0, handled: 0, staged: 0, extracted: 0, needs_review: 0, duplicates: 0, skipped: 0, failed: 0 }
+  const counts = { found: 0, staged: 0, extracted: 0, needs_review: 0, duplicates: 0, skipped: 0, failed: 0 }
   let fatal: string | null = null
+  let earlier = 0, earlierStatus = ''   // files seen before and left alone: reported in the message only, never written to agent_runs
   let conn: Awaited<ReturnType<typeof openConnector>> | null = null
   try {
     const ctx = await loadCtx(admin, source)
@@ -192,7 +193,8 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
     // An item handled before is skipped, UNLESS the statement it produced no longer exists (it was deleted): then it is fetched again.
     const gone = (k: { status: string; file: string | null }) => !k.file && ['staged', 'read', 'extracted', 'needs_review', 'duplicate'].includes(k.status)
     const todo = listed.filter(l => { const k = known.get(l.externalId); return !k || k.status === 'new' || gone(k) || (k.status === 'failed' && k.attempts < MAX_ATTEMPTS) }).slice(0, source.max_files_per_run)
-    counts.handled = listed.length - todo.length
+    earlier = listed.length - todo.length
+    if (earlier) earlierStatus = listed.filter(l => !todo.includes(l)).map(l => known.get(l.externalId)?.status ?? '?').join(', ')
 
     for (const it of todo) {
       if (Date.now() - started > TIME_BUDGET_MS) break          // the rest stays unseen and is picked up by the next run
@@ -203,7 +205,7 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
         const { data } = await admin.from('agent_items').insert({ org_id: source.org_id, source_id: source.id, run_id: run.id, external_id: it.externalId, filename: it.filename, size_bytes: it.size, sender: it.sender ?? null, subject: it.subject ?? null, received_at: it.receivedAt, attempts: 1 }).select('id').single()
         itemId = data?.id
       }
-      if (!itemId) continue
+      if (!itemId) { counts.failed++; continue }   // could not record the file: say so instead of silently doing nothing
       let o: Outcome
       let sha: string | null = null
       try {
@@ -234,7 +236,7 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
   await admin.from('agent_runs').update({ status, finished_at: new Date().toISOString(), error: fatal, ...counts }).eq('id', run.id)
   await admin.from('agent_sources').update({ last_run_at: new Date().toISOString(), last_status: status, last_error: fatal }).eq('id', source.id)
   await audit(admin, source.org_id, 'agent.run', 'agent_source', source.id, { trigger, status, ...counts, error: fatal })
-  return { ok: !fatal, runId: run.id, message: fatal ? `The run failed: ${fatal}` : `Found ${counts.found} file(s): ${counts.staged} staged, ${counts.extracted} extracted, ${counts.needs_review} need review, ${counts.duplicates} already had, ${counts.skipped} without a rule, ${counts.failed} failed.${counts.handled ? ` ${counts.handled} file(s) were already handled in an earlier run and were left alone.` : ''}${counts.found === 0 && conn?.diag ? ' ' + conn.diag : ''}` }
+  return { ok: !fatal, runId: run.id, message: fatal ? `The run failed: ${fatal}` : `Found ${counts.found} file(s): ${counts.staged} staged, ${counts.extracted} extracted, ${counts.needs_review} need review, ${counts.duplicates} already had, ${counts.skipped} without a rule, ${counts.failed} failed.${earlier ? ` ${earlier} file(s) were already handled in an earlier run and were left alone (earlier status: ${earlierStatus}).` : ''}${counts.found === 0 && conn?.diag ? ' ' + conn.diag : ''}` }
 }
 
 /** Connects and lists a few files without importing anything: used by the "Test connection" button. */
