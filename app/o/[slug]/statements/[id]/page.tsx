@@ -86,14 +86,18 @@ export default async function StatementDetail({ params, searchParams }: { params
   const missingSsF = stock ? missingSs(ssMap, file.value_basis) : []
 
   // Extracted lines.
-  let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, totals = { matched: 0, exception: 0, excluded: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
+  let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, prodOf: Record<string, { code: string; name: string; pack: string | null }> = {}, exOf: Record<string, { sug: string | null; conf: number | null; kind: string }> = {}, totals = { matched: 0, exception: 0, excluded: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
   if (extracted) {
     const [{ data: l }, { data: all }, { data: ph }] = await Promise.all([
-      ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity').eq('file_id', id).order('line_no').limit(300),
+      ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value').eq('file_id', id).order('line_no').limit(300),
       ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).limit(50000),
       pageAllWaves<any>((a, b) => ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id).order('id').range(a, b)).then(data => ({ data })),
     ])
     lines = l ?? []
+    const pids = [...new Set(lines.map(x => x.product_id).filter(Boolean))] as string[]
+    if (pids.length) { const { data: pr } = await ctx.sb.from('products').select('id,code,name,pack').eq('org_id', ctx.org.id).in('id', pids); for (const x of pr ?? []) prodOf[x.id] = { code: x.code, name: x.name, pack: x.pack } }
+    const lids = lines.map(x => x.id)
+    if (lids.length) { const { data: ex } = await ctx.sb.from('match_exceptions').select('line_id,suggested_pharmacy_id,confidence,kind').eq('org_id', ctx.org.id).in('line_id', lids); for (const x of ex ?? []) exOf[x.line_id] = { sug: x.suggested_pharmacy_id, conf: x.confidence === null ? null : Number(x.confidence), kind: x.kind } }
     for (const p of ph ?? []) phName[p.id] = p.registered_name
     for (const x of all ?? []) {
       if (x.match_status === 'matched') totals.matched++; else if (x.match_status === 'excluded') totals.excluded++; else totals.exception++
@@ -175,15 +179,25 @@ export default async function StatementDetail({ params, searchParams }: { params
             <div className="kpi"><span>Need review</span><b>{totals.exception}</b></div>
             <div className="kpi"><span>Net value</span><b>{money(totals.value, cur)}</b></div>
           </div>
+          <p className="sub" style={{ margin: '0 0 8px' }}><b>Distributor:</b> {dist?.name ?? '—'} · <b>Period:</b> {day(file.period_start)} to {day(file.period_end)}</p>
           {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
           <div className="card scroll">
             <table>
-              <thead><tr><th>Row</th><th>{stock ? 'Product' : 'Invoice'}</th>{stock ? <><th>Sale qty</th><th>Free qty</th></> : <th>Date</th>}<th>Type</th><th>Name on statement</th><th>Pharmacy</th><th>Value</th><th>Match</th></tr></thead>
+              <thead><tr><th>Row</th><th>{stock ? 'Product' : 'Invoice'}</th>{stock ? <><th>Sale qty</th><th>Free qty</th></> : <th>Date</th>}<th>Type</th><th>Name on statement</th><th>Pharmacy (our master)</th>{stock && <th>Product (our master)</th>}{stock && <th>Price check</th>}<th>Value</th><th>Match</th></tr></thead>
               <tbody>
                 {lines.map(l => (
                   <tr key={l.id}>
                     <td>{l.line_no}</td><td>{stock ? l.sku : l.invoice_ref}{!stock && l.line_ref !== '1' ? <><br /><small>{l.line_ref}</small></> : null}</td>{stock ? <><td>{Number(l.quantity ?? 0)}</td><td>{Number(l.free_quantity ?? 0)}</td></> : <td>{day(l.txn_date)}</td>}
-                    <td>{l.doc_type.replace('_', ' ')}</td><td>{l.pharmacy_name_raw}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : '—'}</td>
+                    <td>{l.doc_type.replace('_', ' ')}</td><td>{l.pharmacy_name_raw}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close pharmacy' : '—'}</small>}</td>
+                    {stock && <td>{l.product_id && prodOf[l.product_id] ? <>{prodOf[l.product_id].code}<br /><small>{prodOf[l.product_id].name}{prodOf[l.product_id].pack ? ` · ${prodOf[l.product_id].pack}` : ''}</small></> : <small>not matched</small>}</td>}
+                    {stock && (() => {
+                      const q = Number(l.quantity ?? 0), ptrTotal = l.ptr_value === null || l.ptr_value === undefined ? null : Number(l.ptr_value)
+                      if (file.value_basis !== 'statement') return <td><small>value taken from our price list ({String(file.value_basis).toUpperCase()}), so there is no printed price to compare</small></td>
+                      if (!q || !ptrTotal || Number(l.value) <= 0) return <td><small>can’t check</small></td>
+                      const unit = Number(l.value) / q, ptr = ptrTotal / q, d = Math.abs(unit - ptr) / ptr * 100
+                      const band = d <= 2 ? ['green', 'price strong'] : d <= 5 ? ['amber', 'acceptable'] : d <= 10 ? ['amber', 'review'] : ['red', 'exception']
+                      return <td><span className={`chip ${band[0]}`}>{band[1]}</span><br /><small>{money(unit, cur)} vs PTR {money(ptr, cur)} ({d.toFixed(1)}% off)</small></td>
+                    })()}
                     <td>{money(l.value, cur)}</td>
                     <td><span className={mchip(l.match_status)}>{l.match_status}</span>{l.match_method ? <><br /><small>{l.match_method}{l.match_confidence ? ` ${Number(l.match_confidence)}%` : ''}</small></> : null}</td>
                   </tr>
