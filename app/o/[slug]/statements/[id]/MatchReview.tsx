@@ -53,7 +53,7 @@ export function MatchReview({ slug, fileId, a, products, saved, currency, canSav
             {toConfirm.length === 0 ? <p className="sub">All products recognised.</p> : <>
               <p className="sub">The distributor uses its own item codes and short names. Each suggestion is based on the name and on the unit price (value ÷ quantity).</p>
               <div className="scroll"><table className="mt">
-                <thead><tr><th>On the statement</th><th>Sold</th><th>Name match</th><th>Price check</th><th>Nemus product</th><th>Decision</th></tr></thead>
+                <thead><tr><th>On the statement</th><th>Sold</th><th>Name match</th><th>Price check</th><th>Score / size</th><th>Nemus product</th><th>Decision</th></tr></thead>
                 <tbody>
                   {toConfirm.map((x, i) => {
                     const s = sv('product', pKey(x))
@@ -66,6 +66,11 @@ export function MatchReview({ slug, fileId, a, products, saved, currency, canSav
                         <td>{x.item.qty}<br /><small>{x.unit !== null ? `${money(x.unit, currency)} each` : 'no value printed'}</small></td>
                         <td>{x.product ? <><Pct v={x.nameScore * 100} label="How alike the names are" /><br /><small>{x.product.code}</small></> : <small>none</small>}</td>
                         <td>{x.priceDiffPct === null ? <small>can’t check</small> : <><span className={`chip ${x.priceDiffPct <= 1 ? 'green' : x.priceDiffPct <= 5 ? 'amber' : 'red'}`}>{x.priceDiffPct <= 1 ? 'agrees' : `${x.priceDiffPct}% off`}</span><br /><small>PTR {x.ptr !== null ? money(x.ptr, currency) : '—'}</small></>}</td>
+                        <td>{x.score === undefined ? <small>—</small> : <>
+                          <b>{x.score}</b><small>/100</small>{' '}<span className={`chip ${x.priceBand === 'strong' ? 'green' : x.priceBand === 'ok' ? 'amber' : x.priceBand === 'none' ? '' : 'red'}`}>{x.priceBand === 'strong' ? 'price strong' : x.priceBand === 'ok' ? 'price acceptable' : x.priceBand === 'review' ? 'price: review' : x.priceBand === 'exception' ? 'price exception' : 'no price'}</span><br />
+                          <small>{x.pack === 'match' ? 'size matches' : x.pack === 'conflict' ? 'SIZE DIFFERS' : 'size not printed'}</small>
+                          {x.alternatives && x.alternatives.length > 0 && <details><summary><small>Other candidates</small></summary>{x.alternatives.map(a => <small key={a.code} style={{ display: 'block' }}>{a.code} · {a.name} · {a.score}{a.priceDiffPct !== null ? ` · ${a.priceDiffPct}% off` : ''}</small>)}</details>}
+                        </>}</td>
                         <td>
                           {applied ? <span className="chip green">Applied to master data</span> : <>
                             <select className="fld" name={`p_${i}`} defaultValue={pre} disabled={!canSave}>

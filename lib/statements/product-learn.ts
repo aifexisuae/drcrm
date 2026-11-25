@@ -14,6 +14,9 @@ export type Proposal = {
   confidence: Confidence; reason: string
   /** 0-100 weighted score (name 45 / price 40 / pack 15) and the pack check, for the review screen. */
   score?: number; pack?: 'none' | 'match' | 'conflict'
+  /** Price band against the price list, and the next-best products, so a person can see why this one won. */
+  priceBand?: 'strong' | 'ok' | 'review' | 'exception' | 'none'
+  alternatives?: { code: string; name: string; score: number; priceDiffPct: number | null }[]
 }
 
 export const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -91,7 +94,7 @@ export function propose(item: Unknown, products: ProductRef[], prices: PriceRow[
     if (same.length === 1) return { item, unit, product: same[0].p, ptr: same[0].pr!.ptr, nameScore: 0, priceDiffPct: 0, confidence: 'check', reason: 'Only product with exactly this unit price, but the names differ.', score: 0 }
   }
   if (!best) return { item, unit, product: null, ptr: null, nameScore: 0, priceDiffPct: null, confidence: 'check', reason: 'No product in the list has a similar name.' }
-  const base = { item, unit, product: best.p, ptr: best.ptr, nameScore: Math.round(best.ns * 100) / 100, priceDiffPct: best.diff === null ? null : Math.round(best.diff * 10) / 10, score: best.score, pack: best.pack }
+  const base = { item, unit, product: best.p, ptr: best.ptr, nameScore: Math.round(best.ns * 100) / 100, priceDiffPct: best.diff === null ? null : Math.round(best.diff * 10) / 10, score: best.score, pack: best.pack, priceBand: best.band as Proposal['priceBand'], alternatives: cands.slice(1, 4).map(c => ({ code: c.p.code, name: c.p.name, score: c.score, priceDiffPct: c.diff === null ? null : Math.round(c.diff * 10) / 10 })) }
   const runner = cands[1]
   const lead = runner ? best.score - runner.score : 100
   if (best.pack === 'conflict') return { ...base, confidence: 'check', reason: `Printed size differs from ${best.p.code} (${best.p.pack ?? best.p.name}); a person must confirm the pack.` }
