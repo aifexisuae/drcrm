@@ -33,6 +33,22 @@ describe('exact matching', () => {
   })
 })
 
+describe('chemist ranking', () => {
+  const P = (id: string, name: string) => ({ id, registered_name: name, trading_name: null, tax_id: null, address: null, active: true }) as never
+  const masters = [P('a', 'Balaji Medical'), P('b', 'Balaji Medicals'), P('c', 'Balaji Medical Centre')]
+  const raw = 'BALAJI MEDICAL CENTER ( M/ LAYOUT ) MAHALAKSHMI LAYOUT 008016'
+  it('ranks the longer name that fits above a shorter one that is only its beginning', () => {
+    const c = chemistCandidates(masters, raw)
+    expect(c[0].name).toBe('Balaji Medical Centre')
+    expect(c[0].score).toBeGreaterThan(c.find(x => x.name === 'Balaji Medical')!.score)
+  })
+  it('treats medical/medicals and center/centre as spelling variants, not as a poor match', () => {
+    const c = chemistCandidates(masters, raw)
+    expect(c.find(x => x.name === 'Balaji Medicals')!.score).toBeGreaterThan(85)
+    expect(c[0].score).toBeGreaterThan(90)
+  })
+})
+
 describe('analyse', () => {
   const rows = [['Chemist', 'Code', 'Product', 'Qty', 'Value'], ['SRI RAM MEDICALS JAYANAGAR 104522', 'X1', 'MYSTERY', '2', '100'], ['GANESH MEDICALS RAJAJINAGAR 004056', 'X1', 'MYSTERY', '1', '50']]
   const map = { pharmacy_name: 0, product_code: 1, product: 2, sale_qty: 3, value: 4 }

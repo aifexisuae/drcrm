@@ -25,6 +25,8 @@ export type Analysis = {
 
 const strip = (raw: string) => raw.replace(/(?:^|\s)[A-Za-z]{0,3}\d{3,9}\s*$/, '').trim()
 
+const canon = (w: string) => { let x = w.replace(/centre$/, 'center'); if (x.length > 4 && x.endsWith('s')) x = x.slice(0, -1); return x }
+
 /** How well a master pharmacy fits a printed "NAME ADDRESS CODE" string. Statements often glue the address on after the name, so a master name found
  *  at the START of the printed text counts as a strong match, which plain whole-string similarity would punish. */
 export function chemistScore(raw: string, p: Pharmacy): { score: number; why: string } {
@@ -37,9 +39,21 @@ export function chemistScore(raw: string, p: Pharmacy): { score: number; why: st
     const s = Math.min(88, similarity(text, n))
     if (s > best) { best = s; why = 'similar name' }
     const nt = normName(n).split(' ').filter(Boolean)
-    if (nt.length >= 2 && nt.every((w, i) => rt[i] === w)) {
-      const lead = 92 + (p.address ? Math.min(6, addressSimilarity(text, p.address) / 16) : 0)
-      if (lead > best) { best = lead; why = 'name found at the start' }
+    // The master name found at the START of the printed text. Spelling variants count (center/centre, medical/medicals, small typos), and a longer
+    // name that fits is a better answer than a shorter one that is merely its beginning ("Balaji Medical Centre" over "Balaji Medical").
+    if (nt.length >= 2 && nt.length <= rt.length) {
+      let variants = 0
+      const same = nt.every((w, i) => {
+        if (rt[i] === w) return true
+        const a = canon(rt[i]), b = canon(w)
+        if (a === b) { variants++; return true }
+        if (a.length >= 5 && b.length >= 5 && similarity(a, b) >= 85) { variants++; return true }
+        return false
+      })
+      if (same) {
+        const lead = 92 + Math.min(4, nt.length - 2) - 0.5 * variants + (p.address ? Math.min(6, addressSimilarity(text, p.address) / 16) : 0)
+        if (lead > best) { best = lead; why = variants ? 'name found at the start (spelling variant)' : 'name found at the start' }
+      }
     }
   }
   if (p.address) {
@@ -68,7 +82,7 @@ export function chemistCandidates(source: Pharmacy[] | CandidateIndex, raw: stri
     .filter(c => c.score >= 40)
     .sort((a, b) => b.score - a.score)
     .slice(0, k)
-  if (out[0]) out[0].strong = (out[0].why.includes('address') || out[0].why === 'name found at the start') && (out.length < 2 || out[1].score < out[0].score - 3)
+  if (out[0]) out[0].strong = (out[0].why.includes('address') || out[0].why.startsWith('name found at the start')) && (out.length < 2 || out[1].score < out[0].score - 3)
   return out
 }
 
