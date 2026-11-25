@@ -155,6 +155,8 @@ export default async function Source({ params, searchParams }: { params: Promise
                 <label className="lbl">User name<input className="fld" name="user" defaultValue={cfg.user ?? ''} placeholder="statements@yourdomain.com" /></label>
                 <label className="lbl">Mailbox folder<input className="fld" name="mailbox" defaultValue={cfg.mailbox ?? 'INBOX'} /></label>
                 <label className="lbl">Look back (days)<input className="fld" name="lookback_days" type="number" min={1} max={60} defaultValue={cfg.lookback_days ?? 14} /></label>
+                <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" name="today_only" defaultChecked={cfg.today_only !== false} /> Only mail received today (ignores “look back”)</label>
+                <label className="lbl">Time zone for “today”<input className="fld" name="timezone" defaultValue={cfg.timezone ?? 'Asia/Dubai'} placeholder="Asia/Dubai" /></label>
                 <label className="lbl">Encrypted connection<select className="fld" name="secure" defaultValue={cfg.secure === false ? 'off' : 'on'}><option value="on">Yes (recommended)</option><option value="off">No</option></select></label>
                 <label className="lbl">Mark emails as read when handled<select className="fld" name="mark_seen" defaultValue={cfg.mark_seen ? 'on' : 'off'}><option value="off">No</option><option value="on">Yes</option></select></label>
               </div>

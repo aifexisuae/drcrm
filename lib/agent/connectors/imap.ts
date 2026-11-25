@@ -6,7 +6,7 @@ import { simpleParser } from 'mailparser'
 import type { RemoteItem } from '../rules'
 import { MAX_FETCH_BYTES, STATEMENT_EXT, type Connector, type Fetched, type Secret } from './types'
 
-type Cfg = { host: string; port: number; user: string; mailbox: string; secure: boolean; lookback_days: number; mark_seen: boolean }
+type Cfg = { host: string; port: number; user: string; mailbox: string; secure: boolean; lookback_days: number; mark_seen: boolean; today_only?: boolean; timezone?: string }
 
 /** Reads statement attachments from a mailbox. Identity of an attachment: mailbox + UID validity + UID + attachment part. */
 export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector> {
@@ -22,13 +22,20 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
 
   return {
     async list(limit) {
-      const since = new Date(Date.now() - cfg.lookback_days * 86_400_000)
+      // Today only (the default): the IMAP search works in whole days, so ask for yesterday onward and then keep only mail whose received date,
+      // in the configured time zone, is today. Otherwise look back the configured number of days.
+      const todayOnly = cfg.today_only !== false
+      const tz = cfg.timezone || 'Asia/Dubai'
+      const dayOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d)
+      const today = dayOf(new Date())
+      const since = new Date(Date.now() - (todayOnly ? 2 : cfg.lookback_days) * 86_400_000)
       const out: RemoteItem[] = []
       const uids = (await client.search({ since })) || []
       for (const uid of uids.slice(-200).reverse()) {
         if (out.length >= limit * 3) break
         const msg = await client.fetchOne(String(uid), { envelope: true, bodyStructure: true, internalDate: true }, { uid: true })
         if (!msg) continue
+        if (todayOnly && (!msg.internalDate || dayOf(new Date(msg.internalDate)) !== today)) continue
         const from = msg.envelope?.from?.[0]
         const sender = from ? `${from.name ?? ''} <${from.address ?? ''}>`.trim() : null
         const walk = (node: any, path: string[] = []): void => {   // eslint-disable-line @typescript-eslint/no-explicit-any

@@ -92,7 +92,7 @@ describe('autonomy and schedule', () => {
 describe('source settings', () => {
   it('accepts a mailbox and fills the defaults', () => {
     const r = cleanConfig('imap', { host: 'imap.gmail.com', user: 'statements@x.com' })
-    expect(r).toEqual({ ok: true, config: { host: 'imap.gmail.com', port: 993, user: 'statements@x.com', mailbox: 'INBOX', secure: true, lookback_days: 14, mark_seen: false } })
+    expect(r).toEqual({ ok: true, config: { host: 'imap.gmail.com', port: 993, user: 'statements@x.com', mailbox: 'INBOX', secure: true, lookback_days: 14, today_only: false, timezone: 'Asia/Dubai', mark_seen: false } })
   })
   it('refuses private or local hosts, bad ports and missing users', () => {
     for (const host of ['localhost', '10.0.0.5', '169.254.169.254', '192.168.1.1', '127.0.0.1', 'db.internal', 'x y']) expect(cleanConfig('imap', { host, user: 'u' }).ok).toBe(false)

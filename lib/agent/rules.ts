@@ -167,6 +167,7 @@ export const SOURCE_LABEL: Record<SourceType, string> = { imap: 'Email inbox (IM
 
 const host = (s: string) => /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/.test(s) && !isBlockedName(s) && (!isIP(s) || isPublicAddress(s))
 /** Validates the non-secret settings of a source and returns them cleaned, or the reason they are not acceptable. */
+const okZone = (z: string) => { try { new Intl.DateTimeFormat('en-CA', { timeZone: z }); return !!z } catch { return false } }
 export function cleanConfig(type: SourceType, raw: Record<string, string | undefined>): { ok: true; config: Record<string, string | number | boolean> } | { ok: false; error: string } {
   const g = (k: string) => (raw[k] ?? '').trim()
   if (type === 'imap') {
@@ -174,7 +175,7 @@ export function cleanConfig(type: SourceType, raw: Record<string, string | undef
     const port = g('port') ? Number(g('port')) : 993
     if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: 'The port must be a number from 1 to 65535.' }
     if (!g('user')) return { ok: false, error: 'Enter the mailbox user name.' }
-    return { ok: true, config: { host: g('host'), port, user: g('user'), mailbox: g('mailbox') || 'INBOX', secure: raw.secure !== 'off', lookback_days: Math.min(60, Math.max(1, Number(g('lookback_days')) || 14)), mark_seen: raw.mark_seen === 'on' } }
+    return { ok: true, config: { host: g('host'), port, user: g('user'), mailbox: g('mailbox') || 'INBOX', secure: raw.secure !== 'off', lookback_days: Math.min(60, Math.max(1, Number(g('lookback_days')) || 14)), today_only: raw.today_only === 'on', timezone: okZone(g('timezone')) ? g('timezone') : 'Asia/Dubai', mark_seen: raw.mark_seen === 'on' } }
   }
   if (type === 'sftp') {
     if (!host(g('host'))) return { ok: false, error: 'Enter the SFTP server’s public host name.' }
