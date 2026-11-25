@@ -176,7 +176,7 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
   // Push the next scheduled run out first so an overlapping scheduler tick cannot start it again.
   await admin.from('agent_sources').update({ next_run_at: nextRunAt(source.interval_minutes) }).eq('id', source.id)
 
-  const counts = { found: 0, staged: 0, extracted: 0, needs_review: 0, duplicates: 0, skipped: 0, failed: 0 }
+  const counts = { found: 0, handled: 0, staged: 0, extracted: 0, needs_review: 0, duplicates: 0, skipped: 0, failed: 0 }
   let fatal: string | null = null
   let conn: Awaited<ReturnType<typeof openConnector>> | null = null
   try {
@@ -184,12 +184,15 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
     conn = await openConnector(source.type, source.config, await secretOf(admin, source))
     const listed = await conn.list(source.max_files_per_run)
     counts.found = listed.length
-    const known = new Map<string, { id: string; status: string; attempts: number }>()
+    const known = new Map<string, { id: string; status: string; attempts: number; file: string | null }>()
     for (let i = 0; i < listed.length; i += 100) {
-      const { data } = await admin.from('agent_items').select('id,external_id,status,attempts').eq('source_id', source.id).in('external_id', listed.slice(i, i + 100).map(l => l.externalId))
-      for (const k of data ?? []) known.set(k.external_id, { id: k.id, status: k.status, attempts: k.attempts })
+      const { data } = await admin.from('agent_items').select('id,external_id,status,attempts,statement_file_id').eq('source_id', source.id).in('external_id', listed.slice(i, i + 100).map(l => l.externalId))
+      for (const k of data ?? []) known.set(k.external_id, { id: k.id, status: k.status, attempts: k.attempts, file: k.statement_file_id ?? null })
     }
-    const todo = listed.filter(l => { const k = known.get(l.externalId); return !k || k.status === 'new' || (k.status === 'failed' && k.attempts < MAX_ATTEMPTS) }).slice(0, source.max_files_per_run)
+    // An item handled before is skipped, UNLESS the statement it produced no longer exists (it was deleted): then it is fetched again.
+    const gone = (k: { status: string; file: string | null }) => !k.file && ['staged', 'read', 'extracted', 'needs_review', 'duplicate'].includes(k.status)
+    const todo = listed.filter(l => { const k = known.get(l.externalId); return !k || k.status === 'new' || gone(k) || (k.status === 'failed' && k.attempts < MAX_ATTEMPTS) }).slice(0, source.max_files_per_run)
+    counts.handled = listed.length - todo.length
 
     for (const it of todo) {
       if (Date.now() - started > TIME_BUDGET_MS) break          // the rest stays unseen and is picked up by the next run
@@ -231,7 +234,7 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
   await admin.from('agent_runs').update({ status, finished_at: new Date().toISOString(), error: fatal, ...counts }).eq('id', run.id)
   await admin.from('agent_sources').update({ last_run_at: new Date().toISOString(), last_status: status, last_error: fatal }).eq('id', source.id)
   await audit(admin, source.org_id, 'agent.run', 'agent_source', source.id, { trigger, status, ...counts, error: fatal })
-  return { ok: !fatal, runId: run.id, message: fatal ? `The run failed: ${fatal}` : `Found ${counts.found} file(s): ${counts.staged} staged, ${counts.extracted} extracted, ${counts.needs_review} need review, ${counts.duplicates} already had, ${counts.skipped} without a rule, ${counts.failed} failed.` }
+  return { ok: !fatal, runId: run.id, message: fatal ? `The run failed: ${fatal}` : `Found ${counts.found} file(s): ${counts.staged} staged, ${counts.extracted} extracted, ${counts.needs_review} need review, ${counts.duplicates} already had, ${counts.skipped} without a rule, ${counts.failed} failed.${counts.handled ? ` ${counts.handled} file(s) were already handled in an earlier run and were left alone.` : ''}${counts.found === 0 && conn?.diag ? ' ' + conn.diag : ''}` }
 }
 
 /** Connects and lists a few files without importing anything: used by the "Test connection" button. */
