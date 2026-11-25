@@ -22,7 +22,7 @@ function Decide({ name, value, disabled }: { name: string; value: string; disabl
   )
 }
 
-export function MatchReview({ slug, fileId, a, products, saved, currency, canSave }: { slug: string; fileId: string; a: Analysis; products: Prod[]; saved: Saved; currency: string; canSave: boolean }) {
+export function MatchReview({ slug, fileId, distributor, a, products, saved, currency, canSave }: { slug: string; fileId: string; distributor: string; a: Analysis; products: Prod[]; saved: Saved; currency: string; canSave: boolean }) {
   const p = a.products, c = a.chemists
   const toConfirm = p.proposals
   const chemTodo = c.rows.filter(r => r.status !== 'matched')
@@ -34,12 +34,13 @@ export function MatchReview({ slug, fileId, a, products, saved, currency, canSav
   const cDone = count('chemist', 'accepted') + count('chemist', 'rejected') + count('chemist', 'applied')
   const acceptedTotal = count('product', 'accepted') + count('chemist', 'accepted')
   const act = (mode: 'save' | 'accept_all' | 'reject_all' | 'reset' | 'apply') => reviewAction.bind(null, slug, fileId, mode)
-  const nothing = !toConfirm.length && !chemTodo.length
+  const nothing = !toConfirm.length && !chemTodo.length && !p.recognised.length
   return (
     <form className="card review" action={act('save')}>
       <div className="review-head">
         <div><h2>Match review</h2><p className="sub">How the app understood this statement. Percentages show how sure it is. Your choices are kept as a draft: nothing in your master data changes until you press “Apply accepted matches”.</p></div>
       </div>
+      <p className="sub" style={{ margin: '0 0 10px' }}><b>Distributor:</b> {distributor || '—'} · <b>Chemists:</b> {c.matched} matched, {c.review} to confirm, {c.none} not in master · <b>Products:</b> {p.known} of {p.total} recognised, {toConfirm.length} to confirm</p>
       <div className="mtiles">
         <div className="mtile"><span>Products</span><b>{p.known}<small> of {p.total} recognised</small></b><div className="bar"><i style={{ width: `${share(p.known, p.total)}%` }} /></div><em>{toConfirm.length ? `${toConfirm.length} to confirm` : 'all recognised'}</em></div>
         <div className="mtile"><span>Chemists matched</span><b>{c.matched}<small> of {c.total}</small></b><div className="bar"><i style={{ width: `${share(c.matched, c.total)}%` }} /></div><em>by code, name or alias</em></div>
@@ -48,7 +49,7 @@ export function MatchReview({ slug, fileId, a, products, saved, currency, canSav
       </div>
 
       {nothing ? <p className="sub">Everything on this statement was recognised. You can extract now.</p> : (
-        <Tabs initial={toConfirm.length === 0 && chemTodo.length > 0 ? 1 : 0} tabs={[
+        <Tabs initial={toConfirm.length ? 0 : chemTodo.length ? 1 : 2} tabs={[
           { label: <>Products to confirm <span className="chip amber">{pDone}/{toConfirm.length}</span></>, content: (<div>
             {toConfirm.length === 0 ? <p className="sub">All products recognised.</p> : <>
               <p className="sub">The distributor uses its own item codes and short names. Each suggestion is based on the name and on the unit price (value ÷ quantity).</p>
@@ -112,8 +113,16 @@ export function MatchReview({ slug, fileId, a, products, saved, currency, canSav
                   })}
                 </tbody>
               </table></div></>}</div>) },
-          { label: <>Matched <span className="chip green">{auto.length}</span></>, content: (<div>
-            <p className="sub">{auto.length} chemist(s) already matched automatically. Nothing to do here.</p>
+          { label: <>Matched <span className="chip green">{auto.length + p.recognised.length}</span></>, content: (<div>
+            <p className="sub"><b>Products ({p.recognised.length}).</b> Printed product → our product, how it was recognised, and whether unit price and size agree. Lowest score first: check those.</p>
+            <div className="scroll"><table className="mt"><thead><tr><th>On the statement</th><th>Our product</th><th>Recognised by</th><th>Unit price vs PTR</th><th>Size</th><th>Score</th></tr></thead><tbody>{p.recognised.map((r, i) => (
+              <tr key={i}><td><b>{r.name}</b><br /><small className="mono">{r.code || 'no code'}</small></td>
+                <td>{r.product.code} · {r.product.name}</td>
+                <td><span className="chip green">{r.by}</span></td>
+                <td>{r.priceDiffPct === null ? <small>can’t check</small> : <><span className={`chip ${r.priceBand === 'strong' ? 'green' : r.priceBand === 'ok' ? 'amber' : 'red'}`}>{r.priceBand === 'strong' ? 'agrees' : `${r.priceDiffPct}% off`}</span> <small>{r.unit !== null ? money(r.unit, currency) : ''} vs {r.ptr !== null ? money(r.ptr, currency) : '—'}</small></>}</td>
+                <td><small>{r.pack === 'match' ? 'matches' : r.pack === 'conflict' ? 'DIFFERS' : 'not printed'}</small></td>
+                <td><b>{r.score}</b><small>/100</small></td></tr>))}</tbody></table></div>
+            <p className="sub" style={{ marginTop: 16 }}><b>Chemists ({auto.length}).</b> Already matched automatically. Nothing to do here.</p>
             <div className="scroll"><table className="mt"><tbody>{auto.slice(0, 300).map((r, i) => <tr key={i}><td>{r.raw}</td><td><span className="chip green">{r.method}</span></td></tr>)}</tbody></table></div></div>) },
         ]} />
       )}

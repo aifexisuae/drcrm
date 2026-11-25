@@ -2,8 +2,9 @@
 // Products are tied to the product list by name AND unit price; chemists by the distributor's code, tax ID, name and address.
 // Every proposal carries a percentage and the evidence behind it. Pure functions (no framework or database imports).
 import { addressSimilarity, buildIndex, coreTokens, matchExact, normName, similarity, trailingCode, type Alias, type DistCode, type Pharmacy } from './match'
-import { collectUnknown, proposeAll, type Proposal } from './product-learn'
-import { buildProductIndex, type PriceRow, type ProductRef, type SsMap } from './stocksale'
+import { collectUnknown, proposeAll, nameScore, type Proposal } from './product-learn'
+import { scoreCandidate } from './product-score'
+import { buildProductIndex, priceOn, type PriceRow, type ProductRef, type SsMap } from './stocksale'
 
 export type Candidate = { id: string; name: string; address: string | null; score: number; why: string; /** Safe to preselect: the name is found at the start of the printed text (or the address agrees) and no other pharmacy fits as well. */ strong?: boolean }
 export type ChemistRow = {
@@ -11,8 +12,14 @@ export type ChemistRow = {
   status: 'matched' | 'review' | 'none'; method: string | null; matchedId: string | null
   candidates: Candidate[]
 }
+/** A printed product the app already knew: which of our products it is, how it was recognised, and whether price and size agree. */
+export type RecognisedRow = {
+  code: string; name: string; qty: number; value: number; unit: number | null
+  product: { id: string; code: string; name: string; pack: string | null }; by: 'code' | 'name or alias'
+  ptr: number | null; priceDiffPct: number | null; priceBand: 'strong' | 'ok' | 'review' | 'exception' | 'none'; pack: 'none' | 'match' | 'conflict'; score: number
+}
 export type Analysis = {
-  products: { known: number; total: number; proposals: Proposal[] }
+  products: { known: number; total: number; proposals: Proposal[]; recognised: RecognisedRow[] }
   chemists: { total: number; matched: number; review: number; none: number; rows: ChemistRow[] }
 }
 
@@ -79,6 +86,7 @@ export function analyse(o: {
   const known = (code: string, name: string, pack: string) => !!((code ? pidx.find(code) : null) ?? pidx.find(name, pack || null))
   const unknown = collectUnknown({ rows, headerIdx, map, known })
   const seen = new Set<string>()
+  const rec = new Map<string, RecognisedRow>()
   let total = 0
   for (let i = headerIdx + 1; i < rows.length; i++) {
     const r = rows[i]; if (!r) continue
@@ -86,6 +94,25 @@ export function analyse(o: {
     const k = `${cell(r, map.product_code)}|${name}`.toLowerCase(); if (seen.has(k)) continue
     if (num(cell(r, map.sale_qty)) === 0) continue
     seen.add(k); total++
+    const code = cell(r, map.product_code)
+    const byCode = code ? pidx.find(code) : null
+    const pid = byCode ?? pidx.find(name, cell(r, map.pack) || null)
+    if (pid) {
+      const prod = o.products.find(x => x.id === pid)
+      if (prod) {
+        const x = rec.get(k) ?? { code, name, qty: 0, value: 0, unit: null, product: { id: prod.id, code: prod.code, name: prod.name, pack: prod.pack }, by: byCode ? 'code' : 'name or alias', ptr: null, priceDiffPct: null, priceBand: 'none', pack: 'none', score: 0 } as RecognisedRow
+        x.qty += num(cell(r, map.sale_qty)); x.value += num(cell(r, map.value)); rec.set(k, x)
+      }
+    }
+  }
+  for (const x of rec.values()) {
+    x.unit = x.qty > 0 && x.value > 0 ? x.value / x.qty : null
+    const pr = priceOn(o.prices, x.product.id, o.periodEnd)
+    x.ptr = pr?.ptr ?? null
+    const diff = x.unit !== null && pr ? Math.abs(x.unit - pr.ptr) / pr.ptr * 100 : null
+    x.priceDiffPct = diff === null ? null : Math.round(diff * 10) / 10
+    const sc = scoreCandidate({ nameEvidence: Math.max(nameScore(x.name, x.product.name), x.by === 'code' ? 1 : 0.97), diffPct: diff, printedPack: `${x.name}`, productPack: `${x.product.pack ?? ''} ${x.product.name}` })
+    x.priceBand = sc.priceBand; x.pack = sc.pack; x.score = sc.score
   }
   const proposals = proposeAll(unknown, o.products, o.prices, o.periodEnd)
 
@@ -115,5 +142,5 @@ export function analyse(o: {
   for (const r of out) if (r.candidates[0]?.strong && (strongBy.get(r.candidates[0].id) ?? 0) > 1) r.candidates[0].strong = false
   const order = { review: 0, none: 1, matched: 2 }
   out.sort((x, y) => order[x.status] - order[y.status] || (y.candidates[0]?.score ?? 0) - (x.candidates[0]?.score ?? 0) || x.raw.localeCompare(y.raw))
-  return { products: { known: total - unknown.length, total, proposals }, chemists: { total: agg.size, matched, review, none, rows: out } }
+  return { products: { known: total - unknown.length, total, proposals, recognised: [...rec.values()].sort((a, b) => a.score - b.score) }, chemists: { total: agg.size, matched, review, none, rows: out } }
 }

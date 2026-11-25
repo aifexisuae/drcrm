@@ -124,7 +124,7 @@ export default async function StatementDetail({ params, searchParams }: { params
       )}
 
       {canExtract && readError && <div className="flash error" role="alert">{readError}</div>}
-      {review && <MatchReview slug={slug} fileId={id} a={review} products={reviewProducts} saved={saved} currency={cur} canSave={can(ctx, 'statements.upload')} />}
+      {review && <MatchReview slug={slug} fileId={id} distributor={dist?.name ?? ''} a={review} products={reviewProducts} saved={saved} currency={cur} canSave={can(ctx, 'statements.upload')} />}
       {canExtract && !readError && (
         <form className="card" action={extractStatement.bind(null, slug, id)}>
           <h2>Confirm the columns</h2>

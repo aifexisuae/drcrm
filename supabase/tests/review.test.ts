@@ -43,6 +43,13 @@ describe('analyse', () => {
     expect(a.products.proposals).toHaveLength(1)
     expect(a.products.proposals[0].product?.code).toBe('F1')
   })
+  it('lists products it already recognised, with how, price and size', () => {
+    const a = analyse({ ...base, products: [{ id: 'p9', code: 'F9', name: 'SLC ACNE GEL 30GM', pack: '30g', aliases: ['X1'] }], prices: [{ product_id: 'p9', valid_from: '2026-04-01', nrv: 1, ptr: 50 }], codes: [] })
+    expect(a.products.known).toBe(1)
+    expect(a.products.recognised).toHaveLength(1)
+    expect(a.products.recognised[0]).toMatchObject({ by: 'code', priceBand: 'strong', pack: 'none' })
+    expect(a.products.recognised[0].product.code).toBe('F9')
+  })
   it('puts chemists that need a decision first', () => {
     const a = analyse({ ...base, codes: [] })
     expect(a.chemists.rows[0].status).not.toBe('matched')
