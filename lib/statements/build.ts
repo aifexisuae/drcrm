@@ -10,7 +10,7 @@ export function buildRows(opts: {
   const { lines, idx, threshold, orgId, currency, file, newId } = opts
   const lineRows: Record<string, unknown>[] = []
   const exceptions: Record<string, unknown>[] = []
-  const counts = { matched: 0, exception: 0 }
+  const counts = { matched: 0, exception: 0, floating: 0 }
   for (const l of lines) {
     const id = newId()
     const m = matchPharmacy(idx, l.pharmacy_name_raw, l.pharmacy_tax_id_raw, threshold, l.pharmacy_address_raw, file.distributor_id)
@@ -23,9 +23,11 @@ export function buildRows(opts: {
       pharmacy_id: m.status === 'matched' ? m.pharmacyId : null,
       match_method: m.status === 'matched' ? m.method : null,
       match_confidence: m.confidence ?? null,
-      match_status: m.status === 'matched' ? 'matched' : 'exception',
+      // A chemist nothing in the master resembles is a floating sale, not an exception. Doubtful or ambiguous matches still go to review.
+      match_status: m.status === 'matched' ? 'matched' : m.kind === 'unmatched' ? 'floating' : 'exception',
     })
     if (m.status === 'matched') counts.matched++
+    else if (m.kind === 'unmatched') counts.floating++
     else {
       counts.exception++
       exceptions.push({ org_id: orgId, line_id: id, kind: m.kind, suggested_pharmacy_id: m.suggestedPharmacyId, confidence: m.confidence, detail: m.detail })

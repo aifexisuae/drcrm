@@ -190,10 +190,10 @@ export type ExtractResult = {
   learned?: string[]
   /** Set when nothing was saved because something must be fixed first (unknown product, no price, no usable rows…). */
   blocked?: string
-  counts: { lines: number; matched: number; exception: number; skipped: number; repeated: number; alreadyImported: number }
+  counts: { lines: number; matched: number; exception: number; floating: number; skipped: number; repeated: number; alreadyImported: number }
   dry: boolean
 }
-const none = { lines: 0, matched: 0, exception: 0, skipped: 0, repeated: 0, alreadyImported: 0 }
+const none = { lines: 0, matched: 0, exception: 0, floating: 0, skipped: 0, repeated: 0, alreadyImported: 0 }
 
 /** Reads the rows of a stored statement into statement_lines (and review items). With `dry` nothing is written: the same counts are returned so a caller can decide whether it is clean. */
 export async function extractFile(o: {
@@ -277,8 +277,8 @@ export async function extractFile(o: {
   const threshold = Number(rule?.match_threshold ?? 85)
   const { lineRows, exceptions, counts } = buildRows({ lines: fresh, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })
   const skipped = ex.issues.length
-  const tally = { lines: lineRows.length, matched: counts.matched, exception: counts.exception, skipped, repeated: ex.duplicates.length, alreadyImported: crossDup }
-  if (dry) return { ok: true, message: `Would extract ${lineRows.length} line(s): ${counts.matched} matched, ${counts.exception} to review.`, counts: tally, dry, learned }
+  const tally = { lines: lineRows.length, matched: counts.matched, exception: counts.exception, floating: counts.floating, skipped, repeated: ex.duplicates.length, alreadyImported: crossDup }
+  if (dry) return { ok: true, message: `Would extract ${lineRows.length} line(s): ${counts.matched} matched, ${counts.exception} to review, ${counts.floating} floating.`, counts: tally, dry, learned }
 
   for (const d of ex.duplicates.slice(0, 100)) exceptions.push({ org_id: org.id, kind: d.same ? 'duplicate' : 'conflict', detail: `Row ${d.row} of ${file.filename} repeats ${d.key.split('|').slice(1).join(' / ')}${d.same ? '' : ' with a different value'}` })
   if (crossDup) exceptions.push({ org_id: org.id, kind: 'duplicate', detail: `${crossDup} line(s) in ${file.filename} were already imported from an earlier file and were not counted again` })
@@ -306,5 +306,5 @@ export async function extractFile(o: {
     const m = 'No usable rows were found. ' + (summary || 'Check the column mapping.')
     return { ok: false, message: m, blocked: m, counts: tally, dry }
   }
-  return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions.`, counts: tally, dry, learned }
+  return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions, ${counts.floating} floating (chemist not in master).`, counts: tally, dry, learned }
 }

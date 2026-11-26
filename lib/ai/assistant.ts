@@ -101,9 +101,9 @@ async function chatFacts(ctx: OrgCtx, question: string, waiting: Card[]): Promis
     if (rep.doctors.length) parts.push('DOCTORS BY ELIGIBLE BUSINESS (top 10):\n' + rep.doctors.slice(0, 10).map(d => `- ${d.name} (${d.code}): eligible ${fmt(d.eligible)}, entitlement ${fmt(d.entitlement)}, advances ${fmt(d.advances)}, payable ${fmt(d.payable)}, paid ${fmt(d.paid)}, in flight ${fmt(d.inFlight)}`).join('\n'))
     if (can(ctx, 'advances.view') && rep.balances.length) parts.push('ADVANCE BALANCES (approved advances not yet deducted, all time):\n' + rep.balances.slice(0, 15).map(b => `- ${b.name} (${b.code}): advanced ${fmt(b.advanced)}, deducted ${fmt(b.deducted)}, remaining ${fmt(b.remaining)}`).join('\n'))
     if (t.distributors && rep.distributors?.length) {
-      const m = new Map<string, { net: number; un: number }>()
-      for (const d of rep.distributors) { const x = m.get(d.name) ?? { net: 0, un: 0 }; x.net += d.net; x.un += d.unmatched; m.set(d.name, x) }
-      parts.push('DISTRIBUTOR BUSINESS THIS YEAR:\n' + [...m].map(([k, v]) => `- ${k}: net ${fmt(v.net)}, not yet matched ${fmt(v.un)}`).join('\n'))
+      const m = new Map<string, { net: number; un: number; fl: number }>()
+      for (const d of rep.distributors) { const x = m.get(d.name) ?? { net: 0, un: 0, fl: 0 }; x.net += d.net; x.un += d.unmatched; x.fl += d.floating; m.set(d.name, x) }
+      parts.push('DISTRIBUTOR BUSINESS THIS YEAR:\n' + [...m].map(([k, v]) => `- ${k}: net ${fmt(v.net)}, not yet matched ${fmt(v.un)}, floating (chemist not in master) ${fmt(v.fl)}`).join('\n'))
     }
   }
 

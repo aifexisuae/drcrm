@@ -76,10 +76,13 @@ describe('statement upload → extract → match → resolve', () => {
     pharmacies.push({ id: ph1, registered_name: 'Al Noor Pharmacy LLC', trading_name: null, tax_id: '29ABCDE1234F1Z5', active: true },
       { id: ph2, registered_name: 'Corniche Chemist', trading_name: null, tax_id: null, active: true })
     built = buildRows({ lines: ex.lines, idx: buildIndex(pharmacies, []), threshold: 85, orgId: org, currency: 'INR', file: { id: fileId, distributor_id: dist }, newId: randomUUID })
-    expect(built.counts).toEqual({ matched: 3, exception: 1 })
+    expect(built.counts).toEqual({ matched: 3, exception: 0, floating: 1 })
     expect(built.lineRows.find(r => r.invoice_ref === 'INV-1')).toMatchObject({ match_method: 'tax_id', pharmacy_id: ph1 })
     expect(built.lineRows.find(r => r.invoice_ref === 'INV-2')).toMatchObject({ match_method: 'fuzzy' })
-    expect(built.exceptions[0]).toMatchObject({ kind: 'unmatched' })
+    // A chemist nothing resembles is a floating sale: no exception is raised and no doctor can be linked to it.
+    expect(built.exceptions).toEqual([])
+    expect(built.lineRows.find(r => r.match_status === 'floating')).toMatchObject({ pharmacy_id: null })
+    built.exceptions.push({ org_id: org, line_id: built.lineRows[0].id, kind: 'low_confidence', suggested_pharmacy_id: null, confidence: 60, detail: 'test' })
   })
 
   it('a Sales Operations user can write the lines; a viewer cannot', async () => {

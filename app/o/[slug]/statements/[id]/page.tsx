@@ -17,7 +17,7 @@ export const maxDuration = 300
 
 const FIELDS = Object.keys(FIELD_LABEL) as Field[]
 const SS_FIELDS = Object.keys(SS_LABEL) as SsField[]
-const mchip = (s: string) => s === 'matched' ? 'chip green' : s === 'exception' ? 'chip amber' : s === 'excluded' ? 'chip' : 'chip blue'
+const mchip = (s: string) => s === 'matched' ? 'chip green' : s === 'exception' ? 'chip amber' : s === 'excluded' ? 'chip' : s === 'floating' ? 'chip blue' : 'chip blue'
 
 export default async function StatementDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
@@ -86,7 +86,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   const missingSsF = stock ? missingSs(ssMap, file.value_basis) : []
 
   // Extracted lines.
-  let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, prodOf: Record<string, { code: string; name: string; pack: string | null }> = {}, exOf: Record<string, { sug: string | null; conf: number | null; kind: string }> = {}, totals = { matched: 0, exception: 0, excluded: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
+  let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, prodOf: Record<string, { code: string; name: string; pack: string | null }> = {}, exOf: Record<string, { sug: string | null; conf: number | null; kind: string }> = {}, totals = { matched: 0, exception: 0, excluded: 0, floating: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
   if (extracted) {
     const [{ data: l }, { data: all }, { data: ph }] = await Promise.all([
       ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value').eq('file_id', id).order('line_no').limit(300),
@@ -100,7 +100,7 @@ export default async function StatementDetail({ params, searchParams }: { params
     if (lids.length) { const { data: ex } = await ctx.sb.from('match_exceptions').select('line_id,suggested_pharmacy_id,confidence,kind').eq('org_id', ctx.org.id).in('line_id', lids); for (const x of ex ?? []) exOf[x.line_id] = { sug: x.suggested_pharmacy_id, conf: x.confidence === null ? null : Number(x.confidence), kind: x.kind } }
     for (const p of ph ?? []) phName[p.id] = p.registered_name
     for (const x of all ?? []) {
-      if (x.match_status === 'matched') totals.matched++; else if (x.match_status === 'excluded') totals.excluded++; else totals.exception++
+      if (x.match_status === 'matched') totals.matched++; else if (x.match_status === 'excluded') totals.excluded++; else if (x.match_status === 'floating') totals.floating++; else totals.exception++
       totals.value += Number(x.value)
     }
   }
@@ -177,9 +177,11 @@ export default async function StatementDetail({ params, searchParams }: { params
             <div className="kpi"><span>Lines</span><b>{file.row_count}</b></div>
             <div className="kpi"><span>Matched</span><b>{totals.matched}</b></div>
             <div className="kpi"><span>Need review</span><b>{totals.exception}</b></div>
+            <div className="kpi"><span>Floating sales</span><b>{totals.floating}</b></div>
             <div className="kpi"><span>Net value</span><b>{money(totals.value, cur)}</b></div>
           </div>
           <p className="sub" style={{ margin: '0 0 8px' }}><b>Distributor:</b> {dist?.name ?? '—'} · <b>Period:</b> {day(file.period_start)} to {day(file.period_end)}</p>
+          {totals.floating > 0 && <p className="sub"><Link href={`/o/${slug}/floating`}>{totals.floating} line(s) are floating sales: chemist not in master, kept apart from doctor settlement →</Link></p>}
           {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
           <div className="card scroll">
             <table>

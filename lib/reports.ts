@@ -7,7 +7,7 @@ export type DoctorRow = {
   doctor_id: string; code: string; name: string; settlements: number
   eligible: number; entitlement: number; advances: number; other: number; payable: number; paid: number; inFlight: number
 }
-export type DistRow = { distributor_id: string; name: string; month: string; invoiced: number; returns: number; net: number; unmatched: number; lines: number }
+export type DistRow = { distributor_id: string; name: string; month: string; invoiced: number; returns: number; net: number; unmatched: number; floating: number; lines: number }
 export type Balance = { doctor_id: string; name: string; code: string; advanced: number; deducted: number; remaining: number }
 export type Report = {
   from: string; to: string; currency: string
@@ -90,13 +90,14 @@ export async function loadReport(ctx: OrgCtx, from: string, to: string, withDist
     const m: Record<string, DistRow> = {}
     for (const l of lines) {
       const month = l.txn_date.slice(0, 7), key = l.distributor_id + month
-      const r = (m[key] ??= { distributor_id: l.distributor_id, name: dist?.find(d => d.id === l.distributor_id)?.name ?? '', month, invoiced: 0, returns: 0, net: 0, unmatched: 0, lines: 0 })
+      const r = (m[key] ??= { distributor_id: l.distributor_id, name: dist?.find(d => d.id === l.distributor_id)?.name ?? '', month, invoiced: 0, returns: 0, net: 0, unmatched: 0, floating: 0, lines: 0 })
       r.lines++
       if (l.doc_type === 'invoice') r.invoiced += n(l.value); else r.returns += -n(l.value)
       r.net += n(l.value)
-      if (l.match_status !== 'matched') r.unmatched += n(l.value)
+      if (l.match_status === 'floating') r.floating += n(l.value)
+      else if (l.match_status !== 'matched') r.unmatched += n(l.value)
     }
-    distributors = Object.values(m).map(r => ({ ...r, invoiced: r2(r.invoiced), returns: r2(r.returns), net: r2(r.net), unmatched: r2(r.unmatched) })).sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name))
+    distributors = Object.values(m).map(r => ({ ...r, invoiced: r2(r.invoiced), returns: r2(r.returns), net: r2(r.net), unmatched: r2(r.unmatched), floating: r2(r.floating) })).sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name))
   }
   return { from, to, currency: cur, doctors, distributors, balances, totals, counts }
 }

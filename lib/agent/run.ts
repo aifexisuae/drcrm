@@ -130,7 +130,7 @@ export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, conten
     const real = await extractFile({ ...args, learnProducts: learn })
     if (!real.ok) return done('needs_review', real.message, { counts: real.counts })
     const lrn = real.learned?.length ? `Learned ${real.learned.length} product name(s): ${real.learned.slice(0, 6).join(', ')}${real.learned.length > 6 ? ', …' : ''}.` : ''
-    return done('extracted', [lrn, real.counts.exception ? `${real.counts.exception} line(s) need review in Exceptions (chemists not matched yet).` : ''].filter(Boolean).join(' ') || undefined, { counts: real.counts, method: isPdf ? 'direct' : 'table', learned: real.learned ?? [] })
+    return done('extracted', [lrn, real.counts.exception ? `${real.counts.exception} line(s) need review in Exceptions.` : '', real.counts.floating ? `${real.counts.floating} line(s) are floating sales (chemist not in master).` : ''].filter(Boolean).join(' ') || undefined, { counts: real.counts, method: isPdf ? 'direct' : 'table', learned: real.learned ?? [] })
   }
   return done(status)
 }
