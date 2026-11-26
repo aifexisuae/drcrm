@@ -8,6 +8,7 @@ import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
 import { saveSource, saveSecret, newUploadAddress, setSourceEnabled, deleteSource, runNow, clearAndRerun, testConnection, saveRule, setRuleEnabled, deleteRule } from '../actions'
 import { Submit } from '@/components/Submit'
 import { CloseDetails } from '@/components/CloseDetails'
+import { AgentLive } from '@/components/AgentLive'
 
 export const maxDuration = 300
 
@@ -250,6 +251,12 @@ export default async function Source({ params, searchParams }: { params: Promise
             <div className="card"><h2>Add a rule</h2><RuleForm slug={slug} sourceId={id} dists={dl} /></div>
           </details>
         )}
+      </div>
+
+      <div className="card">
+        <h2>Live process view</h2>
+        <p className="sub">Each stage lights up as the agent handles a file, from the time it arrives until the result. Open this page during a run, an upload or Run now to watch it. Older files can be replayed from the list.</p>
+        <AgentLive sourceId={id} />
       </div>
 
       <div className="card scroll">

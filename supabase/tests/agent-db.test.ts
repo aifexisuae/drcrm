@@ -138,6 +138,21 @@ describe('runs and the inbox', () => {
   })
 })
 
+describe('live process events', () => {
+  it('are written by the agent only, readable by agent.view, hidden from others and removed with the file', async () => {
+    const item = (await c.query(`select id from agent_items where external_id='e1'`)).rows[0].id
+    await asUser(c, U.admin, () => denied(c, () => c.query(`insert into agent_item_events (org_id, source_id, item_id, stage, state) values ($1,$2,$3,'rule','ok')`, [org, source, item])))
+    await c.query(`insert into agent_item_events (org_id, source_id, item_id, stage, state, message) values ($1,$2,$3,'rule','ok','Rule x'),($1,$2,$3,'result','warn','Needs review')`, [org, source, item])
+    await asUser(c, U.admin, async () => { expect((await c.query('select id from agent_item_events')).rowCount).toBe(2) })
+    await asUser(c, U.finance, async () => { expect((await c.query('select id from agent_item_events')).rowCount).toBe(0) })
+    await asUser(c, U.other, async () => { expect((await c.query('select id from agent_item_events')).rowCount).toBe(0) })
+    await c.query(`select 1`)
+    await expect(c.query(`insert into agent_item_events (org_id, source_id, item_id, stage, state) values ($1,$2,$3,'bogus','ok')`, [org, source, item])).rejects.toThrow()
+    await c.query(`delete from agent_items where id=$1`, [item])
+    expect((await c.query('select id from agent_item_events')).rowCount).toBe(0)
+  })
+})
+
 describe('audit events the application records', () => {
   it('log_event now accepts the application events it was refusing, and still refuses unknown ones', async () => {
     await asUserCommit(c, U.admin, async () => {
