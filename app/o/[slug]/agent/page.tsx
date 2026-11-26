@@ -4,6 +4,10 @@ import { when } from '@/lib/format'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
 import { createSource, runNow, runAllNow, setSourceEnabled, itemAction } from './actions'
 import { Submit } from '@/components/Submit'
+import { AgentUpload } from '@/components/AgentUpload'
+import { ensureLocalSource } from '@/lib/agent/run'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import type { UploadDefault } from '@/lib/agent/glob'
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   staged: { label: 'Staged', cls: 'chip blue' }, read: { label: 'PDF read', cls: 'chip blue' }, extracted: { label: 'Extracted', cls: 'chip green' },
@@ -24,7 +28,13 @@ export default async function Agent({ params, searchParams }: { params: Promise<
     ctx.sb.from('agent_items').select('id,source_id,filename,sender,subject,status,reason,statement_file_id,created_at').eq('org_id', ctx.org.id).in('status', ['needs_review', 'failed', 'skipped']).order('created_at', { ascending: false }).limit(50),
     ctx.sb.from('agent_items').select('id,source_id,filename,status,reason,statement_file_id,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(30),
   ])
-  const name = (id: string) => sources?.find(s => s.id === id)?.name ?? '—'
+  // The same upload card as on the Statements page, for people who may upload statements.
+  const canUpload = can(ctx, 'statements.upload')
+  const { data: dists } = canUpload ? await ctx.sb.from('distributors').select('id,name').eq('org_id', ctx.org.id).eq('active', true).order('name') : { data: null }
+  const mine = canUpload ? (await ctx.sb.from('user_upload_defaults').select('id,pattern,distributor_id,kind,value_basis,period_mode,autonomy,allow_ai,position').eq('org_id', ctx.org.id).eq('user_id', ctx.user.id).order('position')).data ?? [] : []
+  const localSource = canUpload && dists?.length ? await ensureLocalSource(supabaseAdmin(), ctx.org.id).catch(() => '') : ''
+  const aiOn = canUpload ? ((await ctx.sb.from('ai_model_configs').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('enabled', true)).count ?? 0) > 0 : false
+  const name = (id: string) => sources?.find(s => s.id === id)?.name ?? 'Uploaded from a computer'
   const Item = ({ i, acts }: { i: { id: string; source_id: string; filename: string; status: string; reason: string | null; statement_file_id: string | null; created_at: string }; acts: boolean }) => (
     <tr key={i.id}>
       <td>{i.filename}<br /><small>{name(i.source_id)} · {when(i.created_at)}</small></td>
@@ -48,6 +58,8 @@ export default async function Agent({ params, searchParams }: { params: Promise<
       <p className="sub">Watches email inboxes, SFTP folders, Google Drive folders and upload addresses for distributor statements. Rules say what each file is; each rule decides how far the agent goes on its own. Anything it is not sure about waits here for a person.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+
+      {canUpload && localSource && <AgentUpload slug={slug} from="agent" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />}
 
       {manage && (
         <details className="add">

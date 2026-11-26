@@ -11,7 +11,7 @@ const GO: [string, string][] = [['stage', 'Store only'], ['read', 'Store and rea
 type Result = { status: string; reason: string | null; fileId: string | null; saved?: string; error?: string }
 
 /** Upload from this computer, handled by the agent: it fills the details from the person's own defaults, the person confirms, and the live stages follow. */
-export function AgentUpload({ slug, dists, defaults, sourceId, canAi }: { slug: string; dists: Dist[]; defaults: UploadDefault[]; sourceId: string; canAi: boolean }) {
+export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'statements' }: { slug: string; dists: Dist[]; defaults: UploadDefault[]; sourceId: string; canAi: boolean; from?: 'statements' | 'agent' }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [hit, setHit] = useState<UploadDefault | null>(null)
@@ -110,7 +110,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi }: { slug: 
               <td>{d.position}</td><td><code>{d.pattern}</code></td><td>{dists.find(x => x.id === d.distributor_id)?.name ?? '—'}</td>
               <td>{d.kind === 'stock_sale' ? `Stock and sale (${d.value_basis.toUpperCase()})` : 'Invoices'}</td>
               <td>{PERIOD.find(p => p[0] === d.period_mode)?.[1]}</td><td>{GO.find(g => g[0] === d.autonomy)?.[1]}{d.allow_ai ? ', AI allowed' : ''}</td>
-              <td><form action={deleteUploadDefault.bind(null, slug, d.id)}><button className="btn sm" type="submit">Remove</button></form></td>
+              <td><form action={deleteUploadDefault.bind(null, slug, d.id, from)}><button className="btn sm" type="submit">Remove</button></form></td>
             </tr>
           ))}</tbody>
         </table>
@@ -118,6 +118,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi }: { slug: 
       <details style={{ marginTop: 12 }}>
         <summary className="btn sm" style={{ display: 'inline-block' }}>Add a default</summary>
         <form action={saveUploadDefault.bind(null, slug)} style={{ marginTop: 10 }}>
+          <input type="hidden" name="from" value={from} />
           <div className="row">
             <label className="lbl">File name pattern<input className="fld" name="pattern" required maxLength={120} placeholder="ABC*" /></label>
             <label className="lbl">Distributor<select className="fld" name="distributor_id" required defaultValue=""><option value="" disabled>Choose…</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
