@@ -58,7 +58,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
               <label className="lbl">Name<input className="fld" name="name" required maxLength={80} placeholder="e.g. Statements mailbox" /></label>
               <label className="lbl">Kind
                 <select className="fld" name="type" defaultValue="imap">
-                  {(Object.keys(SOURCE_LABEL) as SourceType[]).map(t => <option key={t} value={t}>{SOURCE_LABEL[t]}</option>)}
+                  {(Object.keys(SOURCE_LABEL) as SourceType[]).filter(t => t !== 'local').map(t => <option key={t} value={t}>{SOURCE_LABEL[t]}</option>)}
                 </select>
               </label>
               <Submit className="btn pri auto">Create</Submit>
