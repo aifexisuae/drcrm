@@ -91,7 +91,7 @@ export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, conten
     kind: rule.kind, valueBasis: rule.value_basis as SsBasis, filename: item.filename, buf, contentType, uploadedBy: null, note, maxBytes: MAX_FETCH_BYTES,
   })
   if (!stored.ok) {
-    if (stored.duplicate) return out('duplicate', stored.error, { ruleId })
+    if (stored.duplicate) return out('duplicate', stored.error, { ruleId, fileId: stored.duplicate.id })
     return out(/over \d+ MB/.test(stored.error) ? 'needs_review' : 'failed', stored.error, { ruleId })
   }
   const fileId = stored.id
@@ -185,13 +185,14 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
     conn = await openConnector(source.type, source.config, await secretOf(admin, source))
     const listed = await conn.list(source.max_files_per_run)
     counts.found = listed.length
-    const known = new Map<string, { id: string; status: string; attempts: number; file: string | null }>()
+    const known = new Map<string, { id: string; status: string; attempts: number; file: string | null; had: boolean }>()
     for (let i = 0; i < listed.length; i += 100) {
-      const { data } = await admin.from('agent_items').select('id,external_id,status,attempts,statement_file_id').eq('source_id', source.id).in('external_id', listed.slice(i, i + 100).map(l => l.externalId))
-      for (const k of data ?? []) known.set(k.external_id, { id: k.id, status: k.status, attempts: k.attempts, file: k.statement_file_id ?? null })
+      const { data } = await admin.from('agent_items').select('id,external_id,status,attempts,statement_file_id,detail').eq('source_id', source.id).in('external_id', listed.slice(i, i + 100).map(l => l.externalId))
+      for (const k of data ?? []) known.set(k.external_id, { id: k.id, status: k.status, attempts: k.attempts, file: k.statement_file_id ?? null, had: !!(k.detail as { file_id?: string } | null)?.file_id })
     }
     // An item handled before is skipped, UNLESS the statement it produced no longer exists (it was deleted): then it is fetched again.
-    const gone = (k: { status: string; file: string | null }) => !k.file && ['staged', 'read', 'extracted', 'needs_review', 'duplicate'].includes(k.status)
+    // Only an item that once had a statement counts: a file that never produced one (no rule, no period) must not be fetched and re-judged, or sent to the AI, on every run.
+    const gone = (k: { status: string; file: string | null; had: boolean }) => !k.file && k.had && ['staged', 'read', 'extracted', 'needs_review', 'duplicate'].includes(k.status)
     const todo = listed.filter(l => { const k = known.get(l.externalId); return !k || k.status === 'new' || gone(k) || (k.status === 'failed' && k.attempts < MAX_ATTEMPTS) }).slice(0, source.max_files_per_run)
     earlier = listed.length - todo.length
     if (earlier) earlierStatus = listed.filter(l => !todo.includes(l)).map(l => known.get(l.externalId)?.status ?? '?').join(', ')
@@ -216,7 +217,7 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
         const m = (e as Error).message
         o = /over \d+ MB/.test(m) ? out('needs_review', `The file is over ${Math.round(MAX_FETCH_BYTES / 1048576)} MB. Ask for it to be split by month.`) : out('failed', m.slice(0, 300))
       }
-      await admin.from('agent_items').update({ status: o.status, reason: o.reason ?? null, statement_file_id: o.fileId ?? null, rule_id: o.ruleId ?? null, sha256: sha, detail: o.detail ?? {}, updated_at: new Date().toISOString() }).eq('id', itemId)
+      await admin.from('agent_items').update({ status: o.status, reason: o.reason ?? null, statement_file_id: o.fileId ?? null, rule_id: o.ruleId ?? null, sha256: sha, detail: { ...(o.detail ?? {}), ...(o.fileId ? { file_id: o.fileId } : {}) }, updated_at: new Date().toISOString() }).eq('id', itemId)
       if (o.status === 'staged' || o.status === 'read') counts.staged++
       else if (o.status === 'extracted') counts.extracted++
       else if (o.status === 'needs_review') counts.needs_review++
@@ -259,7 +260,8 @@ export async function ingestUpload(admin: SupabaseClient, source: Source, f: { f
   const sha = createHash('sha256').update(f.buf).digest('hex')
   const item: RemoteItem = { externalId: `webhook:${sha}`, filename: f.filename, size: f.buf.length, receivedAt: new Date().toISOString(), sender: f.sender ?? null, subject: f.subject ?? null, folder: null }
   const { data: ins, error } = await admin.from('agent_items').insert({ org_id: source.org_id, source_id: source.id, external_id: item.externalId, filename: item.filename, size_bytes: item.size, sender: item.sender, subject: item.subject, received_at: item.receivedAt, sha256: sha, attempts: 1 }).select('id').single()
-  if (error || !ins) return out('duplicate', 'This exact file was already received.')
+  if (error?.code === '23505') return out('duplicate', 'This exact file was already received.')
+  if (error || !ins) return out('failed', 'Could not record the file. Send it again.')
   let o: Outcome
   try { o = await handleFile(await loadCtx(admin, source), item, f.buf, f.contentType) } catch (e) { o = out('failed', (e as Error).message.slice(0, 300)) }
   await admin.from('agent_items').update({ status: o.status, reason: o.reason ?? null, statement_file_id: o.fileId ?? null, rule_id: o.ruleId ?? null, detail: o.detail ?? {}, updated_at: new Date().toISOString() }).eq('id', ins.id)

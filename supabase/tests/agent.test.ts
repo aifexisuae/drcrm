@@ -108,8 +108,8 @@ describe('source settings', () => {
 
 describe('network guard', () => {
   it('only public addresses pass', () => {
-    for (const ip of ['8.8.8.8', '142.250.1.1', '2607:f8b0:4004:c07::71']) expect(isPublicAddress(ip)).toBe(true)
-    for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '::1', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', 'not-an-ip']) expect(isPublicAddress(ip)).toBe(false)
+    for (const ip of ['8.8.8.8', '142.250.1.1', '2607:f8b0:4004:c07::71', '::ffff:808:808']) expect(isPublicAddress(ip)).toBe(true)
+    for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '::1', 'fe80::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::ffff:a9fe:a9fe', '::ffff:c0a8:1', '64:ff9b::7f00:1', '2002:7f00:1::', 'not-an-ip']) expect(isPublicAddress(ip)).toBe(false)
     expect(isPublicAddress('172.32.0.1')).toBe(true)
   })
   it('a name is accepted only if every address it resolves to is public, and the checked address is the one returned', async () => {

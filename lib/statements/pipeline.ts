@@ -35,7 +35,7 @@ export async function ensureBucket(admin: SupabaseClient) {
 
 export type StoreResult =
   | { ok: true; id: string; pdf: boolean }
-  | { ok: false; duplicate: { filename: string; period_start: string; period_end: string } | null; error: string }
+  | { ok: false; duplicate: { id?: string; filename: string; period_start: string; period_end: string } | null; error: string }
 
 export async function storeStatement(o: {
   admin: SupabaseClient; db: SupabaseClient; orgId: string; distributorId: string; periodStart: string; periodEnd: string
@@ -50,7 +50,7 @@ export async function storeStatement(o: {
   if (buf.length > limit) return { ok: false, duplicate: null, error: `That file is over ${Math.round(limit / 1048576)} MB. Split it by month and upload the parts.` }
   if (o.periodEnd < o.periodStart) return { ok: false, duplicate: null, error: 'The period end cannot be before its start.' }
   const sha = createHash('sha256').update(buf).digest('hex')
-  const { data: dup } = await db.from('statement_files').select('filename,period_start,period_end').eq('org_id', orgId).eq('sha256', sha).maybeSingle()
+  const { data: dup } = await db.from('statement_files').select('id,filename,period_start,period_end').eq('org_id', orgId).eq('sha256', sha).maybeSingle()
   if (dup) return { ok: false, duplicate: dup, error: `This exact file was already uploaded as ${dup.filename} (${dup.period_start} to ${dup.period_end}).` }
   const safe = o.filename.replace(/[^\w.\-]+/g, '_').slice(0, 100)
   const storage_path = `${orgId}/${sha.slice(0, 16)}/${safe}`

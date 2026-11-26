@@ -9,6 +9,8 @@ import { saveSource, saveSecret, newUploadAddress, setSourceEnabled, deleteSourc
 import { Submit } from '@/components/Submit'
 import { CloseDetails } from '@/components/CloseDetails'
 
+export const maxDuration = 300
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Rule = Record<string, any>
 type Dist = { id: string; name: string }

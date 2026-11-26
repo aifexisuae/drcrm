@@ -141,7 +141,7 @@ describe('runs and the inbox', () => {
 describe('audit events the application records', () => {
   it('log_event now accepts the application events it was refusing, and still refuses unknown ones', async () => {
     await asUserCommit(c, U.admin, async () => {
-      for (const a of ['demo.viewed', 'statement.pdf_read', 'agent.secret_changed', 'agent.run_now', 'ai.assistant_chat', 'role.permissions_changed'])
+      for (const a of ['demo.viewed', 'statement.pdf_read', 'agent.secret_changed', 'agent.run_now', 'agent.run_all_now', 'agent.cleared_and_rerun', 'statement.deleted', 'statement.cleared', 'statement.matches_applied', 'exception.bulk_excluded', 'floating.rechecked', 'floating.moved_from_exceptions', 'ai.assistant_chat', 'role.permissions_changed'])
         await c.query(`select log_event($1,$2,'x','1','{}'::jsonb)`, [org, a])
     })
     await asUserCommit(c, U.admin, () => denied(c, () => c.query(`select log_event($1,'settlement.approved','x','1','{}'::jsonb)`, [org]), /unsupported event/))

@@ -21,6 +21,12 @@ export function isPublicAddress(ip: string): boolean {
     if (s === '::' || s === '::1') return false
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(s)
     if (mapped) return isPublicAddress(mapped[1])
+    // IPv4 hidden inside an IPv6 address (hex form ::ffff:7f00:1, NAT64 64:ff9b::/96, 6to4 2002::/16): judge the IPv4 it carries.
+    const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(s)
+    if (hex) { const n = (parseInt(hex[1], 16) << 16) | parseInt(hex[2], 16); return isPublicAddress([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.')) }
+    const to4 = /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4}):/.exec(s)
+    if (to4) { const n = (parseInt(to4[1], 16) << 16) | parseInt(to4[2], 16); return isPublicAddress([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.')) }
+    if (/^64:ff9b:/.test(s)) return false
     if (/^f[cd]/.test(s)) return false                            // unique local
     if (/^fe[89ab]/.test(s)) return false                         // link-local
     if (/^ff/.test(s)) return false                               // multicast
