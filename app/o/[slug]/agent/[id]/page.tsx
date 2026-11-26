@@ -178,6 +178,14 @@ export default async function Source({ params, searchParams }: { params: Promise
                 <label className="lbl">Drive folder ID<input className="fld" name="folder_id" defaultValue={cfg.folder_id ?? ''} placeholder="the last part of the folder’s web address" /></label>
               </div>
             )}
+            {(type === 'imap' || type === 'sftp') && (
+              <div className="row" style={{ marginTop: 14 }}>
+                <label className="lbl">After a file is read, move it to{type === 'imap' ? ' mailbox folder' : ' folder'}<input className="fld" name="move_processed" defaultValue={cfg.move_processed ?? ''} placeholder={type === 'imap' ? 'Processed' : '/processed'} /></label>
+                <label className="lbl">If it needs review, move it to<input className="fld" name="move_review" defaultValue={cfg.move_review ?? ''} placeholder={type === 'imap' ? 'Needs review' : '/review'} /></label>
+                {type === 'sftp' && <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" name="month_folders" defaultChecked={!!cfg.month_folders} /> Sort moved files into month folders (2026-10)</label>}
+                <p className="sub" style={{ flexBasis: '100%', margin: 0 }}>Leave blank to keep files where they are. A file is moved only after the app holds a copy, a failed move never undoes the import, and a file the agent could not store stays put so it can be retried.{type === 'sftp' ? ' The SFTP user needs permission to create folders and rename files.' : ''}</p>
+              </div>
+            )}
             {manage && <div className="row" style={{ marginTop: 14 }}><Submit className="btn pri auto">Save settings</Submit></div>}
           </fieldset>
         </form>

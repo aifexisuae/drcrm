@@ -24,17 +24,8 @@ export type Rule = {
   period_mode: PeriodMode; autonomy: Autonomy; allow_ai: boolean
 }
 
-/** "*" is a wildcard and "|" separates alternatives; case-insensitive. A blank pattern matches anything. */
-export function globMatch(pattern: string | null | undefined, text: string | null | undefined): boolean {
-  const p = (pattern ?? '').trim()
-  if (!p) return true
-  const t = (text ?? '').toLowerCase()
-  return p.split('|').map(s => s.trim().toLowerCase()).filter(Boolean).some(alt => {
-    const re = new RegExp('^' + alt.replace(/[.+?^${}()[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$')
-    // a pattern without any * also matches when it is contained in the text, which is what people usually mean by "contains"
-    return re.test(t) || (!alt.includes('*') && t.includes(alt))
-  })
-}
+export { globMatch } from './glob'
+import { globMatch } from './glob'
 
 /** The first enabled rule (lowest priority number first) whose every filled-in matcher matches the file. */
 export function pickRule(rules: Rule[], item: RemoteItem): Rule | null {
@@ -162,11 +153,20 @@ export function nextStep(autonomy: Autonomy, isPdf: boolean): ('read' | 'extract
 
 // ---------- source configuration ----------
 
-export type SourceType = 'imap' | 'sftp' | 'gdrive' | 'webhook'
-export const SOURCE_LABEL: Record<SourceType, string> = { imap: 'Email inbox (IMAP)', sftp: 'SFTP folder', gdrive: 'Google Drive folder', webhook: 'Upload endpoint (webhook)' }
+export type SourceType = 'imap' | 'sftp' | 'gdrive' | 'webhook' | 'local'
+export const SOURCE_LABEL: Record<SourceType, string> = { imap: 'Email inbox (IMAP)', sftp: 'SFTP folder', gdrive: 'Google Drive folder', webhook: 'Upload endpoint (webhook)', local: 'Uploads from people' }
 
 const host = (s: string) => /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/.test(s) && !isBlockedName(s) && (!isIP(s) || isPublicAddress(s))
 /** Validates the non-secret settings of a source and returns them cleaned, or the reason they are not acceptable. */
+
+const folder = (v: string) => { const f = v.trim().replace(/\\/g, '/'); return f.length <= 150 && !f.includes('..') && !/[\u0000-\u001f]/.test(f) ? f : null }
+/** Where handled files are moved, or "" to leave them where they are. */
+function moveCfg(g: (k: string) => string, raw: Record<string, string | undefined>): { ok: true; cfg: Record<string, string | boolean> } | { ok: false; error: string } {
+  const processed = folder(g('move_processed')), review = folder(g('move_review'))
+  if (processed === null || review === null) return { ok: false, error: 'A folder name cannot contain “..” and must be under 150 characters.' }
+  if (processed && review && processed === review) return { ok: false, error: 'Use a different folder for files that need review.' }
+  return { ok: true, cfg: { move_processed: processed, move_review: review, month_folders: raw.month_folders === 'on' } }
+}
 const okZone = (z: string) => { try { new Intl.DateTimeFormat('en-CA', { timeZone: z }); return !!z } catch { return false } }
 export function cleanConfig(type: SourceType, raw: Record<string, string | undefined>): { ok: true; config: Record<string, string | number | boolean> } | { ok: false; error: string } {
   const g = (k: string) => (raw[k] ?? '').trim()
@@ -175,7 +175,8 @@ export function cleanConfig(type: SourceType, raw: Record<string, string | undef
     const port = g('port') ? Number(g('port')) : 993
     if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: 'The port must be a number from 1 to 65535.' }
     if (!g('user')) return { ok: false, error: 'Enter the mailbox user name.' }
-    return { ok: true, config: { host: g('host'), port, user: g('user'), mailbox: g('mailbox') || 'INBOX', secure: raw.secure !== 'off', lookback_days: Math.min(60, Math.max(1, Number(g('lookback_days')) || 14)), today_only: raw.today_only === 'on', timezone: okZone(g('timezone')) ? g('timezone') : 'Asia/Dubai', mark_seen: raw.mark_seen === 'on' } }
+    const mv = moveCfg(g, raw); if (!mv.ok) return mv
+    return { ok: true, config: { host: g('host'), port, user: g('user'), mailbox: g('mailbox') || 'INBOX', secure: raw.secure !== 'off', lookback_days: Math.min(60, Math.max(1, Number(g('lookback_days')) || 14)), today_only: raw.today_only === 'on', timezone: okZone(g('timezone')) ? g('timezone') : 'Asia/Dubai', mark_seen: raw.mark_seen === 'on', ...mv.cfg } }
   }
   if (type === 'sftp') {
     if (!host(g('host'))) return { ok: false, error: 'Enter the SFTP server’s public host name.' }
@@ -184,7 +185,8 @@ export function cleanConfig(type: SourceType, raw: Record<string, string | undef
     if (!g('user')) return { ok: false, error: 'Enter the SFTP user name.' }
     const dir = g('directory') || '/'
     if (dir.includes('..')) return { ok: false, error: 'The folder cannot contain “..”.' }
-    return { ok: true, config: { host: g('host'), port, user: g('user'), directory: dir, recursive: raw.recursive === 'on' } }
+    const mv = moveCfg(g, raw); if (!mv.ok) return mv
+    return { ok: true, config: { host: g('host'), port, user: g('user'), directory: dir, recursive: raw.recursive === 'on', ...mv.cfg } }
   }
   if (type === 'gdrive') {
     const id = g('folder_id')

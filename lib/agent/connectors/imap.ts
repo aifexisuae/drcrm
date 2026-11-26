@@ -6,7 +6,7 @@ import { simpleParser } from 'mailparser'
 import type { RemoteItem } from '../rules'
 import { MAX_FETCH_BYTES, STATEMENT_EXT, type Connector, type Fetched, type Secret } from './types'
 
-type Cfg = { host: string; port: number; user: string; mailbox: string; secure: boolean; lookback_days: number; mark_seen: boolean; today_only?: boolean; timezone?: string }
+type Cfg = { host: string; port: number; user: string; mailbox: string; secure: boolean; lookback_days: number; mark_seen: boolean; today_only?: boolean; timezone?: string; move_processed?: string; move_review?: string }
 
 /** Reads statement attachments from a mailbox. Identity of an attachment: mailbox + UID validity + UID + attachment part. */
 export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector> {
@@ -63,6 +63,15 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
       let n = 0
       for await (const c of content) { n += c.length; if (n > MAX_FETCH_BYTES) throw new Error('over 25 MB'); chunks.push(Buffer.from(c)) }
       return { buf: Buffer.concat(chunks), contentType: meta?.contentType }
+    },
+    groupKey: it => it.externalId.split(':').slice(0, 3).join(':'),
+    async move(item, folder) {
+      const uid = String(uidOf(item))
+      try { await client.messageMove(uid, folder, { uid: true }) } catch {
+        await client.mailboxCreate(folder).catch(() => undefined)      // the folder may not exist yet
+        await client.messageMove(uid, folder, { uid: true })
+      }
+      return `mailbox folder ${folder}`
     },
     async done(item) { if (cfg.mark_seen) await client.messageFlagsAdd(String(uidOf(item)), ['\\Seen'], { uid: true }) },
     async close() { lock.release(); await client.logout().catch(() => undefined) },

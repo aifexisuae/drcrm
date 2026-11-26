@@ -5,7 +5,7 @@ type Ev = { id: number; stage: string; state: string; message: string | null; da
 type Item = { id: string; filename: string; status: string; updated_at: string }
 type Payload = { items: Item[]; item: string | null; events: Ev[] }
 
-const STAGES: [string, string][] = [['receive', 'Receive'], ['rule', 'Rule match'], ['ai', 'AI fallback'], ['store', 'Store file'], ['read', 'Read file'], ['extract', 'Extract lines'], ['match', 'Match'], ['result', 'Result']]
+const STAGES: [string, string][] = [['receive', 'Receive'], ['rule', 'Rule match'], ['ai', 'AI fallback'], ['store', 'Store file'], ['read', 'Read file'], ['extract', 'Extract lines'], ['match', 'Match'], ['move', 'Move file'], ['result', 'Result']]
 const hhmmss = (ts: string) => new Date(ts).toLocaleTimeString('en-GB', { hour12: false })
 
 /** The live process view: polls the stage log of the latest file of a source and lights each stage as the agent works. */

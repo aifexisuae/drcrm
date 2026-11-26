@@ -20,7 +20,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   requirePerm(ctx, 'agent.view')
   const manage = can(ctx, 'agent.manage')
   const [{ data: sources }, { data: attention }, { data: recent }] = await Promise.all([
-    ctx.sb.from('agent_sources').select('id,name,type,enabled,interval_minutes,last_run_at,last_status,last_error,next_run_at').eq('org_id', ctx.org.id).order('name'),
+    ctx.sb.from('agent_sources').select('id,name,type,enabled,interval_minutes,last_run_at,last_status,last_error,next_run_at').neq('type', 'local').eq('org_id', ctx.org.id).order('name'),
     ctx.sb.from('agent_items').select('id,source_id,filename,sender,subject,status,reason,statement_file_id,created_at').eq('org_id', ctx.org.id).in('status', ['needs_review', 'failed', 'skipped']).order('created_at', { ascending: false }).limit(50),
     ctx.sb.from('agent_items').select('id,source_id,filename,status,reason,statement_file_id,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(30),
   ])

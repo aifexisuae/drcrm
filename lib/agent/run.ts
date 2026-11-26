@@ -13,6 +13,9 @@ import { CLASSIFY_SYSTEM, classifyPrompt, parseProposal } from './classify'
 import { openConnector } from './connectors'
 import { MAX_FETCH_BYTES, type Secret } from './connectors/types'
 import { makeTrace, type Trace } from './trace'
+import { moveDestination, folderFor, monthOf, type FileCfg } from './filing'
+import { fileInApp } from '@/lib/statements/filing'
+import { randomUUID } from 'node:crypto'
 
 // The import agent. It acts without a signed-in person, so every database call here uses the service client and is scoped to the
 // source's organisation. Who may configure it is decided by the screens (agent.manage); what it may do on its own is decided by each rule's autonomy.
@@ -28,7 +31,9 @@ export type Source = {
 export type ItemStatus = 'staged' | 'read' | 'extracted' | 'needs_review' | 'duplicate' | 'skipped' | 'failed'
 export type Outcome = { status: ItemStatus; reason?: string; fileId?: string; ruleId?: string | null; detail?: Record<string, unknown> }
 type Dist = { id: string; name: string; statement_map: unknown; aliases: string[] | null }
-type Ctx = { admin: SupabaseClient; org: { id: string; reporting_currency: string }; source: Source; rules: Rule[]; distributors: Dist[]; aiEnabled: boolean }
+type Ctx = { admin: SupabaseClient; org: { id: string; reporting_currency: string }; source: Source; rules: Rule[]; distributors: Dist[]; aiEnabled: boolean; uploadedBy?: string | null }
+/** Moves the original on its source once the outcome is known. Returns what happened, or null when there is nothing to move. */
+export type Mover = (o: Outcome) => Promise<{ state: 'ok' | 'warn'; msg: string } | null>
 
 const noTrace: Trace = { emit: async () => undefined, finish: async () => undefined, tokensSince: async () => 0 }
 
@@ -44,9 +49,14 @@ async function textOf(buf: Buffer, filename: string): Promise<string> {
   } catch { return '' }
 }
 
-export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, contentType?: string, trace: Trace = noTrace): Promise<Outcome> {
+export async function handleFile(ctx: Ctx, item: RemoteItem, buf: Buffer, contentType?: string, trace: Trace = noTrace, mover?: Mover): Promise<Outcome> {
   let o: Outcome
   try { o = await handleFileSteps(ctx, item, buf, contentType, trace) } catch (e) { await trace.emit('result', 'fail', (e as Error).message.slice(0, 200)); throw e }
+  // Filing: the original on its source (if it can be moved) and the copy the app holds (once the lines are extracted).
+  const parts: { state: 'ok' | 'warn'; msg: string }[] = []
+  try { const r = await mover?.(o); if (r) parts.push(r) } catch (e) { parts.push({ state: 'warn', msg: 'Could not move the original: ' + (e as Error).message.slice(0, 150) }) }
+  if (o.fileId && o.status === 'extracted') { const r = await fileInApp(ctx.admin, o.fileId, 'processed'); parts.push({ state: r.ok ? 'ok' : 'warn', msg: r.message }) }
+  if (parts.length) await trace.emit('move', parts.some(p => p.state === 'warn') ? 'warn' : 'ok', parts.map(p => p.msg).join('; '))
   await trace.finish(o)
   return o
 }
@@ -105,7 +115,7 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
   await trace.emit('store', 'running')
   const stored = await storeStatement({
     admin, db: admin, orgId: org.id, distributorId, periodStart: period.start, periodEnd: period.end,
-    kind: rule.kind, valueBasis: rule.value_basis as SsBasis, filename: item.filename, buf, contentType, uploadedBy: null, note, maxBytes: MAX_FETCH_BYTES,
+    kind: rule.kind, valueBasis: rule.value_basis as SsBasis, filename: item.filename, buf, contentType, uploadedBy: ctx.uploadedBy ?? null, note, maxBytes: MAX_FETCH_BYTES,
   })
   if (!stored.ok) {
     await trace.emit('store', stored.duplicate ? 'warn' : 'fail', stored.error)
@@ -224,6 +234,26 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
     earlier = listed.length - todo.length
     if (earlier) earlierStatus = listed.filter(l => !todo.includes(l)).map(l => known.get(l.externalId)?.status ?? '?').join(', ')
 
+    // Moving handled originals (only where the source can): decided per file, and per email for attachments that arrive together.
+    const fcfg = source.config as FileCfg
+    const keyOf = (x: RemoteItem) => conn!.groupKey?.(x) ?? x.externalId
+    const destOf = new Map<string, ReturnType<typeof moveDestination>>()
+    for (const l of listed) { const k = known.get(l.externalId); if (k && !todo.includes(l)) destOf.set(l.externalId, moveDestination(k.status, !!k.file, fcfg)) }
+    const movedGroups = new Set<string>()
+    const moverFor = (it: RemoteItem): Mover => async o => {
+      const dest = moveDestination(o.status, !!o.fileId, fcfg)
+      destOf.set(it.externalId, dest)
+      if (!dest || !conn?.move) return null
+      const key = keyOf(it)
+      if (movedGroups.has(key)) return null
+      const sibs = listed.filter(x => keyOf(x) === key)
+      if (sibs.some(x => destOf.get(x.externalId) !== dest)) return { state: 'ok', msg: 'Waiting for the other attachments of this email' }
+      movedGroups.add(key)
+      const month = monthOf(typeof o.detail?.period === 'string' ? o.detail.period.slice(0, 10) : null)
+      const where = await conn.move(it, folderFor(fcfg, dest), { month, monthFolders: !!fcfg.month_folders })
+      return { state: 'ok', msg: `Original moved to ${where}` }
+    }
+
     for (const it of todo) {
       if (Date.now() - started > TIME_BUDGET_MS) break          // the rest stays unseen and is picked up by the next run
       const k = known.get(it.externalId)
@@ -244,7 +274,7 @@ export async function runSource(admin: SupabaseClient, sourceId: string, trigger
         fetched = true
         sha = createHash('sha256').update(f.buf).digest('hex')
         await tr.emit('receive', 'ok', `${Math.round(f.buf.length / 1024)} KB, sha256 ${sha.slice(0, 8)}`, { size: f.buf.length })
-        o = await handleFile(ctx, it, f.buf, f.contentType, tr)
+        o = await handleFile(ctx, it, f.buf, f.contentType, tr, moverFor(it))
       } catch (e) {
         const m = (e as Error).message
         o = /over \d+ MB/.test(m) ? out('needs_review', `The file is over ${Math.round(MAX_FETCH_BYTES / 1048576)} MB. Ask for it to be split by month.`) : out('failed', m.slice(0, 300))
@@ -318,4 +348,40 @@ export async function runDue(admin: SupabaseClient): Promise<{ ran: number; resu
     results.push({ source: s.name, message: r.message })
   }
   return { ran: results.length, results }
+}
+
+// ---------------------------------------------------------------- uploads made by people
+
+/** The hidden source that carries uploads people make from their own computer. Created on first use; never polled and not shown in the sources list. */
+export async function ensureLocalSource(admin: SupabaseClient, orgId: string): Promise<string> {
+  const find = async () => (await admin.from('agent_sources').select('id').eq('org_id', orgId).eq('type', 'local').limit(1).maybeSingle()).data?.id as string | undefined
+  const had = await find()
+  if (had) return had
+  const { data } = await admin.from('agent_sources').insert({ org_id: orgId, name: 'Uploads from people', type: 'local', config: {}, enabled: false }).select('id').single()
+  const id = data?.id ?? (await find())
+  if (!id) throw new Error('Could not prepare the upload channel.')
+  return id
+}
+
+export type LocalChoice = { distributor_id: string; kind: 'invoice' | 'stock_sale'; value_basis: 'ptr' | 'nrv' | 'statement'; period_mode: Rule['period_mode']; autonomy: Rule['autonomy']; allow_ai: boolean }
+
+/** A file a person picked on their own computer, handled by the agent with the choices on the screen (their defaults, as they confirmed or changed them). */
+export async function ingestLocal(admin: SupabaseClient, orgId: string, userId: string, f: { filename: string; buf: Buffer; contentType?: string }, c: LocalChoice): Promise<Outcome & { itemId?: string; sourceId: string }> {
+  const sourceId = await ensureLocalSource(admin, orgId)
+  const sha = createHash('sha256').update(f.buf).digest('hex')
+  const item: RemoteItem = { externalId: `local:${sha}:${randomUUID().slice(0, 8)}`, filename: f.filename, size: f.buf.length, receivedAt: new Date().toISOString(), sender: `user:${userId}`, subject: null, folder: null }
+  const { data: ins, error } = await admin.from('agent_items').insert({ org_id: orgId, source_id: sourceId, external_id: item.externalId, filename: item.filename, size_bytes: item.size, sender: item.sender, received_at: item.receivedAt, sha256: sha, attempts: 1 }).select('id').single()
+  if (error || !ins) return { ...out('failed', 'Could not record the upload. Try again.'), sourceId }
+  const tr = makeTrace(admin, { orgId, sourceId, itemId: ins.id })
+  await tr.emit('receive', 'ok', `${Math.round(f.buf.length / 1024)} KB from your computer, sha256 ${sha.slice(0, 8)}`, { size: f.buf.length })
+  let o: Outcome
+  try {
+    const { data: src } = await admin.from('agent_sources').select('*').eq('id', sourceId).single()
+    const base = await loadCtx(admin, src as Source)
+    const rule: Rule = { id: '', name: 'Your choices', priority: 1, enabled: true, match_sender: null, match_subject: null, match_filename: null, match_folder: null, ...c }
+    o = await handleFile({ ...base, rules: [rule], uploadedBy: userId }, item, f.buf, f.contentType, tr)
+  } catch (e) { o = out('failed', (e as Error).message.slice(0, 300)) }
+  await admin.from('agent_items').update({ status: o.status, reason: o.reason ?? null, statement_file_id: o.fileId ?? null, detail: { ...(o.detail ?? {}), ...(o.fileId ? { file_id: o.fileId } : {}) }, updated_at: new Date().toISOString() }).eq('id', ins.id)
+  await audit(admin, orgId, 'agent.local_upload', 'agent_item', ins.id, { filename: f.filename, status: o.status })
+  return { ...o, itemId: ins.id, sourceId }
 }

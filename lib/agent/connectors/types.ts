@@ -14,6 +14,10 @@ export interface Connector {
   fetch(item: RemoteItem): Promise<Fetched>
   /** Called when a file was handled, so the source can mark it (for example mark an email as read). Optional. */
   done?(item: RemoteItem): Promise<void>
+  /** Files that arrive together (the attachments of one email) share a key; the whole group is moved once every member is handled. Defaults to one file per group. */
+  groupKey?(item: RemoteItem): string
+  /** Moves a handled file to a folder on the source and says where it went. Optional: a source that cannot move files leaves them. */
+  move?(item: RemoteItem, folder: string, o: { month: string; monthFolders: boolean }): Promise<string>
   close(): Promise<void>
 }
 

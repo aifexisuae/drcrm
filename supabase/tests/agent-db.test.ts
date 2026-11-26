@@ -153,6 +153,37 @@ describe('live process events', () => {
   })
 })
 
+describe('my upload defaults, filing and the local source', () => {
+  it('a person sees and changes only their own defaults, administrators included', async () => {
+    const row = (u: string) => [org, u, dist]
+    await c.query(`insert into user_upload_defaults (org_id,user_id,pattern,distributor_id) values ($1,$2,'ABC*',$3),($1,$4,'XYZ*',$3)`, [org, U.admin, dist, U.ops])
+    await asUser(c, U.admin, async () => { const r = await c.query('select pattern from user_upload_defaults'); expect(r.rows.map(x => x.pattern)).toEqual(['ABC*']) })
+    await asUser(c, U.ops, async () => { const r = await c.query('select pattern from user_upload_defaults'); expect(r.rows.map(x => x.pattern)).toEqual(['XYZ*']) })
+    await asUser(c, U.other, async () => { expect((await c.query('select id from user_upload_defaults')).rowCount).toBe(0) })
+    await asUserCommit(c, U.admin, async () => { expect((await c.query(`update user_upload_defaults set pattern='ABC2*' where pattern='XYZ*'`)).rowCount).toBe(0) })
+    await asUser(c, U.admin, () => denied(c, () => c.query(`insert into user_upload_defaults (org_id,user_id,pattern,distributor_id) values ($1,$2,'ZZZ*',$3)`, row(U.ops)), /row-level security|violates/))
+    void row
+  })
+  it('refuses a pattern that matches everything, unknown choices and a distributor of another organisation', async () => {
+    for (const bad of ['*', '  ']) await expect(c.query(`insert into user_upload_defaults (org_id,user_id,pattern,distributor_id) values ($1,$2,$3,$4)`, [org, U.admin, bad, dist])).rejects.toThrow()
+    await expect(c.query(`insert into user_upload_defaults (org_id,user_id,pattern,distributor_id,autonomy) values ($1,$2,'Q*',$3,'everything')`, [org, U.admin, dist])).rejects.toThrow()
+    const d2 = (await c.query(`insert into distributors (org_id,name,country) values ($1,'Other Dist','IN') returning id`, [org2])).rows[0].id
+    await expect(c.query(`insert into user_upload_defaults (org_id,user_id,pattern,distributor_id) values ($1,$2,'Q*',$3)`, [org, U.admin, d2])).rejects.toThrow()
+  })
+  it('statement files start incoming, can be filed as processed or review, and nothing else', async () => {
+    expect((await c.query(`select column_default from information_schema.columns where table_name='statement_files' and column_name='filed'`)).rows[0].column_default).toContain('incoming')
+    const ck = (await c.query(`select pg_get_constraintdef(oid) d from pg_constraint where conrelid='statement_files'::regclass and contype='c' and pg_get_constraintdef(oid) like '%filed%'`)).rows[0].d as string
+    for (const v of ['incoming', 'processed', 'review']) expect(ck).toContain(v)
+    expect(ck).not.toContain('archive')
+  })
+  it('the local source type and the move stage exist', async () => {
+    await c.query(`insert into agent_sources (org_id,name,type) values ($1,'Uploads from people','local')`, [org])
+    const src = (await c.query(`select id from agent_sources where type='local'`)).rows[0].id
+    const item = (await c.query(`insert into agent_items (org_id,source_id,external_id,filename) values ($1,$2,'local:x','a.pdf') returning id`, [org, src])).rows[0].id
+    await c.query(`insert into agent_item_events (org_id,source_id,item_id,stage,state) values ($1,$2,$3,'move','ok')`, [org, src, item])
+  })
+})
+
 describe('audit events the application records', () => {
   it('log_event now accepts the application events it was refusing, and still refuses unknown ones', async () => {
     await asUserCommit(c, U.admin, async () => {
