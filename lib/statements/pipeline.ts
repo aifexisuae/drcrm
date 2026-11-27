@@ -11,7 +11,7 @@ import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRow
 import { extractLines, type ColumnMap, type DateOrder } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
-import { looksLikeRsm, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
+import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
 import { collectUnknown, proposeAll, aliasesFor, describe } from '@/lib/statements/product-learn'
 import { buildProductIndex, SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
 import { kindOf } from '@/lib/statements/read'
@@ -127,7 +127,8 @@ export async function readPdfFile(o: {
 
   let rsmWhy = ''
   if (file.kind === 'stock_sale' && looksLikeRsm(text)) {
-    const r = parseRsmStockSale(text)
+    let r = parseRsmStockSale(text)
+    if (!r.ok) { const g = await getGrid(); if (g.length) { const r2 = parseRsmGrid(g); if (r2.ok) r = r2 } }  // the layout with a "Sch Disc" column needs the cell rows
     if (r.ok) {
       const note = `Read directly from the PDF (no AI): ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, which matches the total printed on the report. Compare the preview with the PDF before extracting.`
       const bad = await store(rsmToCsv(r.rows), note)

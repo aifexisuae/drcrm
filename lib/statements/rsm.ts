@@ -73,6 +73,63 @@ export function parseRsmStockSale(text: string): RsmResult {
   return { ok: true, rows, chemists, total, company }
 }
 
+/**
+ * The same report printed with a "Sch Disc" column, read from the PDF's cells (columns kept apart, "I01893 SLC FACE WASH 60GM 2 | 0 0 | 685.72"):
+ * the plain text of such a PDF glues the quantity onto the product name, so the cell rows are the only safe source. Proved the same way:
+ * every chemist subtotal and the printed grand total must equal the sum of the lines read, or the reader refuses.
+ */
+export function parseRsmGrid(grid: string[]): RsmResult {
+  const lines = grid.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const colsAt = lines.findIndex(l => /^Item\s+Sale\s+Qty/i.test(l))
+  if (colsAt < 0 || !lines.some(l => /^Companywise\s+Customerwise\s+Report/i.test(l))) return { ok: false, reason: 'not the Companywise Customerwise layout' }
+  const pageHeader = new Set(lines.slice(0, colsAt))
+  const ITEM_G = /^([A-Z]{0,3}\d{3,6}) (.+?) (-?\d+(?:\.\d+)?) \| (-?\d+(?:\.\d+)?) (-?[\d,]+(?:\.\d+)?) \| (-?[\d,]+\.\d\d)$/
+  const SUB_G = /^(-?[\d,]+(?:\.\d+)?) \| (-?[\d,]+\.\d\d)$/
+  const GRAND_G = /^Total\s+Sale\s+Value\s*:\s*(?:-?[\d,]+(?:\.\d+)? \| )?(-?[\d,]+\.\d\d)$/i
+  const HEAD_G = /^(.*?)([A-Z]{2}\d{3,4})(?: |$)/
+  const rows: RsmRow[] = []
+  let company: string | null = null
+  let started = false
+  let cur: { name: string; code: string; sum: number; n: number } | null = null
+  let grand: number | null = null
+  let chemists = 0
+  for (const l of lines) {
+    const co = /^Company\s*:\s*(\S+)\s+(.+)$/i.exec(l)
+    if (co) { started = true; company = company ?? co[2].trim(); continue }
+    if (!started) continue
+    const gt = GRAND_G.exec(l)
+    if (gt) { grand = num(gt[1]); continue }
+    if (NOISE.some(re => re.test(l)) || pageHeader.has(l)) continue
+    const it = ITEM_G.exec(l)
+    if (it) {
+      if (!cur) return { ok: false, reason: `product line "${l.slice(0, 50)}" has no chemist above it` }
+      const value = num(it[6])
+      rows.push({ chemist: cur.name, chemist_code: cur.code, product_code: it[1], product: it[2].trim(), sale_qty: Number(it[3]), free_qty: Number(it[4]), value })
+      cur.sum += value; cur.n++
+      continue
+    }
+    const sub = SUB_G.exec(l)
+    if (sub) {
+      if (!cur || cur.n === 0) return { ok: false, reason: `a subtotal (${l}) has no product lines above it` }
+      if (Math.abs(r2(cur.sum) - num(sub[2])) > 0.005) return { ok: false, reason: `subtotal for ${cur.name} is ${sub[2]} but its lines add to ${r2(cur.sum).toFixed(2)}` }
+      cur = null; chemists++
+      continue
+    }
+    const h = HEAD_G.exec(l)
+    if (!h) return { ok: false, reason: `unrecognised line "${l.slice(0, 60)}"` }
+    // a chemist whose lines run over a page break has its heading printed again on the next page: same code, same chemist
+    if (cur && cur.n > 0 && cur.code === h[2]) continue
+    if (cur && cur.n > 0) return { ok: false, reason: `chemist ${cur.name} has no subtotal` }
+    cur = { name: h[1].replace(/\s+/g, ' ').trim() || h[2], code: h[2], sum: 0, n: 0 }
+  }
+  if (cur && cur.n > 0) return { ok: false, reason: `chemist ${cur.name} has no subtotal` }
+  if (!rows.length) return { ok: false, reason: 'no product lines found' }
+  const total = r2(rows.reduce((a, r) => a + r.value, 0))
+  if (grand === null) return { ok: false, reason: 'the printed grand total was not found' }
+  if (Math.abs(total - grand) > 0.005) return { ok: false, reason: `lines add to ${total.toFixed(2)} but the printed total is ${grand.toFixed(2)}` }
+  return { ok: true, rows, chemists, total, company }
+}
+
 const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
 /** The chemist is written as "name + address + distributor code": the code keeps two look-alike chemists apart and makes next month's names match exactly. */
 export function rsmToCsv(rows: RsmRow[]): string {
