@@ -120,16 +120,16 @@ export function periodFromContent(text: string): Period | null {
   return { start: iso(a), end: iso(b), how: `period ${iso(a)} to ${iso(b)} printed in the file` }
 }
 
-/** The period for a file under a rule, or null with the reason it could not be worked out. `text` is the file's own text, used only by from_content. */
+/** The period for a file under a rule, or null with the reason it could not be worked out. `text` is the file's own text, used by from_content and, as a second try, by from_filename. */
 export function derivePeriod(mode: PeriodMode, o: { filename: string; receivedAt: string | null; text?: string | null; now?: Date }): { period: Period | null; why?: string } {
   const now = o.now ?? new Date()
   if (mode === 'from_filename') {
-    const p = periodFromFilename(o.filename)
-    return p ? { period: p } : { period: null, why: `No month could be read from the file name “${o.filename}”.` }
+    const p = periodFromFilename(o.filename) ?? (o.text ? periodFromContent(o.text) : null)
+    return p ? { period: p } : { period: null, why: `No month could be read from the file name “${o.filename}”${o.text ? ' or from a period printed in the file' : ''}.` }
   }
   if (mode === 'from_content') {
     if (!o.text) return { period: null, why: 'The file has no readable text to take the period from.' }
-    const p = periodFromContent(o.text)
+    const p = periodFromContent(o.text) ?? periodFromFilename(o.filename)
     return p ? { period: p } : { period: null, why: 'The file does not print a period (from – to) that could be read.' }
   }
   const { y, m } = monthOfDate(o.receivedAt, now)

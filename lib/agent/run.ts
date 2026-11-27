@@ -95,7 +95,7 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
 
   let period = explicit
   if (!period) {
-    const d = derivePeriod(rule.period_mode, { filename: item.filename, receivedAt: item.receivedAt, text: rule.period_mode === 'from_content' ? await fileText() : null })
+    const d = derivePeriod(rule.period_mode, { filename: item.filename, receivedAt: item.receivedAt, text: rule.period_mode === 'from_content' || rule.period_mode === 'from_filename' ? await fileText() : null })
     if (!d.period) return out('needs_review', d.why, { ruleId })
     period = d.period
   }

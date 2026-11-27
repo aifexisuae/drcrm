@@ -6,7 +6,7 @@ import { AgentLive } from '@/components/AgentLive'
 import { saveUploadDefault, deleteUploadDefault } from '@/app/o/[slug]/statements/defaults'
 
 type Dist = { id: string; name: string }
-const PERIOD: [string, string][] = [['from_filename', 'From the file name'], ['from_content', 'From the file text'], ['previous_month', 'Previous month'], ['current_month', 'Current month'], ['from_received_month', 'Month of upload']]
+const PERIOD: [string, string][] = [['from_filename', 'From the file name, then the file text'], ['from_content', 'From the file text, then the file name'], ['previous_month', 'Previous month'], ['current_month', 'Current month'], ['from_received_month', 'Month of upload']]
 const GO: [string, string][] = [['stage', 'Store only'], ['read', 'Store and read (PDF)'], ['extract', 'Store, read and extract']]
 type Result = { status: string; reason: string | null; fileId: string | null; saved?: string; error?: string }
 

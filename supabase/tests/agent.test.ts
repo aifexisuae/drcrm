@@ -66,6 +66,9 @@ describe('statement period', () => {
   })
   it('explains why a period could not be worked out', () => {
     expect(derivePeriod('from_filename', { filename: 'statement.pdf', receivedAt: null }).why).toMatch(/file name/)
+    const head = 'RSM PHARMA\nCompanywise Customerwise Report From date 01-Oct-26 to date 31-Oct-26\n'
+    expect(derivePeriod('from_filename', { filename: 'NEMUS (6).pdf', receivedAt: null, text: head }).period).toMatchObject({ start: '2026-10-01', end: '2026-10-31' })
+    expect(derivePeriod('from_content', { filename: 'Oct-2026.pdf', receivedAt: null, text: 'nothing here' }).period).toMatchObject({ start: '2026-10-01', end: '2026-10-31' })
     expect(derivePeriod('from_content', { filename: 'a', receivedAt: null, text: '' }).why).toMatch(/readable text/)
     expect(derivePeriod('from_content', { filename: 'a', receivedAt: null, text: 'nothing' }).why).toMatch(/does not print a period/)
   })
