@@ -88,6 +88,12 @@ export async function readPdfFile(o: {
   try { text = await pdfToText(buf) } catch { return { ok: false, error: 'The PDF could not be opened. It may be damaged or password protected.' } }
   if (text.replace(/\s/g, '').length < 40) return { ok: false, error: 'This PDF has no readable text (it is probably a scan). Ask the distributor for an Excel / CSV file, or a text-based PDF.' }
 
+  // The Companywise Customerwise stock-and-sale report is recognised from its own text, whatever type was chosen: the direct reader proves it in seconds, where the AI route can take minutes.
+  if (file.kind !== 'stock_sale' && looksLikeRsm(text)) {
+    const { error: ke } = await db.from('statement_files').update({ kind: 'stock_sale', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+    if (!ke) { file.kind = 'stock_sale'; file.value_basis = 'ptr' }
+  }
+
   const store = async (csvBody: string, note: string) => {
     const csvName = `${file.filename}.extracted.csv`
     const csvPath = `${org.id}/${String(file.sha256).slice(0, 16)}/${csvName.replace(/[^A-Za-z0-9._-]+/g, '_')}`
