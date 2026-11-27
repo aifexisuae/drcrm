@@ -4,6 +4,32 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 
 export const dynamic = 'force-dynamic'
 
+const STALE_MS = 6 * 60_000  // the longest run is capped well under this; a file silent for longer was cut off by the host
+
+type Ev = { id: number; stage: string; state: string; message: string | null; data: unknown; created_at: string }
+
+/**
+ * A run the host cut off (time limit) never writes its own ending, so the screen would say "working" for ever.
+ * When a file has had no news for several minutes, close it here: the stage that was running fails and the result says why.
+ */
+async function closeIfStale(admin: ReturnType<typeof supabaseAdmin>, item: { id: string; status: string }, events: Ev[]): Promise<Ev[]> {
+  if (!events.length || events.some(e => e.stage === 'result')) return events
+  const last = events[events.length - 1]
+  if (Date.now() - new Date(last.created_at).getTime() < STALE_MS) return events
+  const running = [...events].reverse().find(e => e.state === 'running')
+  const why = 'No progress for several minutes. The server stopped this run (time limit). Nothing was lost: try again, with the statement type set to Stock and sale for a stock-and-sale PDF, or upload an Excel / CSV copy.'
+  const { data: row } = await admin.from('agent_items').select('org_id,source_id').eq('id', item.id).maybeSingle()
+  if (!row) return events
+  const base = { org_id: row.org_id, source_id: row.source_id, item_id: item.id }
+  const rows = [
+    ...(running ? [{ ...base, stage: running.stage, state: 'fail', message: 'Timed out', data: {} }] : []),
+    { ...base, stage: 'result', state: 'fail', message: why, data: { status: 'failed' } },
+  ]
+  await Promise.resolve(admin.from('agent_items').update({ status: 'failed', reason: why }).eq('id', item.id).in('status', ['staged', 'read'])).then(() => null, () => null)
+  const { data: ins } = await admin.from('agent_item_events').insert(rows).select('id,stage,state,message,data,created_at')
+  return [...events, ...((ins ?? []) as Ev[])]
+}
+
 /**
  * Live process view of the import agent: the latest files of one source and the stage events of one of them.
  * Acts as the signed-in user, so row level security decides who may read it (agent.view).
@@ -27,11 +53,11 @@ export async function GET(req: Request) {
     const chosen = (mine ?? []).find(i => i.id === wanted) ?? (mine ?? [])[0]
     if (!chosen) return NextResponse.json({ items: [], item: null, events: [] })
     const { data: ev } = await admin.from('agent_item_events').select('id,stage,state,message,data,created_at').eq('item_id', chosen.id).order('id', { ascending: true }).limit(200)
-    return NextResponse.json({ items: mine ?? [], item: chosen.id, events: ev ?? [] })
+    return NextResponse.json({ items: mine ?? [], item: chosen.id, events: await closeIfStale(admin, chosen, (ev ?? []) as Ev[]) })
   }
   const { data: items } = await sb.from('agent_items').select('id,filename,status,updated_at').eq('source_id', source).order('updated_at', { ascending: false }).limit(8)
   const pick = (items ?? []).find(i => i.id === wanted) ?? (items ?? [])[0]
   if (!pick) return NextResponse.json({ items: [], item: null, events: [] })
   const { data: events } = await sb.from('agent_item_events').select('id,stage,state,message,data,created_at').eq('item_id', pick.id).order('id', { ascending: true }).limit(200)
-  return NextResponse.json({ items: items ?? [], item: pick.id, events: events ?? [] })
+  return NextResponse.json({ items: items ?? [], item: pick.id, events: await closeIfStale(admin, pick, (events ?? []) as Ev[]) })
 }
