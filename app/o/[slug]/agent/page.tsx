@@ -5,6 +5,7 @@ import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
 import { createSource, runNow, runAllNow, setSourceEnabled, itemAction } from './actions'
 import { Submit } from '@/components/Submit'
 import { AgentUpload } from '@/components/AgentUpload'
+import { uploadStatement } from '../statements/actions'
 import { ensureLocalSource } from '@/lib/agent/run'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { UploadDefault } from '@/lib/agent/glob'
@@ -60,6 +61,43 @@ export default async function Agent({ params, searchParams }: { params: Promise<
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
       {canUpload && localSource && <AgentUpload slug={slug} from="agent" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />}
+
+      {canUpload && (
+        <form className="card" action={uploadStatement.bind(null, slug)}>
+          <h2>Upload manually (you choose the distributor and period)</h2>
+          {!dists?.length ? <div className="empty">Add a distributor first (Masters → Distributors).</div> : (
+            <>
+              <div className="row">
+                <label className="lbl">Distributor
+                  <select className="fld" name="distributor_id" required defaultValue="">
+                    <option value="" disabled>Choose…</option>
+                    {dists?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </label>
+                <label className="lbl">Statement type
+                  <select className="fld" name="kind" defaultValue="invoice">
+                    <option value="invoice">Invoices and credit notes</option>
+                    <option value="stock_sale">Stock and sale (product-wise, with free quantity)</option>
+                  </select>
+                </label>
+                <label className="lbl">Value for stock and sale
+                  <select className="fld" name="value_basis" defaultValue="ptr">
+                    <option value="ptr">PTR (sale qty × PTR from the product list)</option>
+                    <option value="nrv">NRV (sale qty × NRV from the product list)</option>
+                    <option value="statement">Value printed on the statement (distributor’s own sale value)</option>
+                  </select>
+                </label>
+                <label className="lbl">Period from<input className="fld" type="date" name="period_start" required /></label>
+                <label className="lbl">Period to<input className="fld" type="date" name="period_end" required /></label>
+              </div>
+              <div className="row" style={{ marginTop: 14 }}>
+                <label className="lbl">File (CSV, XLSX or PDF, up to 4 MB)<input className="fld" type="file" name="file" accept=".csv,.xlsx,.xlsm,.pdf,.txt" required /></label>
+                <Submit className="btn pri auto">Upload</Submit>
+              </div>
+            </>
+          )}
+        </form>
+      )}
 
       {manage && (
         <details className="add">
