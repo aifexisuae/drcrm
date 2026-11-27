@@ -11,7 +11,7 @@ const GO: [string, string][] = [['stage', 'Store only'], ['read', 'Store and rea
 type Result = { status: string; reason: string | null; fileId: string | null; saved?: string; error?: string }
 
 /** Upload from this computer, handled by the agent: it fills the details from the person's own defaults, the person confirms, and the live stages follow. */
-export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'statements' }: { slug: string; dists: Dist[]; defaults: UploadDefault[]; sourceId: string; canAi: boolean; from?: 'statements' | 'agent' }) {
+export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'statements', part = 'upload' }: { slug: string; dists: Dist[]; defaults: UploadDefault[]; sourceId: string; canAi: boolean; from?: 'statements' | 'agent'; part?: 'upload' | 'defaults' }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [hit, setHit] = useState<UploadDefault | null>(null)
@@ -55,7 +55,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
     setBusy(false)
   }
 
-  return (
+  if (part === 'upload') return (
     <div className="card">
       <h2>Upload with the agent</h2>
       <p className="sub">Pick a file from this computer. The agent checks it against your own defaults, fills in the details, and you confirm. Each step shows live below.</p>
@@ -100,9 +100,13 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
       )}
       {live && <div style={{ marginTop: 14 }}><AgentLive sourceId={sourceId} /></div>}
 
-      <h3 style={{ marginTop: 22 }}>My defaults</h3>
+    </div>
+  )
+  return (
+    <div className="card">
+      <h2>My defaults</h2>
       <p className="sub">Saved for you in this organisation and private to you. The first row (lowest order) whose pattern fits the file name is used. “*” is a wildcard and “|” separates alternatives.</p>
-      {!defaults.length ? <div className="empty">None yet. Save one from the form above, or add it here.</div> : (
+      {!defaults.length ? <div className="empty">None yet. Save one when you upload a file, or add it here.</div> : (
         <table>
           <thead><tr><th>Order</th><th>Pattern</th><th>Distributor</th><th>Type</th><th>Period</th><th>Agent goes as far as</th><th /></tr></thead>
           <tbody>{defaults.map(d => (

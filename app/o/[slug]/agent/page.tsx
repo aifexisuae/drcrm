@@ -20,7 +20,8 @@ export const maxDuration = 300
 
 export default async function Agent({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
-  const f = flash(await searchParams)
+  const sp = await searchParams
+  const f = flash(sp)
   const ctx = await loadOrg(slug, `/o/${slug}/agent`)
   requirePerm(ctx, 'agent.view')
   const manage = can(ctx, 'agent.manage')
@@ -35,6 +36,15 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   const mine = canUpload ? (await ctx.sb.from('user_upload_defaults').select('id,pattern,distributor_id,kind,value_basis,period_mode,autonomy,allow_ai,position').eq('org_id', ctx.org.id).eq('user_id', ctx.user.id).order('position')).data ?? [] : []
   const localSource = canUpload && dists?.length ? await ensureLocalSource(supabaseAdmin(), ctx.org.id).catch(() => '') : ''
   const aiOn = canUpload ? ((await ctx.sb.from('ai_model_configs').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('enabled', true)).count ?? 0) > 0 : false
+  const TABS = [
+    { k: 'agent', t: 'Upload with the agent', s: 'The agent reads the file', n: null as number | null, on: canUpload },
+    { k: 'manual', t: 'Upload manually', s: 'You choose everything', n: null, on: canUpload },
+    { k: 'defaults', t: 'My defaults', s: 'Saved by file name', n: mine.length, on: canUpload },
+    { k: 'review', t: 'Needs a person', s: 'Waiting for you', n: attention?.length ?? 0, on: true, warn: true },
+    { k: 'sources', t: 'Sources', s: 'Mailbox, SFTP, Drive', n: sources?.length ?? 0, on: true },
+    { k: 'recent', t: 'Recent files', s: 'What the agent did', n: recent?.length ?? 0, on: true },
+  ].filter(x => x.on)
+  const tab = TABS.some(x => x.k === sp.tab) ? sp.tab : TABS[0].k
   const name = (id: string) => sources?.find(s => s.id === id)?.name ?? 'Uploaded from a computer'
   const Item = ({ i, acts }: { i: { id: string; source_id: string; filename: string; status: string; reason: string | null; statement_file_id: string | null; created_at: string }; acts: boolean }) => (
     <tr key={i.id}>
@@ -60,9 +70,19 @@ export default async function Agent({ params, searchParams }: { params: Promise<
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
-      {canUpload && localSource && <AgentUpload slug={slug} from="agent" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />}
+      <nav className="tiles" aria-label="Import agent sections">
+        {TABS.map(x => (
+          <Link key={x.k} href={`/o/${slug}/agent?tab=${x.k}`} className={'tile' + (x.k === tab ? ' on' : '')} aria-current={x.k === tab ? 'page' : undefined}>
+            <span className="tile-t">{x.t}{x.n !== null && <span className={'tile-n' + (x.warn && x.n ? ' warn' : '')}>{x.n}</span>}</span>
+            <span className="tile-s">{x.s}</span>
+          </Link>
+        ))}
+      </nav>
 
-      {canUpload && (
+      {tab === 'agent' && canUpload && (localSource ? <AgentUpload slug={slug} from="agent" part="upload" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} /> : <div className="card"><div className="empty">Add a distributor first (Masters → Distributors).</div></div>)}
+      {tab === 'defaults' && canUpload && localSource && <AgentUpload slug={slug} from="agent" part="defaults" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />}
+
+      {tab === 'manual' && canUpload && (
         <form className="card" action={uploadStatement.bind(null, slug)}>
           <h2>Upload manually (you choose the distributor and period)</h2>
           {!dists?.length ? <div className="empty">Add a distributor first (Masters → Distributors).</div> : (
@@ -99,6 +119,9 @@ export default async function Agent({ params, searchParams }: { params: Promise<
         </form>
       )}
 
+
+      {tab === 'sources' && (
+        <>
       {manage && (
         <details className="add">
           <summary className="btn pri">+ Add source</summary>
@@ -146,19 +169,30 @@ export default async function Agent({ params, searchParams }: { params: Promise<
         )}
       </div>
 
+        </>
+      )}
+
+      {tab === 'review' && (
+        <>
       <div className="card scroll">
         <h2>Needs a person{attention?.length ? ` (${attention.length})` : ''}</h2>
         {!attention?.length ? <div className="empty">Nothing is waiting.</div> : (
           <table><thead><tr><th>File</th><th>Status</th><th>Why</th><th /></tr></thead><tbody>{attention.map(i => <Item key={i.id} i={i} acts />)}</tbody></table>
         )}
       </div>
+        </>
+      )}
 
+      {tab === 'recent' && (
+        <>
       <div className="card scroll">
         <h2>Recent files</h2>
         {!recent?.length ? <div className="empty">The agent has not seen any files yet.</div> : (
           <table><thead><tr><th>File</th><th>Status</th><th>Note</th><th /></tr></thead><tbody>{recent.map(i => <Item key={i.id} i={i} acts={false} />)}</tbody></table>
         )}
       </div>
+        </>
+      )}
     </main>
   )
 }

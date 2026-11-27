@@ -10,7 +10,7 @@ import { cleanConfig, type SourceType } from '@/lib/agent/rules'
 import { resetFiles } from '@/lib/statements/reset'
 import { runSource, testSource } from '@/lib/agent/run'
 
-const root = (slug: string) => `/o/${slug}/agent`
+const root = (slug: string, tab?: string) => `/o/${slug}/agent${tab ? `?tab=${tab}` : ''}`
 const here = (slug: string, id: string) => `/o/${slug}/agent/${id}`
 const TYPES = ['imap', 'sftp', 'gdrive', 'webhook'] as const
 
@@ -27,7 +27,7 @@ const hashToken = (t: string) => createHash('sha256').update(t).digest('hex')
 const Create = z.object({ name: z.string().trim().min(1).max(80), type: z.enum(TYPES) })
 
 export async function createSource(slug: string, fd: FormData) {
-  const path = root(slug)
+  const path = root(slug, 'sources')
   const { sb, org } = await manage(slug, path)
   const p = Create.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Enter a name and choose the kind of source.')
@@ -101,7 +101,7 @@ export async function newUploadAddress(slug: string, id: string) {
 }
 
 export async function setSourceEnabled(slug: string, id: string, fd: FormData) {
-  const path = (fd.get('from') === 'list' ? root(slug) : here(slug, id))
+  const path = (fd.get('from') === 'list' ? root(slug, 'sources') : here(slug, id))
   const { sb, org } = await manage(slug, path)
   const on = fd.get('enabled') === 'true'
   const { data: src } = await sb.from('agent_sources').select('type,config').eq('id', id).eq('org_id', org.id).maybeSingle()
@@ -122,11 +122,11 @@ export async function deleteSource(slug: string, id: string) {
   const { sb, org } = await manage(slug, path)
   const { error } = await sb.from('agent_sources').delete().eq('id', id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))
-  back(root(slug), 'ok', 'Source deleted. Files it already imported are kept.')
+  back(root(slug, 'sources'), 'ok', 'Source deleted. Files it already imported are kept.')
 }
 
 export async function runNow(slug: string, id: string, fd: FormData) {
-  const path = (fd.get('from') === 'list' ? root(slug) : here(slug, id))
+  const path = (fd.get('from') === 'list' ? root(slug, 'sources') : here(slug, id))
   const { sb, org } = await manage(slug, path)
   const { data: src } = await sb.from('agent_sources').select('id').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!src) back(path, 'error', 'Source not found.')
@@ -154,7 +154,7 @@ export async function clearAndRerun(slug: string, id: string) {
 
 /** Checks every switched-on source of this organisation now (webhook sources act on upload, so they are not polled). */
 export async function runAllNow(slug: string) {
-  const path = root(slug)
+  const path = root(slug, 'sources')
   const { sb, org } = await manage(slug, path)
   const { data: srcs } = await sb.from('agent_sources').select('id,name').eq('org_id', org.id).eq('enabled', true).neq('type', 'webhook').order('name')
   if (!srcs?.length) back(path, 'error', 'No source is switched on. Turn one on first (webhook sources act as soon as a file arrives).')
@@ -233,7 +233,7 @@ export async function deleteRule(slug: string, sourceId: string, ruleId: string)
 // ---------------------------------------------------------------- inbox
 
 export async function itemAction(slug: string, itemId: string, fd: FormData) {
-  const path = root(slug)
+  const path = root(slug, 'review')
   const { sb, org } = await manage(slug, path)
   const act = fd.get('action')
   if (act !== 'retry' && act !== 'dismiss') back(path, 'error', 'Unknown action.')
