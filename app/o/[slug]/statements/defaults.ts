@@ -7,7 +7,7 @@ import { fields, friendly } from '@/lib/forms'
 const Def = z.object({
   id: z.string().uuid().optional(),
   pattern: z.string().trim().min(1).max(120),
-  distributor_id: z.string().uuid(),
+  distributor_id: z.union([z.string().uuid(), z.literal('')]).optional().transform(v => v || null),
   kind: z.enum(['invoice', 'stock_sale']),
   value_basis: z.enum(['ptr', 'nrv', 'statement']).default('ptr'),
   period_mode: z.enum(['previous_month', 'current_month', 'from_filename', 'from_content', 'from_received_month']),
@@ -26,7 +26,7 @@ export async function saveUploadDefault(slug: string, fd: FormData) {
   const { sb, org, user } = await loadOrg(slug, path_)
   try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path_, 'error', (e as Error).message) }
   const p = Def.safeParse(fields(fd))
-  if (!p.success) back(path_, 'error', 'Check the default: it needs a file name pattern, a distributor, a type, a period rule and how far the agent goes.')
+  if (!p.success) back(path_, 'error', 'Check the default: it needs a file name pattern, a type, a period rule and how far the agent goes.')
   const d = p.data
   if (d.pattern.replace(/[*|\s]/g, '').length < 2) back(path_, 'error', 'That pattern is too general. Use part of the file name, for example ABC*.')
   const row = { distributor_id: d.distributor_id, kind: d.kind, value_basis: d.kind === 'stock_sale' ? d.value_basis : 'ptr', period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai === 'on', position: d.position, pattern: d.pattern }

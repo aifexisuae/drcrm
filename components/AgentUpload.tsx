@@ -29,20 +29,20 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
     setName(file.name)
     const d = pickDefault(defaults, file.name)
     setHit(d)
-    if (d) setF({ distributor_id: d.distributor_id, kind: d.kind, value_basis: d.value_basis, period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai })
+    if (d) setF({ distributor_id: d.distributor_id ?? '', kind: d.kind, value_basis: d.value_basis, period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai })
     else setF({ distributor_id: '', kind: 'invoice', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: false })
     setSave(!d); setPattern(d ? d.pattern : suggestPattern(file.name))
   }
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(x => ({ ...x, [k]: v }))
   const tag = (ok: boolean) => hit ? <span className="live-tag ok">from my default “{hit.pattern}”</span> : (ok ? null : <span className="live-tag ask">choose</span>)
+  const autoTag = hit ? tag(true) : (f.distributor_id ? null : <span className="live-tag ok">the agent reads it</span>)
   const pdf = /\.pdf$/i.test(name)
   const matches = useMemo(() => defaults.filter(d => name && globMatch(d.pattern, name)).length, [defaults, name])
 
   async function send() {
     const file = fileRef.current?.files?.[0]
     if (!file) { setErr('Choose a file first.'); return }
-    if (!f.distributor_id) { setErr('Choose the distributor first.'); return }
-    setErr(''); setBusy(true); setRes(null); setLive(true)
+        setErr(''); setBusy(true); setRes(null); setLive(true)
     const fd = new FormData()
     fd.set('file', file); fd.set('slug', slug)
     Object.entries(f).forEach(([k, v]) => fd.set(k, typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v)))
@@ -66,8 +66,8 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
         <div style={{ marginTop: 14 }}>
           <p className="sub" style={{ marginBottom: 8 }}>{hit ? `Matched your default “${hit.pattern}”${matches > 1 ? ' (the first of ' + matches + ' that fit)' : ''}. Change anything before sending.` : 'None of your defaults fits this file. Choose the details once and, if you like, save them as a default.'}</p>
           <div className="row">
-            <label className="lbl">Distributor {tag(!!f.distributor_id)}
-              <select className="fld" value={f.distributor_id} onChange={e => set('distributor_id', e.target.value)}><option value="">Choose…</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+            <label className="lbl">Distributor {autoTag}
+              <select className="fld" value={f.distributor_id} onChange={e => set('distributor_id', e.target.value)}><option value="">Read from the file (recommended)</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
             </label>
             <label className="lbl">Statement type
               <select className="fld" value={f.kind} onChange={e => set('kind', e.target.value)}><option value="invoice">Invoices and credit notes</option><option value="stock_sale">Stock and sale</option></select>
@@ -82,7 +82,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
               <select className="fld" value={f.autonomy} onChange={e => set('autonomy', e.target.value)}>{GO.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             </label>
           </div>
-          {pdf && canAi && <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}><input type="checkbox" checked={f.allow_ai} onChange={e => set('allow_ai', e.target.checked)} /> Allow the AI to read this PDF if the direct reader cannot prove it</label>}
+          {pdf && canAi && <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}><input type="checkbox" checked={f.allow_ai} onChange={e => set('allow_ai', e.target.checked)} /> Allow the AI to help: read this PDF if the direct reader cannot prove it, and name the distributor if the file’s own text does not</label>}
           <div className="row" style={{ marginTop: 12 }}>
             <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={save} onChange={e => setSave(e.target.checked)} /> {hit ? 'Update my default with these choices' : 'Save as my default for files like'}</label>
             {save && <input className="fld" style={{ maxWidth: 220 }} value={pattern} onChange={e => setPattern(e.target.value)} aria-label="File name pattern" placeholder="ABC*" />}
@@ -107,7 +107,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
           <thead><tr><th>Order</th><th>Pattern</th><th>Distributor</th><th>Type</th><th>Period</th><th>Agent goes as far as</th><th /></tr></thead>
           <tbody>{defaults.map(d => (
             <tr key={d.id}>
-              <td>{d.position}</td><td><code>{d.pattern}</code></td><td>{dists.find(x => x.id === d.distributor_id)?.name ?? '—'}</td>
+              <td>{d.position}</td><td><code>{d.pattern}</code></td><td>{d.distributor_id ? (dists.find(x => x.id === d.distributor_id)?.name ?? '—') : 'Read from the file'}</td>
               <td>{d.kind === 'stock_sale' ? `Stock and sale (${d.value_basis.toUpperCase()})` : 'Invoices'}</td>
               <td>{PERIOD.find(p => p[0] === d.period_mode)?.[1]}</td><td>{GO.find(g => g[0] === d.autonomy)?.[1]}{d.allow_ai ? ', AI allowed' : ''}</td>
               <td><form action={deleteUploadDefault.bind(null, slug, d.id, from)}><button className="btn sm" type="submit">Remove</button></form></td>
@@ -121,7 +121,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
           <input type="hidden" name="from" value={from} />
           <div className="row">
             <label className="lbl">File name pattern<input className="fld" name="pattern" required maxLength={120} placeholder="ABC*" /></label>
-            <label className="lbl">Distributor<select className="fld" name="distributor_id" required defaultValue=""><option value="" disabled>Choose…</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+            <label className="lbl">Distributor<select className="fld" name="distributor_id" defaultValue=""><option value="">Read from the file (recommended)</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
             <label className="lbl">Statement type<select className="fld" name="kind" defaultValue="invoice"><option value="invoice">Invoices and credit notes</option><option value="stock_sale">Stock and sale</option></select></label>
             <label className="lbl">Value basis (stock and sale)<select className="fld" name="value_basis" defaultValue="ptr"><option value="ptr">PTR</option><option value="nrv">NRV</option><option value="statement">Value on the statement</option></select></label>
             <label className="lbl">Period<select className="fld" name="period_mode" defaultValue="from_filename">{PERIOD.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>

@@ -17,6 +17,18 @@ export function classifyPrompt(o: { filename: string; subject?: string | null; s
   ].filter(Boolean).join('\n')
 }
 
+/** Parses the model's reply for the distributor alone (the statement type is already chosen). Kept only if it is exactly one of the organisation's. */
+export function parseDistributor(reply: string, distributors: DistributorRef[]): DistributorRef | null {
+  const m = /\{[\s\S]*\}/.exec(reply)
+  if (!m) return null
+  let j: { distributor?: unknown }
+  try { j = JSON.parse(m[0]) } catch { return null }
+  if (typeof j.distributor !== 'string') return null
+  const want = normalizeName(j.distributor)
+  const hit = distributors.filter(d => normalizeName(d.name) === want)
+  return hit.length === 1 ? hit[0] : null
+}
+
 /** Parses the model's reply and keeps it only if the distributor is exactly one of the organisation's. */
 export function parseProposal(reply: string, distributors: DistributorRef[]): Proposal | null {
   const m = /\{[\s\S]*\}/.exec(reply)

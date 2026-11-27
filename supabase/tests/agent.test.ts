@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { cleanConfig, derivePeriod, globMatch, isDue, nextRunAt, nextStep, periodFromContent, periodFromFilename, pickRule, type RemoteItem, type Rule } from '../../lib/agent/rules'
 import { isPublicAddress, resolvePublic } from '../../lib/agent/netguard'
-import { CLASSIFY_SYSTEM, classifyPrompt, parseProposal } from '../../lib/agent/classify'
+import { CLASSIFY_SYSTEM, classifyPrompt, parseDistributor, parseProposal } from '../../lib/agent/classify'
 import { buildMapping } from '../../lib/statements/mapping'
 
 const rule = (o: Partial<Rule>): Rule => ({
@@ -124,6 +124,9 @@ describe('network guard', () => {
 describe('AI proposal', () => {
   const dists = [{ id: 'd1', name: 'RSM Pharma Pvt Ltd' }, { id: 'd2', name: 'Gulf Med' }]
   it('is kept only when the distributor is exactly one of the organisation’s', () => {
+    expect(parseDistributor('ok {"distributor":"rsm pharma pvt ltd"}', dists)?.id).toBe('d1')
+    expect(parseDistributor('{"distributor":"Unknown Co"}', dists)).toBeNull()
+    expect(parseDistributor('{"distributor":null}', dists)).toBeNull()
     expect(parseProposal('{"distributor":"RSM Pharma Pvt Ltd","kind":"stock_sale"}', dists)).toEqual({ distributor_id: 'd1', distributor_name: 'RSM Pharma Pvt Ltd', kind: 'stock_sale' })
     expect(parseProposal('Sure! {"distributor":"rsm pharma pvt ltd","kind":"invoice"} done', dists)?.distributor_id).toBe('d1')
     expect(parseProposal('{"distributor":"Made Up Ltd","kind":"invoice"}', dists)).toBeNull()

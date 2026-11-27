@@ -9,7 +9,7 @@ import { buildMapping } from '@/lib/statements/mapping'
 import { extractFile, readPdfFile, storeStatement, BUCKET, type FileRow } from '@/lib/statements/pipeline'
 import type { SsBasis } from '@/lib/statements/stocksale'
 import { derivePeriod, detectDistributor, nextRunAt, nextStep, periodFromContent, periodFromFilename, pickRule, type Period, type RemoteItem, type Rule, type SourceType } from './rules'
-import { CLASSIFY_SYSTEM, classifyPrompt, parseProposal } from './classify'
+import { CLASSIFY_SYSTEM, classifyPrompt, parseDistributor, parseProposal } from './classify'
 import { openConnector } from './connectors'
 import { MAX_FETCH_BYTES, type Secret } from './connectors/types'
 import { makeTrace, type Trace } from './trace'
@@ -72,7 +72,7 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
   let rule = pickRule(ctx.rules, item)
   let explicit: Period | null = null
   let how = ''
-  if (rule) { await trace.emit('rule', 'ok', `Rule “${rule.name}”`); await trace.emit('ai', 'skip', 'Not needed') }
+  if (rule) { await trace.emit('rule', 'ok', `Rule “${rule.name}”`); if (rule.distributor_id) await trace.emit('ai', 'skip', 'Not needed') }
   else await trace.emit('rule', 'warn', 'No rule matched this file')
   if (!rule && source.ai_fallback && ctx.aiEnabled) {
     const aiStart = new Date()
@@ -104,9 +104,25 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
   let found = ''
   if (!distributorId) {
     const det = detectDistributor(await fileText(), item, ctx.distributors)
-    if (!det.ok) return out('needs_review', det.reason, { ruleId })
-    distributorId = det.id
-    found = `; distributor ${det.name} ${det.how}`
+    if (det.ok) {
+      distributorId = det.id
+      found = `; distributor ${det.name} ${det.how}`
+      await trace.emit('ai', 'skip', `Distributor read from the file: ${det.name}`)
+    } else if (rule.allow_ai && ctx.aiEnabled) {
+      // The names on the file did not settle it. The AI may point to one of the organisation's own distributors; the answer is checked against that list.
+      const aiStart = new Date()
+      await trace.emit('ai', 'running', 'Asking the AI which distributor this is')
+      const dists = ctx.distributors.map(d => ({ id: d.id, name: d.name }))
+      const r = await runAI({ orgId: org.id, userId: null, purpose: 'agent_classify', light: true, messages: [{ role: 'system', content: CLASSIFY_SYSTEM }, { role: 'user', content: classifyPrompt({ ...item, text: await fileText(), distributors: dists }) }] })
+      const pick = r.ok ? parseDistributor(r.text ?? '', dists) : null
+      await trace.emit('ai', pick ? 'ok' : 'warn', pick ? `The AI read the distributor as ${pick.name}` : 'The AI could not tell', { tokens: await trace.tokensSince(aiStart) })
+      if (!pick) return out('needs_review', det.reason + ' The AI could not tell either.', { ruleId })
+      distributorId = pick.id
+      found = `; distributor ${pick.name} read by the AI`
+    } else {
+      await trace.emit('ai', 'skip', 'AI not allowed for this upload')
+      return out('needs_review', det.reason, { ruleId })
+    }
   }
 
   const isPdf = type === 'pdf'
@@ -363,7 +379,7 @@ export async function ensureLocalSource(admin: SupabaseClient, orgId: string): P
   return id
 }
 
-export type LocalChoice = { distributor_id: string; kind: 'invoice' | 'stock_sale'; value_basis: 'ptr' | 'nrv' | 'statement'; period_mode: Rule['period_mode']; autonomy: Rule['autonomy']; allow_ai: boolean }
+export type LocalChoice = { distributor_id: string | null; kind: 'invoice' | 'stock_sale'; value_basis: 'ptr' | 'nrv' | 'statement'; period_mode: Rule['period_mode']; autonomy: Rule['autonomy']; allow_ai: boolean }
 
 /** A file a person picked on their own computer, handled by the agent with the choices on the screen (their defaults, as they confirmed or changed them). */
 export async function ingestLocal(admin: SupabaseClient, orgId: string, userId: string, f: { filename: string; buf: Buffer; contentType?: string }, c: LocalChoice): Promise<Outcome & { itemId?: string; sourceId: string }> {

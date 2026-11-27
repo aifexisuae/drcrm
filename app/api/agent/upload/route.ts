@@ -12,7 +12,7 @@ export const maxDuration = 300
 
 const Choice = z.object({
   slug: z.string().min(1).max(80),
-  distributor_id: z.string().uuid(),
+  distributor_id: z.union([z.string().uuid(), z.literal('')]).optional().transform(v => v || null),
   kind: z.enum(['invoice', 'stock_sale']),
   value_basis: z.enum(['ptr', 'nrv', 'statement']).default('ptr'),
   period_mode: z.enum(['previous_month', 'current_month', 'from_filename', 'from_content', 'from_received_month']),
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   fd.forEach((v, k) => { if (typeof v === 'string') raw[k] = v })
   const p = Choice.safeParse(raw)
   const file = fd.get('file')
-  if (!p.success) return NextResponse.json({ error: 'Choose the distributor, the statement type, how to find the period and how far the agent goes.' }, { status: 400 })
+  if (!p.success) return NextResponse.json({ error: 'Choose the statement type, how to find the period and how far the agent goes.' }, { status: 400 })
   if (!(file instanceof File) || file.size === 0) return NextResponse.json({ error: 'Choose a file to upload.' }, { status: 400 })
   if (file.size > MAX_BYTES) return NextResponse.json({ error: 'That file is over 4 MB. Split it by month and upload the parts.' }, { status: 413 })
   if (kindOf(file.name) === 'unsupported') return NextResponse.json({ error: 'Upload a CSV, XLSX or PDF file.' }, { status: 400 })
@@ -47,8 +47,10 @@ export async function POST(req: Request) {
   const { data: ok } = await sb.rpc('has_permission', { p_org: org.id, p_perm: 'statements.upload' })
   if (ok !== true) return NextResponse.json({ error: 'You do not have permission to upload statements.' }, { status: 403 })
   const admin = supabaseAdmin()
-  const { data: dist } = await admin.from('distributors').select('id').eq('id', p.data.distributor_id).eq('org_id', org.id).maybeSingle()
-  if (!dist) return NextResponse.json({ error: 'That distributor is not in this organisation.' }, { status: 400 })
+  if (p.data.distributor_id) {
+    const { data: dist } = await admin.from('distributors').select('id').eq('id', p.data.distributor_id).eq('org_id', org.id).maybeSingle()
+    if (!dist) return NextResponse.json({ error: 'That distributor is not in this organisation.' }, { status: 400 })
+  }
 
   const d = p.data
   let saved = ''

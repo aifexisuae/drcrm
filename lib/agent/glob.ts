@@ -11,7 +11,7 @@ export function globMatch(pattern: string | null | undefined, text: string | nul
 }
 
 export type UploadDefault = {
-  id: string; pattern: string; distributor_id: string; kind: 'invoice' | 'stock_sale'; value_basis: 'ptr' | 'nrv' | 'statement'
+  id: string; pattern: string; distributor_id: string | null; kind: 'invoice' | 'stock_sale'; value_basis: 'ptr' | 'nrv' | 'statement'
   period_mode: 'previous_month' | 'current_month' | 'from_filename' | 'from_content' | 'from_received_month'; autonomy: 'stage' | 'read' | 'extract'; allow_ai: boolean; position: number
 }
 
