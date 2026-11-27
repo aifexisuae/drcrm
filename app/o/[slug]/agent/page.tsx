@@ -2,13 +2,14 @@ import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { when } from '@/lib/format'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
-import { createSource, runNow, runAllNow, setSourceEnabled, itemAction } from './actions'
+import { createSource, runNow, runAllNow, setSourceEnabled, setAutoRun, itemAction } from './actions'
 import { Submit } from '@/components/Submit'
 import { AgentUpload } from '@/components/AgentUpload'
 import { uploadStatement } from '../statements/actions'
 import { ensureLocalSource } from '@/lib/agent/run'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { UploadDefault } from '@/lib/agent/glob'
+import { autoRunClock, AUTO_TZ, nextAutoRun } from '@/lib/agent/schedule'
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   staged: { label: 'Staged', cls: 'chip blue' }, read: { label: 'PDF read', cls: 'chip blue' }, extracted: { label: 'Extracted', cls: 'chip green' },
@@ -36,15 +37,21 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   const mine = canUpload ? (await ctx.sb.from('user_upload_defaults').select('id,pattern,distributor_id,kind,value_basis,period_mode,autonomy,allow_ai,position').eq('org_id', ctx.org.id).eq('user_id', ctx.user.id).order('position')).data ?? [] : []
   const localSource = canUpload && dists?.length ? await ensureLocalSource(supabaseAdmin(), ctx.org.id).catch(() => '') : ''
   const aiOn = canUpload ? ((await ctx.sb.from('ai_model_configs').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('enabled', true)).count ?? 0) > 0 : false
-  const TABS = [
-    { k: 'agent', t: 'Upload with the agent', s: 'The agent reads the file', n: null as number | null, on: canUpload },
-    { k: 'manual', t: 'Upload manually', s: 'You choose everything', n: null, on: canUpload },
-    { k: 'defaults', t: 'My defaults', s: 'Saved by file name', n: mine.length, on: canUpload },
-    { k: 'review', t: 'Needs a person', s: 'Waiting for you', n: attention?.length ?? 0, on: true, warn: true },
-    { k: 'sources', t: 'Sources', s: 'Mailbox, SFTP, Drive', n: sources?.length ?? 0, on: true },
-    { k: 'recent', t: 'Recent files', s: 'What the agent did', n: recent?.length ?? 0, on: true },
+  const { data: orgRow } = await ctx.sb.from('organizations').select('agent_auto').eq('id', ctx.org.id).maybeSingle()
+  const auto = orgRow?.agent_auto !== false
+  const polled = (sources ?? []).filter(x => x.type !== 'webhook')
+  const anyOn = polled.some(x => x.enabled)
+  const last = [...polled].filter(x => x.last_run_at).sort((a, b) => Date.parse(b.last_run_at as string) - Date.parse(a.last_run_at as string))[0]
+  const needs = attention?.length ?? 0
+  const startUpload = canUpload && sp.start === 'upload'
+  const setup = ['sources', 'defaults', 'manual'].includes(sp.setup) ? sp.setup : ''
+  const show = sp.show === 'needs' ? 'needs' : 'all'
+  const rows = show === 'needs' ? attention : recent
+  const SETUP = [
+    { k: 'sources', t: 'Mailboxes and rules', s: 'Where the agent looks, and what each file is', n: sources?.length ?? 0 as number | null, on: true },
+    { k: 'defaults', t: 'My defaults', s: 'Saved choices for uploads', n: mine.length as number | null, on: canUpload },
+    { k: 'manual', t: 'Manual upload', s: 'You choose everything yourself', n: null as number | null, on: canUpload },
   ].filter(x => x.on)
-  const tab = TABS.some(x => x.k === sp.tab) ? sp.tab : TABS[0].k
   const name = (id: string) => sources?.find(s => s.id === id)?.name ?? 'Uploaded from a computer'
   const Item = ({ i, acts }: { i: { id: string; source_id: string; filename: string; status: string; reason: string | null; statement_file_id: string | null; created_at: string }; acts: boolean }) => (
     <tr key={i.id}>
@@ -65,24 +72,74 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   return (
     <main>
       <h1>Import agent</h1>
-      {manage && <form action={runAllNow.bind(null, slug)} style={{ float: 'right' }}><Submit className="btn pri">Check all now</Submit></form>}
-      <p className="sub">Watches email inboxes, SFTP folders, Google Drive folders and upload addresses for distributor statements. Rules say what each file is; each rule decides how far the agent goes on its own. Anything it is not sure about waits here for a person.</p>
+      <p className="sub">One agent reads distributor statements. You can start it three ways. The results below are the same each time.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
-      <nav className="tiles" aria-label="Import agent sections">
-        {TABS.map(x => (
-          <Link key={x.k} href={`/o/${slug}/agent?tab=${x.k}`} className={'tile' + (x.k === tab ? ' on' : '')} aria-current={x.k === tab ? 'page' : undefined}>
-            <span className="tile-t">{x.t}{x.n !== null && <span className={'tile-n' + (x.warn && x.n ? ' warn' : '')}>{x.n}</span>}</span>
-            <span className="tile-s">{x.s}</span>
-          </Link>
-        ))}
-      </nav>
+      <div className="ways">
+        <section className="way">
+          <div className="way-n">Way 1</div>
+          <h2>Automatic</h2>
+          <p className="way-d">Checks your mailbox by itself, every day at {autoRunClock()} ({AUTO_TZ.split('/')[1]} time).</p>
+          <p className="way-st"><span className={auto ? 'chip green' : 'chip'}>{auto ? 'On' : 'Off'}</span></p>
+          {manage && (
+            <form action={setAutoRun.bind(null, slug)}>
+              <input type="hidden" name="enabled" value={String(!auto)} />
+              <Submit className="btn">{auto ? 'Switch off' : 'Switch on'}</Submit>
+            </form>
+          )}
+          <p className="way-f">{!auto ? 'Off. Nothing runs by itself.' : !anyOn ? 'No mailbox is switched on yet. See Mailboxes and rules.' : `Next run ${when(nextAutoRun().toISOString())}.`}</p>
+        </section>
+        <section className="way">
+          <div className="way-n">Way 2</div>
+          <h2>Run now</h2>
+          <p className="way-d">Checks the mailbox right away using your rules, whenever you want. The same as the automatic run, on demand.</p>
+          {manage ? <form action={runAllNow.bind(null, slug)}><Submit className="btn pri">Run now</Submit></form> : <p className="muted">Ask an administrator to run it.</p>}
+          <p className="way-f">{last ? `Last run ${when(last.last_run_at as string)}${last.last_status ? ', ' + last.last_status : ''}.` : 'It has not run yet.'}</p>
+        </section>
+        {canUpload && (
+          <section className="way">
+            <div className="way-n">Way 3</div>
+            <h2>Upload a file</h2>
+            <p className="way-d">Pick a file from this computer. The agent reads the distributor and the period for you.</p>
+            <Link className={'btn' + (startUpload ? '' : ' pri')} href={startUpload ? `/o/${slug}/agent` : `/o/${slug}/agent?start=upload`}>{startUpload ? 'Close' : 'Choose file'}</Link>
+            <p className="way-f">Prefer to choose everything yourself? Use Manual upload under Setup.</p>
+          </section>
+        )}
+      </div>
 
-      {tab === 'agent' && canUpload && (localSource ? <AgentUpload slug={slug} from="agent" part="upload" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} /> : <div className="card"><div className="empty">Add a distributor first (Masters → Distributors).</div></div>)}
-      {tab === 'defaults' && canUpload && localSource && <AgentUpload slug={slug} from="agent" part="defaults" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />}
+      {startUpload && (localSource
+        ? <AgentUpload slug={slug} from="agent" part="upload" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />
+        : <div className="card"><div className="empty">Add a distributor first (Masters → Distributors).</div></div>)}
 
-      {tab === 'manual' && canUpload && (
+      <div className="card scroll">
+        <div className="seg-head">
+          <h2>What the agent did</h2>
+          <div className="seg" role="group" aria-label="Filter">
+            <Link className={show === 'all' ? 'on' : ''} href={`/o/${slug}/agent`}>All</Link>
+            <Link className={(show === 'needs' ? 'on ' : '') + (needs ? 'warn' : '')} href={`/o/${slug}/agent?show=needs`}>Needs you{needs ? ` ${needs}` : ''}</Link>
+          </div>
+        </div>
+        {!rows?.length ? <div className="empty">{show === 'needs' ? 'Nothing is waiting for you.' : 'The agent has not seen any files yet.'}</div> : (
+          <table><thead><tr><th>File</th><th>Status</th><th>Note</th><th /></tr></thead><tbody>{rows.map(i => <Item key={i.id} i={i} acts={['needs_review', 'failed', 'skipped'].includes(i.status)} />)}</tbody></table>
+        )}
+      </div>
+
+      <div className="setup">
+        <h2>Setup <span className="muted">(rarely needed)</span></h2>
+        <nav className="tiles" aria-label="Setup">
+          {SETUP.map(x => (
+            <Link key={x.k} href={setup === x.k ? `/o/${slug}/agent` : `/o/${slug}/agent?setup=${x.k}`} className={'tile' + (x.k === setup ? ' on' : '')} aria-current={x.k === setup ? 'page' : undefined}>
+              <span className="tile-t">{x.t}{x.n !== null && <span className="tile-n">{x.n}</span>}</span>
+              <span className="tile-s">{x.s}</span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      {setup === 'defaults' && canUpload && localSource && <AgentUpload slug={slug} from="agent" part="defaults" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />}
+
+      {setup === 'manual' && canUpload && (
         <form className="card" action={uploadStatement.bind(null, slug)}>
           <h2>Upload manually (you choose the distributor and period)</h2>
           {!dists?.length ? <div className="empty">Add a distributor first (Masters → Distributors).</div> : (
@@ -119,8 +176,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
         </form>
       )}
 
-
-      {tab === 'sources' && (
+      {setup === 'sources' && (
         <>
       {manage && (
         <details className="add">
@@ -156,7 +212,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
                     {s.last_error && <><br /><small>{s.last_error}</small></>}
                   </td>
                   <td>{s.last_run_at ? when(s.last_run_at) : <span className="muted">never</span>}</td>
-                  <td>{s.type === 'webhook' ? <span className="muted">on upload</span> : s.enabled ? (s.next_run_at ? when(s.next_run_at) : 'soon') : <span className="muted">—</span>}<br /><small>{s.type === 'webhook' ? '' : `every ${s.interval_minutes} min`}</small></td>
+                  <td>{s.type === 'webhook' ? <span className="muted">on upload</span> : s.enabled ? (s.next_run_at ? when(s.next_run_at) : 'soon') : <span className="muted">—</span>}</td>
                   <td className="act">
                     {manage && s.type !== 'webhook' && <form action={runNow.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><Submit className="btn sm">Run now</Submit></form>}{' '}
                     {manage && <form action={setSourceEnabled.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><input type="hidden" name="enabled" value={String(!s.enabled)} /><Submit className="btn sm">{s.enabled ? 'Switch off' : 'Switch on'}</Submit></form>}{' '}
@@ -166,29 +222,6 @@ export default async function Agent({ params, searchParams }: { params: Promise<
               ))}
             </tbody>
           </table>
-        )}
-      </div>
-
-        </>
-      )}
-
-      {tab === 'review' && (
-        <>
-      <div className="card scroll">
-        <h2>Needs a person{attention?.length ? ` (${attention.length})` : ''}</h2>
-        {!attention?.length ? <div className="empty">Nothing is waiting.</div> : (
-          <table><thead><tr><th>File</th><th>Status</th><th>Why</th><th /></tr></thead><tbody>{attention.map(i => <Item key={i.id} i={i} acts />)}</tbody></table>
-        )}
-      </div>
-        </>
-      )}
-
-      {tab === 'recent' && (
-        <>
-      <div className="card scroll">
-        <h2>Recent files</h2>
-        {!recent?.length ? <div className="empty">The agent has not seen any files yet.</div> : (
-          <table><thead><tr><th>File</th><th>Status</th><th>Note</th><th /></tr></thead><tbody>{recent.map(i => <Item key={i.id} i={i} acts={false} />)}</tbody></table>
         )}
       </div>
         </>

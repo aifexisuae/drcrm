@@ -20,7 +20,7 @@ const Upload = z.object({
 })
 
 export async function uploadStatement(slug: string, fd: FormData) {
-  const path = `/o/${slug}/agent?tab=manual`
+  const path = `/o/${slug}/agent?setup=manual`
   const { sb, org, user } = await loadOrg(slug, path)
   const p = Upload.safeParse(fields(fd))
   const file = fd.get('file')

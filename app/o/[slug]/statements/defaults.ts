@@ -17,7 +17,7 @@ const Def = z.object({
 })
 
 // The upload card appears on the Statements page and on the Import agent page; the person returns to the page they were on.
-const path = (slug: string, from?: string | null) => (from === 'agent' ? `/o/${slug}/agent?tab=defaults` : `/o/${slug}/statements`)
+const path = (slug: string, from?: string | null) => (from === 'agent' ? `/o/${slug}/agent?setup=defaults` : `/o/${slug}/statements`)
 
 /** Adds or changes one of the signed-in person's own upload defaults. Row level security keeps each person's rows private. */
 export async function saveUploadDefault(slug: string, fd: FormData) {

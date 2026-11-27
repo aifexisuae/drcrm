@@ -355,10 +355,14 @@ export async function ingestUpload(admin: SupabaseClient, source: Source, f: { f
 export async function runDue(admin: SupabaseClient): Promise<{ ran: number; results: { source: string; message: string }[] }> {
   const started = Date.now()
   await Promise.resolve(admin.from('agent_item_events').delete().lt('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString())).then(() => null, () => null)
-  const { data } = await admin.from('agent_sources').select('id,name').eq('enabled', true).neq('type', 'webhook')
+  const { data } = await admin.from('agent_sources').select('id,name,org_id').eq('enabled', true).neq('type', 'webhook')
     .or(`next_run_at.is.null,next_run_at.lte.${new Date().toISOString()}`).order('next_run_at', { ascending: true, nullsFirst: true }).limit(10)
   const results: { source: string; message: string }[] = []
-  for (const s of data ?? []) {
+  // An organisation can switch the automatic check off. Its sources are then only run by a person, with Run now.
+  const orgIds = [...new Set((data ?? []).map(s => s.org_id as string))]
+  const { data: offOrgs } = orgIds.length ? await admin.from('organizations').select('id').in('id', orgIds).eq('agent_auto', false) : { data: [] as { id: string }[] }
+  const off = new Set((offOrgs ?? []).map(o => o.id))
+  for (const s of (data ?? []).filter(x => !off.has(x.org_id as string))) {
     if (Date.now() - started > TIME_BUDGET_MS) break
     const r = await runSource(admin, s.id, 'schedule')
     results.push({ source: s.name, message: r.message })

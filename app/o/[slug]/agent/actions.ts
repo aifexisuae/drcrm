@@ -10,7 +10,7 @@ import { cleanConfig, type SourceType } from '@/lib/agent/rules'
 import { resetFiles } from '@/lib/statements/reset'
 import { runSource, testSource } from '@/lib/agent/run'
 
-const root = (slug: string, tab?: string) => `/o/${slug}/agent${tab ? `?tab=${tab}` : ''}`
+const root = (slug: string, part?: 'sources' | 'needs') => `/o/${slug}/agent${part === 'sources' ? '?setup=sources' : part === 'needs' ? '?show=needs' : ''}`
 const here = (slug: string, id: string) => `/o/${slug}/agent/${id}`
 const TYPES = ['imap', 'sftp', 'gdrive', 'webhook'] as const
 
@@ -233,7 +233,7 @@ export async function deleteRule(slug: string, sourceId: string, ruleId: string)
 // ---------------------------------------------------------------- inbox
 
 export async function itemAction(slug: string, itemId: string, fd: FormData) {
-  const path = root(slug, 'review')
+  const path = root(slug, 'needs')
   const { sb, org } = await manage(slug, path)
   const act = fd.get('action')
   if (act !== 'retry' && act !== 'dismiss') back(path, 'error', 'Unknown action.')
@@ -242,4 +242,15 @@ export async function itemAction(slug: string, itemId: string, fd: FormData) {
   if (error) back(path, 'error', friendly(error.message))
   await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.item_action', p_entity: 'agent_item', p_entity_id: itemId, p_details: { action: act } })
   back(path, 'ok', act === 'retry' ? 'It will be tried again at the next daily check (or use Run now).' : 'Dismissed.')
+}
+
+/** Switches the automatic daily check on or off for the organisation. Running by hand and uploading are not affected. */
+export async function setAutoRun(slug: string, fd: FormData) {
+  const path = root(slug)
+  const { sb, org } = await manage(slug, path)
+  const on = fd.get('enabled') === 'true'
+  const { error } = await supabaseAdmin().from('organizations').update({ agent_auto: on }).eq('id', org.id)
+  if (error) back(path, 'error', friendly(error.message))
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.auto_run_changed', p_entity: 'organization', p_entity_id: org.id, p_details: { on } })
+  back(path, 'ok', on ? 'The automatic check is on.' : 'The automatic check is off. Use Run now or upload a file.')
 }

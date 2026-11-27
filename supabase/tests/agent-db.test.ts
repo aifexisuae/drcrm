@@ -187,11 +187,18 @@ describe('my upload defaults, filing and the local source', () => {
 describe('audit events the application records', () => {
   it('log_event now accepts the application events it was refusing, and still refuses unknown ones', async () => {
     await asUserCommit(c, U.admin, async () => {
-      for (const a of ['demo.viewed', 'statement.pdf_read', 'agent.secret_changed', 'agent.run_now', 'agent.run_all_now', 'agent.cleared_and_rerun', 'statement.deleted', 'statement.cleared', 'statement.matches_applied', 'exception.bulk_excluded', 'floating.rechecked', 'floating.moved_from_exceptions', 'ai.assistant_chat', 'role.permissions_changed'])
+      for (const a of ['demo.viewed', 'statement.pdf_read', 'agent.secret_changed', 'agent.run_now', 'agent.run_all_now', 'agent.auto_run_changed', 'agent.cleared_and_rerun', 'statement.deleted', 'statement.cleared', 'statement.matches_applied', 'exception.bulk_excluded', 'floating.rechecked', 'floating.moved_from_exceptions', 'ai.assistant_chat', 'role.permissions_changed'])
         await c.query(`select log_event($1,$2,'x','1','{}'::jsonb)`, [org, a])
     })
     await asUserCommit(c, U.admin, () => denied(c, () => c.query(`select log_event($1,'settlement.approved','x','1','{}'::jsonb)`, [org]), /unsupported event/))
     await asUserCommit(c, U.admin, () => denied(c, () => c.query(`select log_event($1,'ai.assistantXchat','x','1','{}'::jsonb)`, [org]), /unsupported event/))
     await asUserCommit(c, U.other, () => denied(c, () => c.query(`select log_event($1,'demo.viewed','x','1','{}'::jsonb)`, [org]), /not a member/))
+  })
+})
+
+describe('automatic daily check switch', () => {
+  it('is on by default for an organisation', async () => {
+    const r = await c.query(`select agent_auto from organizations where id = $1`, [org])
+    expect(r.rows[0].agent_auto).toBe(true)
   })
 })
