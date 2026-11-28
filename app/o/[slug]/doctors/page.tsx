@@ -12,6 +12,8 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   const ctx = await loadOrg(slug, `/o/${slug}/doctors`)
   requirePerm(ctx, 'doctors.view')
   const manage = can(ctx, 'doctors.manage')
+  const sp = await searchParams
+  const editId = manage && /^[0-9a-f-]{36}$/i.test(sp.edit ?? '') ? sp.edit : ''
   const [{ data: docs }, team] = await Promise.all([
     ctx.sb.from('doctors').select('id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active,cleared_till').eq('org_id', ctx.org.id).order('code'),
     people(ctx),
@@ -53,6 +55,25 @@ export default async function Doctors({ params, searchParams }: { params: Promis
           </form>
         </details>
       )}
+      {editId && (() => {
+        const d = docs?.find(x => x.id === editId)
+        if (!d) return null
+        return (
+          <form id="edit" className="card" action={updateDoctor.bind(null, slug)}>
+            <h2>Edit {d.name} <small className="mono">{d.code}</small></h2>
+            <input type="hidden" name="id" value={d.id} />
+            <div className="row">
+              <label className="lbl">Territory<input className="fld" name="territory" defaultValue={d.territory ?? ''} placeholder="territory" /></label>
+              <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={d.scheme ?? ''} placeholder="e.g. 10+2" /></label>
+              <label className="lbl">Medical representative{picker('mr_user_id', d.mr_user_id)}</label>
+              <label className="lbl">Area sales manager{picker('asm_user_id', d.asm_user_id)}</label>
+              <label className="lbl">Cleared till<input className="fld" type="date" name="cleared_till" defaultValue={d.cleared_till ?? ''} /></label>
+              <label className="lbl">Status<select className="fld" name="active" defaultValue={String(d.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>
+            </div>
+            <div className="row" style={{ marginTop: 14 }}><Submit className="btn pri auto">Save changes</Submit><Link className="btn" href={`/o/${slug}/doctors`}>Cancel</Link></div>
+          </form>
+        )
+      })()}
       <div className="card listcard">
         {!docs?.length ? <div className="empty">No doctors yet.{manage ? ' Add the first one above.' : ''}</div> : (
           <>
@@ -74,23 +95,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                       <td><Who label={d.mr_user_id ? nameOf(team, d.mr_user_id) : (d.mr_name || nameOf(team, null))} /></td>
                       <td><Who label={nameOf(team, d.asm_user_id)} /></td>
                       <td><span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'Active' : 'Inactive'}</span></td>
-                      {manage && (
-                        <td className="act">
-                          <details className="edit">
-                            <summary className="btn sm">Edit</summary>
-                            <form className="pane" action={updateDoctor.bind(null, slug)}>
-                              <input type="hidden" name="id" value={d.id} />
-                              <label className="lbl">Territory<input className="fld" name="territory" defaultValue={d.territory ?? ''} placeholder="territory" /></label>
-                              <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={d.scheme ?? ''} placeholder="e.g. 10+2" /></label>
-                              <label className="lbl">Medical representative{picker('mr_user_id', d.mr_user_id)}</label>
-                              <label className="lbl">Area sales manager{picker('asm_user_id', d.asm_user_id)}</label>
-                              <label className="lbl">Cleared till<input className="fld" type="date" name="cleared_till" defaultValue={d.cleared_till ?? ''} /></label>
-                              <label className="lbl">Status<select className="fld" name="active" defaultValue={String(d.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>
-                              <Submit className="btn pri sm">Save changes</Submit>
-                            </form>
-                          </details>
-                        </td>
-                      )}
+                      {manage && <td className="act"><Link className="btn sm" scroll={false} href={`/o/${slug}/doctors?edit=${d.id}#edit`}>Edit</Link></td>}
                     </tr>
                   ))}
                 </tbody>
