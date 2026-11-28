@@ -208,11 +208,14 @@ export async function extractFile(o: {
   map: ColumnMap; ssMap: SsMap; order: DateOrder; dry?: boolean
   /** 'apply': names that clearly belong to a product (name and price agree) are tied to it automatically. 'suggest' (default): only suggested to a person. */
   learnProducts?: 'apply' | 'suggest'
+  /** Leave out the rows of products that are not in the product list (and say so), instead of refusing the whole file. */
+  skipUnknown?: boolean
 }): Promise<ExtractResult> {
   const { admin, db, org, file, rows, headerIdx, map, ssMap, order } = o
   const dry = !!o.dry
   const stock = file.kind === 'stock_sale'
   const learned: string[] = []
+  let leftOut: string[] = []
   let ex: { lines: ReturnType<typeof extractLines>['lines'] | ReturnType<typeof extractStockSale>['lines']; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
   if (stock) {
     // Values come from the product master (or, for the "statement" basis, from the distributor's printed value). If any product or price is missing, nothing is saved, so no business is silently left out.
@@ -248,16 +251,17 @@ export async function extractFile(o: {
       const left = new Set(r.problem.unknown)
       suggestions = proposals.filter(x => left.has(x.item.code ? `${x.item.code} ${x.item.name}` : x.item.name)).slice(0, 8).map(describe)
     }
-    if (r.problem.unknown.length || r.problem.noPrice.length) {
+    if ((r.problem.unknown.length && !o.skipUnknown) || r.problem.noPrice.length) {
       const parts = [
         r.problem.unknown.length ? `${r.problem.unknown.length} product(s) are not in the product list: ${r.problem.unknown.slice(0, 12).join(', ')}${r.problem.unknown.length > 12 ? ', …' : ''}.` : '',
         suggestions.length ? `Suggested matches (please confirm, then add as an alias of the product): ${suggestions.join('; ')}.` : '',
         r.problem.noPrice.length ? `No price is in force on ${file.period_end} for: ${r.problem.noPrice.slice(0, 12).join(', ')}.` : '',
       ].filter(Boolean).join(' ')
-      const m = `Nothing was imported. ${parts} Add or import them under Products, then extract again.`
+      const m = `Nothing was imported. ${parts} Add or import them under Products, then extract again. Or tick “Leave out products that are not in my product list” and extract again.`
       return { ok: false, message: m, blocked: m, counts: none, dry, learned }
     }
     ex = { lines: r.lines, issues: r.issues, duplicates: [] }
+    if (o.skipUnknown && r.problem.unknown.length) leftOut = r.problem.unknown.map(k => `${k} (${r.problem.unknownDetail[k]?.rows ?? 0} row${(r.problem.unknownDetail[k]?.rows ?? 0) === 1 ? '' : 's'}, value ${Math.round((r.problem.unknownDetail[k]?.value ?? 0) * 100) / 100})`)
   } else {
     ex = extractLines({ rows, headerIdx, map, dateOrder: order, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end })
   }
@@ -303,11 +307,12 @@ export async function extractFile(o: {
   if (lineRows.length) await mapPool(chunk(exceptions, 500), 4, async part => { await admin.from('match_exceptions').insert(part) })
 
   const summary = [
+    leftOut.length ? `Left out, product not in the product list: ${leftOut.slice(0, 12).join('; ')}${leftOut.length > 12 ? '; …' : ''}` : '',
     skipped ? `${skipped} row(s) skipped: ${ex.issues.slice(0, 8).map(i => `row ${i.row} ${i.reason}`).join('; ')}${skipped > 8 ? '; …' : ''}` : '',
     ex.duplicates.length ? `${ex.duplicates.length} repeated row(s) inside the file` : '',
     crossDup ? `${crossDup} line(s) already imported before` : '',
   ].filter(Boolean).join(' · ')
-  const status = lineRows.length === 0 ? 'failed' : (skipped || ex.duplicates.length) ? 'needs_review' : 'extracted'
+  const status = lineRows.length === 0 ? 'failed' : (skipped || ex.duplicates.length || leftOut.length) ? 'needs_review' : 'extracted'
   await db.from('statement_files').update({ status, row_count: lineRows.length, error: summary || null }).eq('id', file.id)
   if (!lineRows.length) {
     const m = 'No usable rows were found. ' + (summary || 'Check the column mapping.')

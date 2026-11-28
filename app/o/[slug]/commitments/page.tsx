@@ -1,4 +1,5 @@
 import { pageAllWaves } from '@/lib/parallel'
+import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, today } from '@/lib/format'
@@ -14,12 +15,17 @@ export default async function Commitments({ params, searchParams }: { params: Pr
   requirePerm(ctx, 'commitments.view')
   const manage = can(ctx, 'commitments.manage')
   const approve = can(ctx, 'commitments.approve')
-  const [{ data: rows }, { data: docs }, { data: rule }, team] = await Promise.all([
-    pageAllWaves<any>((a, b) => ctx.sb.from('commitments').select('id,doctor_id,percentage,start_date,end_date,version,status,note,document_path,created_by,approved_by').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).order('id').range(a, b)).then(data => ({ data })),
+  const sp = await searchParams
+  const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
+  const [{ data: rows, count }, { data: docs }, { data: rule }, team, { count: ready }] = await Promise.all([
+    // One page at a time: this screen used to carry every commitment ever made, each with its own buttons.
+    ctx.sb.from('commitments').select('id,doctor_id,percentage,start_date,end_date,version,status,note,document_path,created_by,approved_by', { count: 'exact' }).eq('org_id', ctx.org.id).order('created_at', { ascending: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1),
     pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
     ctx.sb.from('rule_versions').select('business_base,taxes_included,credit_notes_deducted').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
     people(ctx),
+    ctx.sb.from('commitments').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', 'pending').neq('created_by', ctx.user.id),
   ])
+  const total = count ?? rows?.length ?? 0, pages = Math.max(1, Math.ceil(total / PAGE))
   const docName = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
   return (
     <main>
@@ -49,7 +55,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
           </div>
         </form>
       )}
-      {approve && (() => { const n = rows?.filter(r => r.status === 'pending' && r.created_by !== ctx.user.id).length ?? 0; return n > 0 && (
+      {approve && (() => { const n = ready ?? 0; return n > 0 && (
         <form className="card" action={approveAllCommitments.bind(null, slug)}>
           <div className="row"><p style={{ margin: 0 }}><b>{n}</b> pending commitment{n === 1 ? '' : 's'} proposed by others {n === 1 ? 'is' : 'are'} ready to approve.</p><Submit className="btn pri auto">Approve all {n}</Submit></div>
         </form>) })()}
@@ -80,6 +86,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
             </tbody>
           </table>
         )}
+        {pages > 1 && <p className="sub" style={{ marginTop: 12 }}>Page {page + 1} of {pages} · {total} commitments {page > 0 && <Link href={`/o/${slug}/commitments?page=${page}`}>← Newer</Link>} {page + 1 < pages && <Link href={`/o/${slug}/commitments?page=${page + 2}`}>Older →</Link>}</p>}
       </div>
     </main>
   )

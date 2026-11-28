@@ -27,7 +27,7 @@ describe('stock and sale statements', () => {
   })
   it('values sale quantity at the price in force on the period end, and keeps free quantity separate', () => {
     const r = run([header, ['Trust Chemist', 'Alocerene Bar', '100g', 90, 18]])
-    expect(r.problem).toEqual({ unknown: [], noPrice: [] })
+    expect(r.problem).toEqual({ unknown: [], noPrice: [], unknownDetail: {} })
     expect(r.lines).toHaveLength(1)
     const l = r.lines[0]
     expect(l.ptr_value).toBe(15254.1)       // 90 × 169.49 (the October price, not the older one)
@@ -51,6 +51,8 @@ describe('stock and sale statements', () => {
   it('reports unknown products and missing prices instead of dropping business', () => {
     const r = run([header, ['A', 'Mystery Cream', '', 5, 0], ['A', 'Glyconem', '30gm', 5, 0]])
     expect(r.problem.unknown).toEqual(['Mystery Cream'])
+    expect(r.problem.unknownDetail['Mystery Cream'].rows).toBe(1)   // counted so "leave out" can say what was left out
+    expect(r.lines).toHaveLength(1)                                  // the known product is still read
     const early: PriceRow[] = [{ product_id: 'p1', valid_from: '2027-01-01', nrv: 1, ptr: 1 }]
     const h = [header, ['A', 'Alocerene Bar', '100g', 1, 0]]
     const x = extractStockSale({ rows: h, headerIdx: 0, map: autoMapSs(header), distributorId: 'd1', periodStart: '2026-10-01', periodEnd: '2026-10-31', products: prods, prices: early, basis: 'ptr' })

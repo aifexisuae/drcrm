@@ -74,7 +74,7 @@ describe('"statement" value basis', () => {
   }
   it('counts the printed value, adds repeated chemist + product lines, and needs no price', () => {
     const r = run()
-    expect(r.problem).toEqual({ unknown: [], noPrice: [] })
+    expect(r.problem).toEqual({ unknown: [], noPrice: [], unknownDetail: {} })
     const bar = r.lines.find(l => l.line_ref === '350032')!
     expect(bar.value).toBe(445.71)
     expect(bar.quantity).toBe(3)

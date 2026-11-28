@@ -85,7 +85,7 @@ export type SsLine = {
   value: number; collected_value: null; dedupe_key: string
   product_id: string; free_quantity: number; ptr_value: number | null; nrv_value: number | null
 }
-export type SsProblem = { unknown: string[]; noPrice: string[] }
+export type SsProblem = { unknown: string[]; noPrice: string[]; unknownDetail: Record<string, { rows: number; value: number }> }
 
 const FOOTER = /^(grand\s+total|sub\s*-?\s*total|total)s?\s*:?$/i
 const clean = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim())
@@ -100,7 +100,7 @@ export function extractStockSale(o: {
   const byId = new Map(products.map(p => [p.id, p]))
   const cell = (r: unknown[], f: SsField) => (map[f] === undefined ? undefined : r[map[f] as number])
   const issues: { row: number; reason: string }[] = []
-  const unknown = new Set<string>(), noPrice = new Set<string>()
+  const unknown = new Set<string>(), noPrice = new Set<string>(), unknownDetail: Record<string, { rows: number; value: number }> = {}
   type Acc = { first: number; name: string; tax: string | null; addr: string | null; pid: string; sale: number; free: number; val: number }
   const acc = new Map<string, Acc>()
   const period = periodEnd.slice(0, 7)
@@ -116,7 +116,7 @@ export function extractStockSale(o: {
     if (cell(r, 'sale_qty') !== undefined && clean(cell(r, 'sale_qty')) !== '' && parseNumber(cell(r, 'sale_qty')) === null) { issues.push({ row: i + 1, reason: `unreadable quantity "${clean(cell(r, 'sale_qty'))}"` }); continue }
     const pcode = clean(cell(r, 'product_code'))
     const pid = (pcode ? idx.find(pcode) : null) ?? idx.find(prod, clean(cell(r, 'pack')) || null)
-    if (!pid) { unknown.add(pcode ? `${pcode} ${prod}` : prod); continue }
+    if (!pid) { const k = pcode ? `${pcode} ${prod}` : prod; unknown.add(k); const u = (unknownDetail[k] ??= { rows: 0, value: 0 }); u.rows++; u.value += parseNumber(cell(r, 'value')) ?? 0; continue }
     // "statement" basis counts the distributor's printed value, so a price in the product list is not needed (it is still kept for the PTR / NRV columns when there is one)
     if (basis !== 'statement' && !priceOn(prices, pid, periodEnd)) { noPrice.add(byId.get(pid)?.code ?? prod); continue }
     let printed = 0
@@ -144,7 +144,7 @@ export function extractStockSale(o: {
       product_id: a.pid, free_quantity: a.free, ptr_value: ptr, nrv_value: nrv,
     })
   }
-  return { lines, issues, problem: { unknown: [...unknown], noPrice: [...noPrice] } }
+  return { lines, issues, problem: { unknown: [...unknown], noPrice: [...noPrice], unknownDetail } }
 }
 
 // ---------- price list import rows ----------

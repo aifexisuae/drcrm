@@ -74,7 +74,7 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
   const headerIdx = Number(raw.header_row ?? (stock ? detectSsHeader(rows.map(r => r.map(String))) : detectHeaderRow(rows.map(r => r.map(String)))))
   if (!(headerIdx >= 0)) back(path, 'error', 'Could not find the header row.')
 
-  const r = await extractFile({ admin, db: sb, org: org as { id: string; reporting_currency: string }, file, rows, headerIdx, map, ssMap, order })
+  const r = await extractFile({ admin, db: sb, org: org as { id: string; reporting_currency: string }, file, rows, headerIdx, map, ssMap, order, skipUnknown: raw.skip_unknown === 'on' })
   if (r.ok) {
     // Remember the confirmed columns for this distributor so next time they are applied automatically.
     const hdr = rows[headerIdx].map(String)

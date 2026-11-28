@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { pageAllWaves } from '@/lib/parallel'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
@@ -14,22 +15,24 @@ export default async function Advances({ params, searchParams }: { params: Promi
   const manage = can(ctx, 'advances.manage')
   const approve = can(ctx, 'advances.approve')
   const cur = ctx.org.reporting_currency as string
-  const [{ data: rows }, { data: apps }, { data: docs }, { data: coms }, team] = await Promise.all([
-    pageAllWaves<any>((a, b) => ctx.sb.from('advances').select('id,doctor_id,commitment_id,amount,currency,paid_on,mode,reference,status,entered_by,approved_by').eq('org_id', ctx.org.id).order('paid_on', { ascending: false }).order('id').range(a, b)).then(data => ({ data })),
-    ctx.sb.from('advance_applications').select('advance_id,amount').eq('org_id', ctx.org.id),
+  const sp = await searchParams
+  const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
+  const [{ data: rows, count }, { data: balRows }, { data: docs }, { data: coms }, team] = await Promise.all([
+    // The ledger one page at a time; balances are added up by the database.
+    ctx.sb.from('advances').select('id,doctor_id,commitment_id,amount,currency,paid_on,mode,reference,status,entered_by,approved_by', { count: 'exact' }).eq('org_id', ctx.org.id).order('paid_on', { ascending: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1),
+    ctx.sb.rpc('report_advance_balances', { p_org: ctx.org.id }),
     pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
     pageAllWaves<any>((a, b) => ctx.sb.from('commitments').select('id,doctor_id,version,percentage').eq('org_id', ctx.org.id).eq('status', 'approved').order('id').range(a, b)).then(data => ({ data })),
     people(ctx),
   ])
   const docName = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
+  const total = count ?? rows?.length ?? 0, pages = Math.max(1, Math.ceil(total / PAGE))
+  const ids = (rows ?? []).map(r => r.id)
   const applied: Record<string, number> = {}
-  for (const a of apps ?? []) applied[a.advance_id] = (applied[a.advance_id] ?? 0) + Number(a.amount)
+  if (ids.length) { const { data: apps } = await ctx.sb.from('advance_applications').select('advance_id,amount').eq('org_id', ctx.org.id).in('advance_id', ids); for (const a of apps ?? []) applied[a.advance_id] = (applied[a.advance_id] ?? 0) + Number(a.amount) }
   // Balance per doctor: only approved advances count; deductions already applied to settlements come off.
   const bal: Record<string, { paid: number; used: number; pending: number }> = {}
-  for (const a of rows ?? []) {
-    const b = (bal[a.doctor_id] ??= { paid: 0, used: 0, pending: 0 })
-    if (a.status === 'approved') { b.paid += Number(a.amount); b.used += applied[a.id] ?? 0 } else b.pending += Number(a.amount)
-  }
+  for (const b of (balRows ?? []) as { doctor_id: string; advanced: number | string; deducted: number | string; pending: number | string }[]) bal[b.doctor_id] = { paid: Number(b.advanced), used: Number(b.deducted), pending: Number(b.pending) }
   return (
     <main>
       <h1>Advances</h1>
@@ -98,6 +101,7 @@ export default async function Advances({ params, searchParams }: { params: Promi
             </tbody>
           </table>
         )}
+        {pages > 1 && <p className="sub" style={{ marginTop: 12 }}>Page {page + 1} of {pages} · {total} advances {page > 0 && <Link href={`/o/${slug}/advances?page=${page}`}>← Newer</Link>} {page + 1 < pages && <Link href={`/o/${slug}/advances?page=${page + 2}`}>Older →</Link>}</p>}
       </div>
     </main>
   )

@@ -1,9 +1,7 @@
-import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createPharmacy, approveAllMappings } from './actions'
 import { Avatar, Stat, ICON } from '@/components/ui'
-import { TableSearch } from '@/components/TableSearch'
 import { Submit } from '@/components/Submit'
 
 export default async function Pharmacies({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -12,22 +10,35 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
   const ctx = await loadOrg(slug, `/o/${slug}/pharmacies`)
   requirePerm(ctx, 'pharmacies.view')
   const manage = can(ctx, 'pharmacies.manage')
-  const [{ data: rows }, { data: maps }, { data: als }] = await Promise.all([
-    pageAllWaves<any>((a, b) => ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id,active').eq('org_id', ctx.org.id).order('code').order('id').range(a, b)).then(data => ({ data })),
-    pageAllWaves<any>((a, b) => ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,status,proposed_by').eq('org_id', ctx.org.id).order('id').range(a, b)).then(data => ({ data })),
-    ctx.sb.from('pharmacy_aliases').select('pharmacy_id').eq('org_id', ctx.org.id),
+  // One page at a time with the search done by the database; the totals are counted, not read row by row.
+  const sp = await searchParams
+  const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
+  const term = String(sp.q ?? '').trim().replace(/[%,()*\\]/g, ' ').slice(0, 80)
+  const cnt = (status: string, mine?: boolean) => {
+    let q = ctx.sb.from('doctor_pharmacy_map').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', status)
+    if (mine === true) q = q.eq('proposed_by', ctx.user.id); else if (mine === false) q = q.neq('proposed_by', ctx.user.id)
+    return q
+  }
+  let pq = ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id,active', { count: 'exact' }).eq('org_id', ctx.org.id)
+  if (term) pq = pq.or(`registered_name.ilike.%${term}%,trading_name.ilike.%${term}%,code.ilike.%${term}%,tax_id.ilike.%${term}%`)
+  const [{ data: rows, count: total }, { count: allCount }, { count: nApproved }, { count: nProposed }, { count: proposedByMe }, { count: proposedByOthers }] = await Promise.all([
+    pq.order('code').order('id').range(page * PAGE, page * PAGE + PAGE - 1),
+    ctx.sb.from('pharmacies').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id),
+    cnt('approved'), cnt('proposed'), cnt('proposed', true), cnt('proposed', false),
   ])
-  const approved: Record<string, number> = {}
-  const proposed: Record<string, number> = {}
-  for (const m of maps ?? []) {
-    if (m.status === 'approved') approved[m.pharmacy_id] = (approved[m.pharmacy_id] ?? 0) + 1
-    if (m.status === 'proposed') proposed[m.pharmacy_id] = (proposed[m.pharmacy_id] ?? 0) + 1
+  const ids = (rows ?? []).map(r => r.id)
+  const approved: Record<string, number> = {}, proposed: Record<string, number> = {}, aliases: Record<string, number> = {}
+  if (ids.length) {
+    const [{ data: maps }, { data: als }] = await Promise.all([
+      ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,status').eq('org_id', ctx.org.id).in('pharmacy_id', ids).limit(5000),
+      ctx.sb.from('pharmacy_aliases').select('pharmacy_id').eq('org_id', ctx.org.id).in('pharmacy_id', ids).limit(5000),
+    ])
+    for (const m of maps ?? []) { if (m.status === 'approved') approved[m.pharmacy_id] = (approved[m.pharmacy_id] ?? 0) + 1; if (m.status === 'proposed') proposed[m.pharmacy_id] = (proposed[m.pharmacy_id] ?? 0) + 1 }
+    for (const a of als ?? []) aliases[a.pharmacy_id] = (aliases[a.pharmacy_id] ?? 0) + 1
   }
   const canApprove = can(ctx, 'mappings.approve')
-  const proposedByMe = (maps ?? []).filter(m => m.status === 'proposed' && m.proposed_by === ctx.user.id).length
-  const proposedByOthers = (maps ?? []).filter(m => m.status === 'proposed' && m.proposed_by !== ctx.user.id).length
-  const aliases: Record<string, number> = {}
-  for (const a of als ?? []) aliases[a.pharmacy_id] = (aliases[a.pharmacy_id] ?? 0) + 1
+  const pages = Math.max(1, Math.ceil((total ?? 0) / PAGE))
+  const link = (p: number) => `/o/${slug}/pharmacies?${term ? `q=${encodeURIComponent(term)}&` : ''}page=${p}`
   return (
     <main>
       <h1>Pharmacies</h1>
@@ -35,18 +46,18 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       <div className="stats">
-        <Stat icon={ICON.store} label="Pharmacies" value={rows?.length ?? 0} color="blue" />
-        <Stat icon={ICON.check} label="Approved mappings" value={Object.values(approved).reduce((a, b) => a + b, 0)} color="green" />
-        <Stat icon={ICON.link} label="Awaiting approval" value={Object.values(proposed).reduce((a, b) => a + b, 0)} color="amber" />
+        <Stat icon={ICON.store} label="Pharmacies" value={allCount ?? 0} color="blue" />
+        <Stat icon={ICON.check} label="Approved mappings" value={nApproved ?? 0} color="green" />
+        <Stat icon={ICON.link} label="Awaiting approval" value={nProposed ?? 0} color="amber" />
       </div>
-      {canApprove && (proposedByOthers > 0 || proposedByMe > 0) && (
+      {canApprove && ((proposedByOthers ?? 0) > 0 || (proposedByMe ?? 0) > 0) && (
         <form className="card" action={approveAllMappings.bind(null, slug)} style={{ marginBottom: 14 }}>
           <div className="row" style={{ alignItems: 'center' }}>
             <div>
-              <b>{proposedByOthers} mapping{proposedByOthers === 1 ? '' : 's'} proposed by others {proposedByOthers === 1 ? 'is' : 'are'} ready to approve.</b>
-              {proposedByMe > 0 && <div className="muted">{proposedByMe} you proposed yourself {proposedByMe === 1 ? 'is' : 'are'} not included: a second person must approve {proposedByMe === 1 ? 'it' : 'them'}.</div>}
+              <b>{proposedByOthers ?? 0} mapping{(proposedByOthers ?? 0) === 1 ? '' : 's'} proposed by others {(proposedByOthers ?? 0) === 1 ? 'is' : 'are'} ready to approve.</b>
+              {(proposedByMe ?? 0) > 0 && <div className="muted">{proposedByMe} you proposed yourself {(proposedByMe ?? 0) === 1 ? 'is' : 'are'} not included: a second person must approve {(proposedByMe ?? 0) === 1 ? 'it' : 'them'}.</div>}
             </div>
-            {proposedByOthers > 0 && <Submit className="btn pri auto">Approve all {proposedByOthers}</Submit>}
+            {(proposedByOthers ?? 0) > 0 && <Submit className="btn pri auto">Approve all {proposedByOthers}</Submit>}
           </div>
         </form>
       )}
@@ -69,8 +80,13 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
         </details>
       )}
       <div className="card listcard">
-        {!rows?.length ? <div className="empty">No pharmacies yet.</div> : (
-          <><TableSearch placeholder="Search name, code or tax ID" /><div className="scroll"><table>
+        <form method="get" className="row" style={{ marginBottom: 12 }}>
+          <input className="fld" name="q" defaultValue={term} placeholder="Search name, code or tax ID" aria-label="Search pharmacies" />
+          <button className="btn auto" type="submit">Search</button>
+          {term && <Link className="btn auto" href={`/o/${slug}/pharmacies`}>Clear</Link>}
+        </form>
+        {!rows?.length ? <div className="empty">{term ? 'No pharmacy matches that search.' : 'No pharmacies yet.'}</div> : (
+          <><div className="scroll"><table>
             <thead><tr><th>Pharmacy</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th><th /></tr></thead>
             <tbody>
               {rows.map(p => (
@@ -89,7 +105,8 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
                 </tr>
               ))}
             </tbody>
-          </table></div></>
+          </table></div>
+          {pages > 1 && <p className="sub" style={{ marginTop: 12 }}>Page {page + 1} of {pages} · {total} pharmacies {page > 0 && <Link href={link(page)}>← Previous</Link>} {page + 1 < pages && <Link href={link(page + 2)}>Next →</Link>}</p>}</>
         )}
       </div>
     </main>
