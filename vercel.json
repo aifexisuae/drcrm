@@ -1,6 +1,15 @@
 {
+  "regions": [
+    "bom1"
+  ],
   "crons": [
-    { "path": "/api/cron/notifications", "schedule": "0 3 * * *" },
-    { "path": "/api/cron/agent", "schedule": "30 19 * * *" }
+    {
+      "path": "/api/cron/notifications",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/agent",
+      "schedule": "30 19 * * *"
+    }
   ]
 }
