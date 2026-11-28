@@ -3,7 +3,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { createDoctor, updateDoctor } from './actions'
 import { Avatar, Tag, Who, Stat, ICON, PinIcon } from '@/components/ui'
-import { TableSearch } from '@/components/TableSearch'
+import { pageAllWaves } from '@/lib/parallel'
 import { Submit } from '@/components/Submit'
 
 export default async function Doctors({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -14,10 +14,24 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   const manage = can(ctx, 'doctors.manage')
   const sp = await searchParams
   const editId = manage && /^[0-9a-f-]{36}$/i.test(sp.edit ?? '') ? sp.edit : ''
-  const [{ data: docs }, team] = await Promise.all([
-    ctx.sb.from('doctors').select('id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active,cleared_till').eq('org_id', ctx.org.id).order('code'),
+  // One page at a time with the search done by the database; the totals are counted, not read row by row.
+  const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
+  const term = String(sp.q ?? '').trim().replace(/[%,()*\\]/g, ' ').slice(0, 80)
+  const status = sp.status === 'active' || sp.status === 'inactive' ? sp.status : ''
+  const COLS = 'id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active,cleared_till'
+  let dq = ctx.sb.from('doctors').select(COLS, { count: 'exact' }).eq('org_id', ctx.org.id)
+  if (term) dq = dq.or(`name.ilike.%${term}%,code.ilike.%${term}%,territory.ilike.%${term}%,specialty.ilike.%${term}%`)
+  if (status) dq = dq.eq('active', status === 'active')
+  const [{ data: docs, count: total }, { count: allCount }, { count: activeCount }, terr, team, edited] = await Promise.all([
+    dq.order('code').order('id').range(page * PAGE, page * PAGE + PAGE - 1),
+    ctx.sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id),
+    ctx.sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('active', true),
+    pageAllWaves<{ territory: string | null }>((a, b) => ctx.sb.from('doctors').select('territory').eq('org_id', ctx.org.id).not('territory', 'is', null).order('id').range(a, b)),
     people(ctx),
+    editId ? ctx.sb.from('doctors').select(COLS).eq('org_id', ctx.org.id).eq('id', editId).maybeSingle() : Promise.resolve({ data: null }),
   ])
+  const pages = Math.max(1, Math.ceil((total ?? 0) / PAGE))
+  const link = (p: number) => `/o/${slug}/doctors?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}page=${p}`
   const picker = (name: string, def?: string | null) => (
     <select className="fld" name={name} defaultValue={def ?? ''} aria-label={name === 'mr_user_id' ? 'Medical representative' : 'Area sales manager'}>
       <option value="">— none —</option>
@@ -31,9 +45,9 @@ export default async function Doctors({ params, searchParams }: { params: Promis
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       <div className="stats">
-        <Stat icon={ICON.doctor} label="Total doctors" value={docs?.length ?? 0} color="indigo" />
-        <Stat icon={ICON.check} label="Active" value={docs?.filter(d => d.active).length ?? 0} color="green" />
-        <Stat icon={ICON.pin} label="Territories" value={new Set((docs ?? []).map(d => d.territory).filter(Boolean)).size} color="amber" />
+        <Stat icon={ICON.doctor} label="Total doctors" value={allCount ?? 0} color="indigo" />
+        <Stat icon={ICON.check} label="Active" value={activeCount ?? 0} color="green" />
+        <Stat icon={ICON.pin} label="Territories" value={new Set(terr.map(d => d.territory)).size} color="amber" />
       </div>
       {manage && (
         <details className="add">
@@ -56,7 +70,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
         </details>
       )}
       {editId && (() => {
-        const d = docs?.find(x => x.id === editId)
+        const d = edited.data
         if (!d) return null
         return (
           <form id="edit" className="card" action={updateDoctor.bind(null, slug)}>
@@ -75,9 +89,14 @@ export default async function Doctors({ params, searchParams }: { params: Promis
         )
       })()}
       <div className="card listcard">
-        {!docs?.length ? <div className="empty">No doctors yet.{manage ? ' Add the first one above.' : ''}</div> : (
+        <form method="get" className="row" style={{ marginBottom: 12 }}>
+          <input className="fld" name="q" defaultValue={term} placeholder="Search name, code, territory or specialty" aria-label="Search doctors" />
+          <select className="fld" name="status" defaultValue={status} aria-label="Status"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+          <button className="btn auto" type="submit">Search</button>
+          {(term || status) && <Link className="btn auto" href={`/o/${slug}/doctors`}>Clear</Link>}
+        </form>
+        {!docs?.length ? <div className="empty">{term || status ? 'No doctor matches that search.' : <>No doctors yet.{manage ? ' Add the first one above.' : ''}</>}</div> : (
           <>
-            <TableSearch placeholder="Search name, code or territory" statuses={['active', 'inactive']} />
             <div className="scroll">
               <table>
                 <thead><tr><th>Doctor</th><th>Territory</th><th>Scheme</th><th>MR</th><th>ASM</th><th>Status</th>{manage && <th />}</tr></thead>
@@ -101,6 +120,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                 </tbody>
               </table>
             </div>
+            {pages > 1 && <p className="sub" style={{ marginTop: 12 }}>Page {page + 1} of {pages} · {total} doctors {page > 0 && <Link href={link(page)}>← Previous</Link>} {page + 1 < pages && <Link href={link(page + 2)}>Next →</Link>}</p>}
           </>
         )}
       </div>

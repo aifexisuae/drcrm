@@ -46,7 +46,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
             </label>
             <label className="lbl">Percentage (%)<input className="fld" name="percentage" type="number" step="0.001" min="0.001" max="100" required /></label>
             <label className="lbl">Effective from<input className="fld" type="date" name="start_date" defaultValue={today()} required /></label>
-            <label className="lbl">Effective to<input className="fld" type="date" name="end_date" /></label>
+            <label className="lbl">Effective to <small>(blank = until changed)</small><input className="fld" type="date" name="end_date" /></label>
           </div>
           <div className="row" style={{ marginTop: 14 }}>
             <label className="lbl">Note<input className="fld" name="note" placeholder="reference to the agreement, optional" /></label>
@@ -68,7 +68,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
                 <tr key={c.id}>
                   <td>{docName(c.doctor_id)}{c.note ? <><br /><small>{c.note}</small></> : null}
                     {c.document_path && <form action={openCommitmentDocument.bind(null, slug)} style={{ marginTop: 4 }}><input type="hidden" name="id" value={c.id} /><Submit className="btn sm">Open document</Submit></form>}</td>
-                  <td>v{c.version}</td><td>{Number(c.percentage)}%</td><td>{day(c.start_date)}</td><td>{day(c.end_date)}</td>
+                  <td>v{c.version}</td><td>{Number(c.percentage)}%</td><td>{day(c.start_date)}</td><td>{c.end_date ? day(c.end_date) : <span className="chip blue">until changed</span>}</td>
                   <td><span className={chipClass(c.status)}>{c.status}</span></td>
                   <td>{nameOf(team, c.created_by)}</td><td>{nameOf(team, c.approved_by)}</td>
                   <td>

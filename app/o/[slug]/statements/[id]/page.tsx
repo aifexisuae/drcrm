@@ -1,4 +1,6 @@
+import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
+import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -35,58 +37,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   const isPdf = kindOf(file.filename) === 'pdf'
   const canExtract = can(ctx, 'statements.upload') && !extracted && !isPdf
 
-  // Preview and mapping (only before extraction).
   const stock = file.kind === 'stock_sale'
-  let allRows: string[][] = [], headers: string[] = [], preview: string[][] = [], headerIdx = -1, map: ColumnMap = {}, ssMap: SsMap = {}, readError = ''
-  if (canExtract) {
-    try {
-      const dl = await supabaseAdmin().storage.from('statements').download(file.storage_path)
-      if (dl.error || !dl.data) throw new Error('The stored file could not be read.')
-      const rows = (await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename)).map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? ''))))
-      allRows = rows
-      headerIdx = stock ? detectSsHeader(rows) : detectHeaderRow(rows)
-      if (headerIdx < 0) throw new Error('Could not recognise a header row. Check that the file has column titles such as Invoice No, Date, Customer and Amount.')
-      headers = rows[headerIdx]
-      preview = rows.slice(headerIdx + 1, headerIdx + 9)
-      const saved = (dist?.statement_map ?? null) as SavedMap | null
-      if (stock) {
-        const ss = ((dist?.statement_map as { ss?: { headers: Record<string, string> } } | null)?.ss?.headers ?? {})
-        const norm = headers.map(normHeader)
-        const savedSs: SsMap = {}
-        for (const [fld, h] of Object.entries(ss)) { const i = norm.indexOf(normHeader(h)); if (i >= 0) savedSs[fld as SsField] = i }
-        ssMap = { ...autoMapSs(headers), ...savedSs }
-      } else map = { ...autoMap(headers), ...mapFromSaved(headers, saved) }
-    } catch (e) { readError = (e as Error).message }
-  }
-  // Match review (stock and sale files, before extraction): what the app understood, how sure it is, and what a person must decide.
-  let saved: Record<string, { target: string | null; decision: string }> = {}
-  let review: Analysis | null = null, reviewProducts: { id: string; code: string; name: string; pack: string | null }[] = []
-  if (canExtract && stock && !readError && allRows.length && !missingSs(ssMap, file.value_basis).length) {
-    try {
-      const admin = supabaseAdmin()
-      const pages = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => { const out: T[] = []; for (let n = 0; ; n += 1000) { const { data } = await q(n, n + 999); out.push(...(data ?? [])); if (!data || data.length < 1000) break } return out }
-      const [prods, prices, phs, als, dcs, { data: rule }] = await Promise.all([
-        pages<{ id: string; code: string; name: string; pack: string | null; aliases: string[] | null }>((a, b) => admin.from('products').select('id,code,name,pack,aliases').eq('org_id', ctx.org.id).order('code').range(a, b)),
-        pages<{ product_id: string; valid_from: string; nrv: number; ptr: number }>((a, b) => admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', ctx.org.id).order('id').range(a, b)),
-        pages<{ id: string; registered_name: string; trading_name: string | null; tax_id: string | null; active: boolean; address: string | null }>((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', ctx.org.id).order('id').range(a, b)),
-        pages<{ pharmacy_id: string; normalized: string }>((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', ctx.org.id).order('id').range(a, b)),
-        pages<{ distributor_id: string; pharmacy_id: string; distributor_code: string | null }>((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', ctx.org.id).eq('distributor_id', file.distributor_id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),
-        admin.from('rule_versions').select('match_threshold').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
-      ])
-      reviewProducts = prods.map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack }))
-      review = analyse({
-        rows: allRows, headerIdx, map: ssMap, periodEnd: file.period_end, distributorId: file.distributor_id, threshold: Number(rule?.match_threshold ?? 85),
-        products: prods.map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
-        prices: prices.map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
-        pharmacies: phs, aliases: als, codes: dcs,
-      })
-    } catch { review = null }
-    const { data: dd } = await ctx.sb.from('statement_match_decisions').select('kind,key,target_id,decision').eq('file_id', id).limit(20000)
-    for (const d of dd ?? []) saved[`${d.kind}|${d.key}`] = { target: d.target_id, decision: d.decision }
-  }
-  const dateOrder = ((dist?.statement_map as SavedMap | null)?.dateOrder ?? 'dmy') as string
-  const missing = stock ? [] : missingRequired(map)
-  const missingSsF = stock ? missingSs(ssMap, file.value_basis) : []
 
   // Extracted lines.
   let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, prodOf: Record<string, { code: string; name: string; pack: string | null }> = {}, exOf: Record<string, { sug: string | null; conf: number | null; kind: string }> = {}, totals = { matched: 0, exception: 0, excluded: 0, floating: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -133,50 +84,7 @@ export default async function StatementDetail({ params, searchParams }: { params
         </div>
       )}
 
-      {canExtract && readError && <div className="flash error" role="alert">{readError}</div>}
-      {review && <MatchReview slug={slug} fileId={id} distributor={dist?.name ?? ''} a={review} products={reviewProducts} saved={saved} currency={cur} canSave={can(ctx, 'statements.upload')} />}
-      {canExtract && !readError && (
-        <form className="card" action={extractStatement.bind(null, slug, id)}>
-          <h2>Confirm the columns</h2>
-          <p className="sub">We matched the columns below automatically{dist?.statement_map ? ', using what you confirmed last time for this distributor' : ''}. Fix any that are wrong. Nothing is imported until you click Extract.</p>
-          <input type="hidden" name="header_row" value={headerIdx} />
-          <div className="row">
-            {stock
-              ? SS_FIELDS.map(fld => (
-                <label className="lbl" key={fld}>{SS_LABEL[fld]}{ssRequired(file.value_basis).includes(fld) ? ' *' : ''}
-                  <select className="fld" name={`col_${fld}`} defaultValue={ssMap[fld] !== undefined ? String(ssMap[fld]) : ''}>
-                    <option value="">{ssRequired(file.value_basis).includes(fld) ? '— choose —' : '— not in this file —'}</option>
-                    {headers.map((h, i) => <option key={i} value={i}>{h || `(column ${i + 1})`}</option>)}
-                  </select>
-                </label>
-              ))
-              : FIELDS.map(fld => (
-              <label className="lbl" key={fld}>{FIELD_LABEL[fld]}{REQUIRED.includes(fld) ? ' *' : ''}
-                <select className="fld" name={`col_${fld}`} defaultValue={map[fld] !== undefined ? String(map[fld]) : ''}>
-                  <option value="">{REQUIRED.includes(fld) ? '— choose —' : '— not in this file —'}</option>
-                  {headers.map((h, i) => <option key={i} value={i}>{h || `(column ${i + 1})`}</option>)}
-                </select>
-              </label>
-            ))}
-            <label className="lbl">Date format
-              <select className="fld" name="date_order" defaultValue={dateOrder}>
-                <option value="dmy">Day / Month / Year (05/08/2026 = 5 Aug)</option>
-                <option value="mdy">Month / Day / Year (05/08/2026 = 8 May)</option>
-              </select>
-            </label>
-          </div>
-          {stock && <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 14 }}><input type="checkbox" name="skip_unknown" /> <span>Leave out products that are not in my product list (they are listed on this page afterwards; everything else is imported)</span></label>}
-          {missing.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missing.map(m => FIELD_LABEL[m]).join(', ')}.</p>}
-          {missingSsF.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missingSsF.map(m => SS_LABEL[m]).join(', ')}.</p>}
-          {stock && <p className="sub" style={{ marginTop: 12 }}>Stock and sale file: {file.value_basis === 'statement' ? 'the value counted is the sale value printed by the distributor. Each product must still be in the product list, so it appears in the product-wise view; PTR and NRV are shown beside it when a price is in force. If a product is missing, nothing is imported and you are told which.' : `each product is valued from the product list (${file.value_basis === 'nrv' ? 'NRV' : 'PTR'} × sale quantity). If a product or price is missing, nothing is imported and you are told which.`}</p>}
-          <h2 style={{ marginTop: 20 }}>First rows of the file</h2>
-          <div className="scroll"><table>
-            <thead><tr>{headers.map((h, i) => <th key={i}>{h || `col ${i + 1}`}</th>)}</tr></thead>
-            <tbody>{preview.map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{r[j] ?? ''}</td>)}</tr>)}</tbody>
-          </table></div>
-          <div style={{ marginTop: 16 }}><Submit className="btn pri">Extract and match</Submit></div>
-        </form>
-      )}
+      {canExtract && <Suspense fallback={<div className="card"><p className="sub">Reading the file and comparing it with your products and chemists…</p><div className="skel" style={{ height: 120 }} /></div>}><PreExtract ctx={ctx} file={file} dist={dist} slug={slug} id={id} cur={cur} stock={stock} /></Suspense>}
 
       {extracted && (
         <>
@@ -226,5 +134,111 @@ export default async function StatementDetail({ params, searchParams }: { params
         </>
       )}
     </main>
+  )
+}
+
+
+/** Everything that needs the stored file read and compared with the master data. It streams in after the page frame, so the screen is usable at once. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function PreExtract({ ctx, file, dist, slug, id, cur, stock }: { ctx: Awaited<ReturnType<typeof loadOrg>>; file: any; dist: any; slug: string; id: string; cur: string; stock: boolean }) {
+  // Preview and mapping (only before extraction).
+  const canExtract = true   // only rendered when the page can extract
+  let allRows: string[][] = [], headers: string[] = [], preview: string[][] = [], headerIdx = -1, map: ColumnMap = {}, ssMap: SsMap = {}, readError = ''
+  if (canExtract) {
+    try {
+      const dl = await supabaseAdmin().storage.from('statements').download(file.storage_path)
+      if (dl.error || !dl.data) throw new Error('The stored file could not be read.')
+      const rows = (await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename)).map(r => r.map(c => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? ''))))
+      allRows = rows
+      headerIdx = stock ? detectSsHeader(rows) : detectHeaderRow(rows)
+      if (headerIdx < 0) throw new Error('Could not recognise a header row. Check that the file has column titles such as Invoice No, Date, Customer and Amount.')
+      headers = rows[headerIdx]
+      preview = rows.slice(headerIdx + 1, headerIdx + 9)
+      const saved = (dist?.statement_map ?? null) as SavedMap | null
+      if (stock) {
+        const ss = ((dist?.statement_map as { ss?: { headers: Record<string, string> } } | null)?.ss?.headers ?? {})
+        const norm = headers.map(normHeader)
+        const savedSs: SsMap = {}
+        for (const [fld, h] of Object.entries(ss)) { const i = norm.indexOf(normHeader(h)); if (i >= 0) savedSs[fld as SsField] = i }
+        ssMap = { ...autoMapSs(headers), ...savedSs }
+      } else map = { ...autoMap(headers), ...mapFromSaved(headers, saved) }
+    } catch (e) { readError = (e as Error).message }
+  }
+  // Match review (stock and sale files, before extraction): what the app understood, how sure it is, and what a person must decide.
+  let saved: Record<string, { target: string | null; decision: string }> = {}
+  let review: Analysis | null = null, reviewProducts: { id: string; code: string; name: string; pack: string | null }[] = []
+  if (canExtract && stock && !readError && allRows.length && !missingSs(ssMap, file.value_basis).length) {
+    try {
+      const admin = supabaseAdmin()
+      const pages = pageAllWaves   // several pages of 1000 rows at once
+      const [prods, prices, phs, als, dcs, { data: rule }] = await Promise.all([
+        pages<{ id: string; code: string; name: string; pack: string | null; aliases: string[] | null }>((a, b) => admin.from('products').select('id,code,name,pack,aliases').eq('org_id', ctx.org.id).order('code').range(a, b)),
+        pages<{ product_id: string; valid_from: string; nrv: number; ptr: number }>((a, b) => admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', ctx.org.id).order('id').range(a, b)),
+        pages<{ id: string; registered_name: string; trading_name: string | null; tax_id: string | null; active: boolean; address: string | null }>((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', ctx.org.id).order('id').range(a, b)),
+        pages<{ pharmacy_id: string; normalized: string }>((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', ctx.org.id).order('id').range(a, b)),
+        pages<{ distributor_id: string; pharmacy_id: string; distributor_code: string | null }>((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', ctx.org.id).eq('distributor_id', file.distributor_id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),
+        admin.from('rule_versions').select('match_threshold').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
+      ])
+      reviewProducts = prods.map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack }))
+      review = analyse({
+        rows: allRows, headerIdx, map: ssMap, periodEnd: file.period_end, distributorId: file.distributor_id, threshold: Number(rule?.match_threshold ?? 85),
+        products: prods.map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack, aliases: p.aliases ?? [] })),
+        prices: prices.map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
+        pharmacies: phs, aliases: als, codes: dcs,
+      })
+    } catch { review = null }
+    const { data: dd } = await ctx.sb.from('statement_match_decisions').select('kind,key,target_id,decision').eq('file_id', id).limit(20000)
+    for (const d of dd ?? []) saved[`${d.kind}|${d.key}`] = { target: d.target_id, decision: d.decision }
+  }
+  const dateOrder = ((dist?.statement_map as SavedMap | null)?.dateOrder ?? 'dmy') as string
+  const missing = stock ? [] : missingRequired(map)
+  const missingSsF = stock ? missingSs(ssMap, file.value_basis) : []
+  return (
+    <>
+      {canExtract && readError && <div className="flash error" role="alert">{readError}</div>}
+      {review && <MatchReview slug={slug} fileId={id} distributor={dist?.name ?? ''} a={review} products={reviewProducts} saved={saved} currency={cur} canSave={can(ctx, 'statements.upload')} />}
+      {canExtract && !readError && (
+        <form className="card" action={extractStatement.bind(null, slug, id)}>
+          <h2>Confirm the columns</h2>
+          <p className="sub">We matched the columns below automatically{dist?.statement_map ? ', using what you confirmed last time for this distributor' : ''}. Fix any that are wrong. Nothing is imported until you click Extract.</p>
+          <input type="hidden" name="header_row" value={headerIdx} />
+          <div className="row">
+            {stock
+              ? SS_FIELDS.map(fld => (
+                <label className="lbl" key={fld}>{SS_LABEL[fld]}{ssRequired(file.value_basis).includes(fld) ? ' *' : ''}
+                  <select className="fld" name={`col_${fld}`} defaultValue={ssMap[fld] !== undefined ? String(ssMap[fld]) : ''}>
+                    <option value="">{ssRequired(file.value_basis).includes(fld) ? '— choose —' : '— not in this file —'}</option>
+                    {headers.map((h, i) => <option key={i} value={i}>{h || `(column ${i + 1})`}</option>)}
+                  </select>
+                </label>
+              ))
+              : FIELDS.map(fld => (
+              <label className="lbl" key={fld}>{FIELD_LABEL[fld]}{REQUIRED.includes(fld) ? ' *' : ''}
+                <select className="fld" name={`col_${fld}`} defaultValue={map[fld] !== undefined ? String(map[fld]) : ''}>
+                  <option value="">{REQUIRED.includes(fld) ? '— choose —' : '— not in this file —'}</option>
+                  {headers.map((h, i) => <option key={i} value={i}>{h || `(column ${i + 1})`}</option>)}
+                </select>
+              </label>
+            ))}
+            <label className="lbl">Date format
+              <select className="fld" name="date_order" defaultValue={dateOrder}>
+                <option value="dmy">Day / Month / Year (05/08/2026 = 5 Aug)</option>
+                <option value="mdy">Month / Day / Year (05/08/2026 = 8 May)</option>
+              </select>
+            </label>
+          </div>
+          {stock && <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 14 }}><input type="checkbox" name="skip_unknown" /> <span>Leave out products that are not in my product list (they are listed on this page afterwards; everything else is imported)</span></label>}
+          {missing.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missing.map(m => FIELD_LABEL[m]).join(', ')}.</p>}
+          {missingSsF.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missingSsF.map(m => SS_LABEL[m]).join(', ')}.</p>}
+          {stock && <p className="sub" style={{ marginTop: 12 }}>Stock and sale file: {file.value_basis === 'statement' ? 'the value counted is the sale value printed by the distributor. Each product must still be in the product list, so it appears in the product-wise view; PTR and NRV are shown beside it when a price is in force. If a product is missing, nothing is imported and you are told which.' : `each product is valued from the product list (${file.value_basis === 'nrv' ? 'NRV' : 'PTR'} × sale quantity). If a product or price is missing, nothing is imported and you are told which.`}</p>}
+          <h2 style={{ marginTop: 20 }}>First rows of the file</h2>
+          <div className="scroll"><table>
+            <thead><tr>{headers.map((h, i) => <th key={i}>{h || `col ${i + 1}`}</th>)}</tr></thead>
+            <tbody>{preview.map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j}>{r[j] ?? ''}</td>)}</tr>)}</tbody>
+          </table></div>
+          <div style={{ marginTop: 16 }}><Submit className="btn pri">Extract and match</Submit></div>
+        </form>
+      )}
+    </>
   )
 }
