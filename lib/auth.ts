@@ -22,10 +22,15 @@ export async function aalOf(sb: SupabaseClient) {
 
 /** Loads the organisation for a URL slug. RLS means a non-member simply gets "not found", never another tenant's data. */
 const loadOrgBase = cache(async (slug: string) => {
-  const { sb, user } = await requireUser()
-  const { data: org } = await sb.from('organizations').select('*').eq('slug', slug).maybeSingle()
+  // Three independent look-ups at once (who is signed in, which organisation, which security level) instead of one after the other.
+  const sb = await supabaseServer()
+  const [{ data: { user } }, { data: org }, { current }] = await Promise.all([
+    sb.auth.getUser(),   // verifies the JWT with the auth server
+    sb.from('organizations').select('*').eq('slug', slug).maybeSingle(),
+    aalOf(sb),
+  ])
+  if (!user) redirect('/login')
   if (!org) notFound()
-  const { current } = await aalOf(sb)
   const [{ data: perms }, { data: mem }] = await Promise.all([
     sb.rpc('my_permissions', { p_org: org.id }),
     sb.from('memberships').select('role:roles(name)').eq('org_id', org.id).eq('user_id', user.id).maybeSingle(),

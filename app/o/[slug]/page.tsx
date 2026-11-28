@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { Suspense } from 'react'
+import type { OrgCtx } from '@/lib/auth'
 import { AiButton } from '@/components/AiButton'
 import { loadOrg, can, flash } from '@/lib/auth'
 import { money, day } from '@/lib/format'
@@ -21,14 +23,6 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
     can(ctx, 'advances.approve') ? sb.from('advances').select('id', head).eq('org_id', org.id).eq('status', 'pending') : Promise.resolve({ count: 0 }),
     can(ctx, 'exceptions.view') ? sb.from('match_exceptions').select('id', head).eq('org_id', org.id).eq('status', 'open') : Promise.resolve({ count: 0 }),
   ])
-  const rng = defaultRange()
-  const rep = can(ctx, 'settlements.view') ? await loadReport(ctx, rng.from, rng.to) : null
-  const paidRows = can(ctx, 'settlements.view')
-    ? (await sb.from('settlements').select('id,doctor_id,payable,currency,paid_on,payment_mode,payment_reference,acknowledgement_path').eq('org_id', org.id).eq('status', 'paid').order('paid_on', { ascending: false }).limit(5)).data ?? []
-    : []
-  const distTotals = new Map<string, { name: string; net: number; unmatched: number }>()
-  for (const d of rep?.distributors ?? []) { const x = distTotals.get(d.distributor_id) ?? { name: d.name, net: 0, unmatched: 0 }; x.net += d.net; x.unmatched += d.unmatched; distTotals.set(d.distributor_id, x) }
-  const docName = (id: string) => rep?.doctors.find(d => d.doctor_id === id)?.name ?? id.slice(0, 8)
   const by: Record<string, number> = {}
   for (const x of (s.data ?? []) as { status: string }[]) by[x.status] = (by[x.status] ?? 0) + 1
   const tok = (t: string) => ((ai.data ?? []) as { tier: string; tokens: number }[]).find(u => u.tier === t)?.tokens ?? 0
@@ -66,7 +60,35 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
         </div>
       )}
       {can(ctx, 'ai.view') && <div className="card"><h2>AI usage this month</h2><p className="sub">Free tokens {tok('free').toLocaleString()} · Paid tokens {tok('paid').toLocaleString()}</p></div>}
-      {rep && (
+      <Suspense fallback={<BusinessSkeleton />}><BusinessSection ctx={ctx} slug={slug} /></Suspense>
+    </main>
+  )
+}
+
+function BusinessSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading business figures">
+      <div className="skel" style={{ height: 26, width: 260, margin: '8px 0 12px' }} />
+      <div className="kpis">{[0, 1, 2, 3].map(n => <div key={n} className="kpi"><div className="skel" style={{ height: 14, width: '60%' }} /><div className="skel" style={{ height: 28, width: '80%', marginTop: 10 }} /></div>)}</div>
+      <div className="card"><div className="skel" style={{ height: 20, width: 200, marginBottom: 12 }} /><div className="skel" style={{ height: 120 }} /></div>
+    </div>
+  )
+}
+
+/** The year's business figures come from the heaviest query on this page, so they stream in after the rest of the dashboard is already on screen. */
+async function BusinessSection({ ctx, slug }: { ctx: OrgCtx; slug: string }) {
+  const { sb, org } = ctx
+  const rng = defaultRange()
+  const rep = can(ctx, 'settlements.view') ? await loadReport(ctx, rng.from, rng.to) : null
+  const paidRows = can(ctx, 'settlements.view')
+    ? (await sb.from('settlements').select('id,doctor_id,payable,currency,paid_on,payment_mode,payment_reference,acknowledgement_path').eq('org_id', org.id).eq('status', 'paid').order('paid_on', { ascending: false }).limit(5)).data ?? []
+    : []
+  const distTotals = new Map<string, { name: string; net: number; unmatched: number }>()
+  for (const d of rep?.distributors ?? []) { const x = distTotals.get(d.distributor_id) ?? { name: d.name, net: 0, unmatched: 0 }; x.net += d.net; x.unmatched += d.unmatched; distTotals.set(d.distributor_id, x) }
+  const docName = (id: string) => rep?.doctors.find(d => d.doctor_id === id)?.name ?? id.slice(0, 8)
+  if (!rep) return null
+  return (
+    <>
         <>
           <h2 style={{ margin: '8px 0 12px' }}>Business this year ({rng.from.slice(0, 4)})</h2>
           <div className="kpis">
@@ -110,7 +132,6 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
             )}
           </div>
         </>
-      )}
-    </main>
+    </>
   )
 }

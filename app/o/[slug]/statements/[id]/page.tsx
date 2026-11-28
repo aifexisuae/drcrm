@@ -1,4 +1,3 @@
-import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
@@ -13,6 +12,7 @@ import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
 import { SalesTiles } from '@/components/SalesTiles'
 import { salesTotals } from '@/lib/sales'
+const CATEGORIES_VALUE = (t: Awaited<ReturnType<typeof salesTotals>>) => t.commissionable.value + t.no_doctor.value + t.floating.value
 import { analyse, type Analysis } from '@/lib/statements/review'
 
 export const maxDuration = 300
@@ -31,7 +31,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   const { data: dist } = await ctx.sb.from('distributors').select('name,statement_map').eq('id', file.distributor_id).maybeSingle()
   const cur = ctx.org.reporting_currency as string
   const extracted = (file.row_count ?? 0) > 0
-  const ledger = extracted ? await salesTotals(ctx.sb, { org: ctx.org.id, file: id }) : null
+  let ledger: Awaited<ReturnType<typeof salesTotals>> | null = null
   const isPdf = kindOf(file.filename) === 'pdf'
   const canExtract = can(ctx, 'statements.upload') && !extracted && !isPdf
 
@@ -91,21 +91,24 @@ export default async function StatementDetail({ params, searchParams }: { params
   // Extracted lines.
   let lines: Record<string, any>[] = [], phName: Record<string, string> = {}, prodOf: Record<string, { code: string; name: string; pack: string | null }> = {}, exOf: Record<string, { sug: string | null; conf: number | null; kind: string }> = {}, totals = { matched: 0, exception: 0, excluded: 0, floating: 0, value: 0 }   // eslint-disable-line @typescript-eslint/no-explicit-any
   if (extracted) {
-    const [{ data: l }, { data: all }, { data: ph }] = await Promise.all([
+    // The line preview, the category totals and the few lines still waiting for a person, all at once. No whole-table reads: only what this screen shows.
+    const [{ data: l }, led, { data: open }] = await Promise.all([
       ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value').eq('file_id', id).order('line_no').limit(300),
-      ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).limit(50000),
-      pageAllWaves<any>((a, b) => ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id).order('id').range(a, b)).then(data => ({ data })),
+      salesTotals(ctx.sb, { org: ctx.org.id, file: id }),
+      ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).not('match_status', 'in', '(matched,floating)').limit(50000),
     ])
+    ledger = led
     lines = l ?? []
     const pids = [...new Set(lines.map(x => x.product_id).filter(Boolean))] as string[]
     if (pids.length) { const { data: pr } = await ctx.sb.from('products').select('id,code,name,pack').eq('org_id', ctx.org.id).in('id', pids); for (const x of pr ?? []) prodOf[x.id] = { code: x.code, name: x.name, pack: x.pack } }
     const lids = lines.map(x => x.id)
     if (lids.length) { const { data: ex } = await ctx.sb.from('match_exceptions').select('line_id,suggested_pharmacy_id,confidence,kind').eq('org_id', ctx.org.id).in('line_id', lids); for (const x of ex ?? []) exOf[x.line_id] = { sug: x.suggested_pharmacy_id, conf: x.confidence === null ? null : Number(x.confidence), kind: x.kind } }
-    for (const p of ph ?? []) phName[p.id] = p.registered_name
-    for (const x of all ?? []) {
-      if (x.match_status === 'matched') totals.matched++; else if (x.match_status === 'excluded') totals.excluded++; else if (x.match_status === 'floating') totals.floating++; else totals.exception++
-      totals.value += Number(x.value)
-    }
+    const nameIds = [...new Set([...lines.map(x => x.pharmacy_id), ...Object.values(exOf).map(x => x.sug)].filter(Boolean))] as string[]
+    if (nameIds.length) { const { data: ph } = await ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id).in('id', nameIds); for (const p of ph ?? []) phName[p.id] = p.registered_name }
+    totals.matched = led.commissionable.lines + led.no_doctor.lines
+    totals.floating = led.floating.lines
+    totals.value = CATEGORIES_VALUE(led)
+    for (const x of open ?? []) { if (x.match_status === 'excluded') totals.excluded++; else totals.exception++; totals.value += Number(x.value) }
   }
   return (
     <main>

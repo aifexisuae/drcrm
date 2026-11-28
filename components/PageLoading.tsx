@@ -11,7 +11,7 @@ export function PageLoading() {
   return (
     <div className="pl" role="status" aria-live="polite">
       <div className="pl-skel" aria-hidden="true">
-        <div className="skel" style={{ height: 30, width: '30%', marginBottom: 14 }} />
+        {item ? <h1 style={{ margin: '0 0 14px' }}>{item.label}</h1> : <div className="skel" style={{ height: 30, width: '30%', marginBottom: 14 }} />}
         <div className="skel" style={{ height: 16, width: '60%', marginBottom: 10 }} />
         <div className="skel" style={{ height: 16, width: '45%', marginBottom: 26 }} />
         <div className="skel" style={{ height: 220 }} />
