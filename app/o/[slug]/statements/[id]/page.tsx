@@ -11,6 +11,8 @@ import { normHeader } from '@/lib/statements/parse'
 import { extractStatement, downloadOriginal, convertPdf, clearExtraction, deleteStatement } from '../actions'
 import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
+import { SalesTiles } from '@/components/SalesTiles'
+import { salesTotals } from '@/lib/sales'
 import { analyse, type Analysis } from '@/lib/statements/review'
 
 export const maxDuration = 300
@@ -29,6 +31,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   const { data: dist } = await ctx.sb.from('distributors').select('name,statement_map').eq('id', file.distributor_id).maybeSingle()
   const cur = ctx.org.reporting_currency as string
   const extracted = (file.row_count ?? 0) > 0
+  const ledger = extracted ? await salesTotals(ctx.sb, { org: ctx.org.id, file: id }) : null
   const isPdf = kindOf(file.filename) === 'pdf'
   const canExtract = can(ctx, 'statements.upload') && !extracted && !isPdf
 
@@ -180,6 +183,14 @@ export default async function StatementDetail({ params, searchParams }: { params
             <div className="kpi"><span>Floating sales</span><b>{totals.floating}</b></div>
             <div className="kpi"><span>Net value</span><b>{money(totals.value, cur)}</b></div>
           </div>
+          {ledger && (
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>Saved to the sales ledger</h2>
+              <p className="sub">Every line below with a chemist is a permanent sale, in one of three categories. Only A earns doctor commission; B and C are kept for sales reporting. A line moves between categories by itself when you link a doctor or add the chemist.</p>
+              <SalesTiles totals={ledger} currency={cur} href={c => `/o/${slug}/sales?file=${id}&cat=${c}`} />
+              <p className="sub" style={{ margin: 0 }}>{totals.exception > 0 ? `${totals.exception} line(s) are held back in Exceptions and join the ledger once decided. ` : ''}<Link href={`/o/${slug}/sales?file=${id}`}>Open this statement in the sales ledger →</Link></p>
+            </div>
+          )}
           <p className="sub" style={{ margin: '0 0 8px' }}><b>Distributor:</b> {dist?.name ?? '—'} · <b>Period:</b> {day(file.period_start)} to {day(file.period_end)}</p>
           {totals.floating > 0 && <p className="sub"><Link href={`/o/${slug}/floating`}>{totals.floating} line(s) are floating sales: chemist not in master, kept apart from doctor settlement →</Link></p>}
           {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
