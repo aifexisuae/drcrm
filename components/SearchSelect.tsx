@@ -39,8 +39,8 @@ export function fuzzyScore(query: string, text: string): number {
 }
 
 /** A select you can type into: matches name and code together, forgives small typos, works with the keyboard, and still posts one plain value with the form. */
-export function SearchSelect({ name, options, required, placeholder = 'Type a name or code…', defaultValue = '', disabled }: {
-  name: string; options: Option[]; required?: boolean; placeholder?: string; defaultValue?: string; disabled?: boolean
+export function SearchSelect({ name, options, required, placeholder = 'Type a name or code…', defaultValue = '', disabled, onPick }: {
+  name: string; options: Option[]; required?: boolean; placeholder?: string; defaultValue?: string; disabled?: boolean; onPick?: (value: string) => void
 }) {
   const start = options.find(o => o.value === defaultValue)
   const [value, setValue] = useState(start?.value ?? '')
@@ -62,7 +62,7 @@ export function SearchSelect({ name, options, required, placeholder = 'Type a na
     document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off)
   }, [])
 
-  const pick = (o: Option) => { setValue(o.value); setText(o.label); setOpen(false) }
+  const pick = (o: Option) => { setValue(o.value); setText(o.label); setOpen(false); onPick?.(o.value) }
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive(a => Math.min(a + 1, shown.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(a - 1, 0)) }

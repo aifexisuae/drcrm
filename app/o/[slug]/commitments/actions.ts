@@ -23,7 +23,16 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   const p = Propose.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Enter a percentage between 0 and 100.')
   try { await assertPerm(sb, org.id, 'commitments.manage') } catch (e) { back(path, 'error', (e as Error).message) }
-  // Doctor left blank = every active doctor you can see.
+  if (!p.data.doctor_id && fd.get('all') !== 'yes') back(path, 'error', 'Choose a doctor first.')
+  const here = p.data.doctor_id ? `${path}?doctor=${p.data.doctor_id}` : path
+  if (p.data.doctor_id) {
+    // One doctor: refuse a no-change and a second change while one is still waiting for approval.
+    const { data: vs } = await sb.from('commitments').select('percentage,status,version').eq('org_id', org.id).eq('doctor_id', p.data.doctor_id).order('version', { ascending: false }).limit(5)
+    if (vs?.some(v => v.status === 'pending')) back(here, 'error', 'A change for this doctor is already waiting for approval. Approve or withdraw it first.')
+    const cur = vs?.find(v => v.status === 'approved')
+    if (cur && Number(cur.percentage) === p.data.percentage) back(here, 'error', `${p.data.percentage}% is already the current percentage.`)
+  }
+  // Doctor left blank (only when asked for explicitly) = every active doctor you can see.
   let targets: { id: string; code: string }[]
   if (p.data.doctor_id) targets = [{ id: p.data.doctor_id, code: '' }]
   else {
@@ -55,16 +64,17 @@ export async function proposeCommitment(slug: string, fd: FormData) {
     // One bad row should not sink the batch: retry this batch row by row so each failure is named.
     for (const t of part) {
       const r = await sb.from('commitments').insert(mk(t))
-      if (r.error) { if (p.data.doctor_id) back(path, 'error', friendly(r.error.message)); failed.push(`${t.code}: ${friendly(r.error.message)}`) }
+      if (r.error) { if (p.data.doctor_id) back(here, 'error', friendly(r.error.message)); failed.push(`${t.code}: ${friendly(r.error.message)}`) }
       else { made++; lastVersion = (latest.get(t.id) ?? 0) + 1 }
     }
   })
-  if (p.data.doctor_id) back(path, 'ok', `Version ${lastVersion} proposed. A second person with approval rights must approve it.`)
+  if (p.data.doctor_id) back(here, 'ok', `Version ${lastVersion} proposed. A second person with approval rights must approve it.`)
   back(path, made ? 'ok' : 'error', `${made} commitment${made === 1 ? '' : 's'} proposed for all active doctors.${failed.length ? ` ${failed.length} failed, ${failed.slice(0, 3).join('; ')}` : ' A second person with approval rights must approve them.'}`)
 }
 
 export async function approveCommitment(slug: string, fd: FormData) {
-  const path = `/o/${slug}/commitments`
+  const dq = String(fd.get('doctor') ?? '')
+  const path = `/o/${slug}/commitments${/^[0-9a-f-]{36}$/i.test(dq) ? `?doctor=${dq}` : ''}`
   const { sb, org } = await loadOrg(slug, path)
   const id = z.string().uuid().safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')
@@ -89,7 +99,8 @@ export async function approveCommitment(slug: string, fd: FormData) {
 }
 
 export async function withdrawCommitment(slug: string, fd: FormData) {
-  const path = `/o/${slug}/commitments`
+  const dq = String(fd.get('doctor') ?? '')
+  const path = `/o/${slug}/commitments${/^[0-9a-f-]{36}$/i.test(dq) ? `?doctor=${dq}` : ''}`
   const { sb, org } = await loadOrg(slug, path)
   const id = z.string().uuid().safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')
