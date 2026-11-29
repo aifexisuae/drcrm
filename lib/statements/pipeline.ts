@@ -312,7 +312,7 @@ export async function extractFile(o: {
     ex.duplicates.length ? `${ex.duplicates.length} repeated row(s) inside the file` : '',
     crossDup ? `${crossDup} line(s) already imported before` : '',
   ].filter(Boolean).join(' · ')
-  const status = lineRows.length === 0 ? 'failed' : (skipped || ex.duplicates.length || leftOut.length) ? 'needs_review' : 'extracted'
+  const status = lineRows.length === 0 ? 'failed' : (skipped || ex.duplicates.length) ? 'needs_review' : 'extracted'
   await db.from('statement_files').update({ status, row_count: lineRows.length, error: summary || null }).eq('id', file.id)
   if (!lineRows.length) {
     const m = 'No usable rows were found. ' + (summary || 'Check the column mapping.')
