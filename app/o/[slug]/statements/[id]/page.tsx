@@ -186,7 +186,7 @@ async function PreExtract({ ctx, file, dist, slug, id, cur, stock }: { ctx: Awai
         prices: prices.map(p => ({ product_id: p.product_id, valid_from: p.valid_from, nrv: Number(p.nrv), ptr: Number(p.ptr) })),
         pharmacies: phs, aliases: als, codes: dcs,
       })
-    } catch { review = null }
+    } catch (e) { console.error('statement review could not be built', id, e); review = null }
     const { data: dd } = await ctx.sb.from('statement_match_decisions').select('kind,key,target_id,decision').eq('file_id', id).limit(20000)
     for (const d of dd ?? []) saved[`${d.kind}|${d.key}`] = { target: d.target_id, decision: d.decision }
   }

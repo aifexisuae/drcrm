@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ReasonNote } from '@/components/ReasonNote'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { when } from '@/lib/format'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
@@ -57,7 +58,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
     <tr key={i.id}>
       <td>{i.statement_file_id ? <Link href={`/o/${slug}/statements/${i.statement_file_id}`}>{i.filename}</Link> : i.filename}<br /><small>{name(i.source_id)} · {when(i.created_at)}</small></td>
       <td><span className={(STATUS[i.status] ?? STATUS.new).cls}>{(STATUS[i.status] ?? STATUS.new).label}</span></td>
-      <td>{i.reason ?? <span className="muted">—</span>}</td>
+      <td><ReasonNote reason={i.reason} /></td>
       <td className="act">
         {acts && manage && !i.statement_file_id && i.status !== 'dismissed' && (
           <form action={itemAction.bind(null, slug, i.id)} style={{ display: 'inline' }}>

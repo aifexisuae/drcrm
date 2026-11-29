@@ -71,9 +71,10 @@ export async function runAI(opts: {
       continue
     }
     let key: string | undefined
-    try { key = c.api_key_encrypted ? decryptSecret(c.api_key_encrypted) : process.env[PROVIDERS.find(p => p.id === c.provider)!.keyEnv] } catch { key = undefined }
+    let undecryptable = false
+    try { key = c.api_key_encrypted ? decryptSecret(c.api_key_encrypted) : process.env[PROVIDERS.find(p => p.id === c.provider)!.keyEnv] } catch { key = undefined; undecryptable = true }
     if (!key) {
-      trail.push({ label: c.label, tier: c.tier, outcome: 'no_key', detail: 'No API key configured' })
+      trail.push({ label: c.label, tier: c.tier, outcome: 'no_key', detail: undecryptable ? 'The saved API key could not be read. Enter it again.' : 'No API key configured' })
       continue
     }
     try {

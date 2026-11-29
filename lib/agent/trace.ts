@@ -26,7 +26,11 @@ export function makeTrace(admin: SupabaseClient, o: { orgId: string; sourceId: s
       try {
         const { data } = await admin.from('ai_usage').select('prompt_tokens,completion_tokens').eq('org_id', o.orgId).gte('created_at', since.toISOString())
         return (data ?? []).reduce((n, r) => n + Number(r.prompt_tokens ?? 0) + Number(r.completion_tokens ?? 0), 0)
-      } catch { return 0 }
+      } catch (e) {
+        // Counting fails open (0 used), so say so instead of silently letting the AI budget go unchecked.
+        console.error('agent: could not read AI usage for the budget check', e)
+        return 0
+      }
     },
   }
 }
