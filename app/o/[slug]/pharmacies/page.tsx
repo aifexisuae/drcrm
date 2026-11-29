@@ -87,12 +87,12 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
         </form>
         {!rows?.length ? <div className="empty">{term ? 'No pharmacy matches that search.' : 'No pharmacies yet.'}</div> : (
           <><div className="scroll"><table>
-            <thead><tr><th>Pharmacy</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th><th /></tr></thead>
+            <thead><tr><th>Pharmacy</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th></tr></thead>
             <tbody>
               {rows.map(p => (
                 <tr key={p.id}>
                   <td><div className="ent"><Avatar name={p.registered_name} /><div>
-                    <div className="ent-n">{p.registered_name}{!p.active && <> <span className="chip">inactive</span></>}</div>
+                    <div className="ent-n"><Link href={`/o/${slug}/pharmacies/${p.id}`}>{p.registered_name}</Link>{!p.active && <> <span className="chip">inactive</span></>}</div>
                     <div className="ent-s"><span className="mono">{p.code}</span>{p.trading_name ? <span className="muted">{p.trading_name}</span> : null}</div>
                   </div></div></td>
                   <td className="mono">{p.tax_id ? `${p.tax_id_type ?? ''} ${p.tax_id}` : '—'}</td>
@@ -101,7 +101,6 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
                     {approved[p.id] ?? 0} approved
                     {proposed[p.id] ? <> · <span className="chip amber">{proposed[p.id]} awaiting approval</span></> : null}
                   </td>
-                  <td><Link className="btn sm" href={`/o/${slug}/pharmacies/${p.id}`}>Open</Link></td>
                 </tr>
               ))}
             </tbody>

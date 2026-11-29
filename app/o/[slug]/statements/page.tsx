@@ -28,15 +28,14 @@ export default async function Statements({ params, searchParams }: { params: Pro
       <div className="card scroll">
         {!files?.length ? <div className="empty">No statements uploaded yet.</div> : (
           <table>
-            <thead><tr><th>File</th><th>Distributor</th><th>Period</th><th>Status</th><th>Lines</th><th>Uploaded</th><th /></tr></thead>
+            <thead><tr><th>File</th><th>Distributor</th><th>Period</th><th>Status</th><th>Lines</th><th>Uploaded</th></tr></thead>
             <tbody>
               {files.map(x => (
                 <tr key={x.id}>
-                  <td>{x.filename}{x.kind === 'stock_sale' ? <><br /><small>Stock and sale</small></> : null}</td><td>{dn(x.distributor_id)}</td><td>{day(x.period_start)} – {day(x.period_end)}</td>
+                  <td><Link href={`/o/${slug}/statements/${x.id}`}><b>{x.filename}</b></Link>{x.kind === 'stock_sale' ? <><br /><small>Stock and sale</small></> : null}</td><td>{dn(x.distributor_id)}</td><td>{day(x.period_start)} – {day(x.period_end)}</td>
                   <td><span className={chip(x.status)}>{x.status.replace('_', ' ')}</span>{x.filed && x.filed !== 'incoming' ? <><br /><small>Filed: {x.filed}</small></> : null}</td>
                   <td>{x.row_count ?? '—'}</td>
                   <td>{when(x.created_at)}<br /><small>{nameOf(team, x.uploaded_by)}</small></td>
-                  <td><Link className="btn sm" href={`/o/${slug}/statements/${x.id}`}>Open</Link></td>
                 </tr>
               ))}
             </tbody>

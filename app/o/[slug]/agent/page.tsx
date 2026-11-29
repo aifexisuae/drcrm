@@ -216,7 +216,6 @@ export default async function Agent({ params, searchParams }: { params: Promise<
                   <td className="act">
                     {manage && s.type !== 'webhook' && <form action={runNow.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><Submit className="btn sm">Run now</Submit></form>}{' '}
                     {manage && <form action={setSourceEnabled.bind(null, slug, s.id)} style={{ display: 'inline' }}><input type="hidden" name="from" value="list" /><input type="hidden" name="enabled" value={String(!s.enabled)} /><Submit className="btn sm">{s.enabled ? 'Switch off' : 'Switch on'}</Submit></form>}{' '}
-                    <Link className="btn sm" href={`/o/${slug}/agent/${s.id}`}>Open</Link>
                   </td>
                 </tr>
               ))}
