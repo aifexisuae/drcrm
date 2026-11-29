@@ -35,18 +35,18 @@ export default async function Commitments({ params, searchParams }: { params: Pr
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {manage && (
-        <form className="card" action={proposeCommitment.bind(null, slug)}>
-          <h2>Propose a commitment</h2>
+        <form id="propose" className="card" action={proposeCommitment.bind(null, slug)}>
+          <h2>Propose a commitment, or change a percentage</h2>
+          <p className="sub" style={{ marginTop: 0 }}>A commitment stays in force until it is changed. To change a percentage, propose the new one from the date it should apply. It becomes the next version once approved, and the earlier version is kept on record.</p>
           <div className="row">
             <label className="lbl">Doctor
-              <select className="fld" name="doctor_id" defaultValue="">
+              <select className="fld" name="doctor_id" defaultValue={/^[0-9a-f-]{36}$/i.test(sp.doctor ?? '') ? sp.doctor : ''}>
                 <option value="">All active doctors</option>
                 {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
               </select>
             </label>
             <label className="lbl">Percentage (%)<input className="fld" name="percentage" type="number" step="0.001" min="0.001" max="100" required /></label>
             <label className="lbl">Effective from<input className="fld" type="date" name="start_date" defaultValue={today()} required /></label>
-            <label className="lbl">Effective to <small>(blank = until changed)</small><input className="fld" type="date" name="end_date" /></label>
           </div>
           <div className="row" style={{ marginTop: 14 }}>
             <label className="lbl">Note<input className="fld" name="note" placeholder="reference to the agreement, optional" /></label>
@@ -68,10 +68,11 @@ export default async function Commitments({ params, searchParams }: { params: Pr
                 <tr key={c.id}>
                   <td>{docName(c.doctor_id)}{c.note ? <><br /><small>{c.note}</small></> : null}
                     {c.document_path && <form action={openCommitmentDocument.bind(null, slug)} style={{ marginTop: 4 }}><input type="hidden" name="id" value={c.id} /><Submit className="btn sm">Open document</Submit></form>}</td>
-                  <td>v{c.version}</td><td>{Number(c.percentage)}%</td><td>{day(c.start_date)}</td><td>{c.end_date ? day(c.end_date) : <span className="chip blue">until changed</span>}</td>
+                  <td>v{c.version}</td><td>{Number(c.percentage)}%</td><td>{day(c.start_date)}</td><td>{c.end_date ? day(c.end_date) : c.status === 'superseded' ? <span className="muted">replaced</span> : <span className="chip blue">until changed</span>}</td>
                   <td><span className={chipClass(c.status)}>{c.status}</span></td>
                   <td>{nameOf(team, c.created_by)}</td><td>{nameOf(team, c.approved_by)}</td>
                   <td>
+                    {manage && c.status === 'approved' && <Link className="btn sm" scroll={false} href={`/o/${slug}/commitments?doctor=${c.doctor_id}#propose`}>Change %</Link>}
                     {c.status === 'pending' && (
                       <div className="row">
                         {approve && (c.created_by === ctx.user.id

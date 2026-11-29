@@ -22,7 +22,6 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   const { sb, org } = await loadOrg(slug, path)
   const p = Propose.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Enter a percentage between 0 and 100, and a start date.')
-  if (p.data.end_date && p.data.end_date < p.data.start_date) back(path, 'error', 'The end date cannot be before the start date.')
   try { await assertPerm(sb, org.id, 'commitments.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   // Doctor left blank = every active doctor you can see.
   let targets: { id: string; code: string }[]
@@ -47,7 +46,8 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   })
   const mk = (t: { id: string }) => ({
     org_id: org.id, doctor_id: t.id, percentage: p.data.percentage, start_date: p.data.start_date,
-    end_date: p.data.end_date ?? null, version: (latest.get(t.id) ?? 0) + 1, note: p.data.note ?? null, document_path,
+    end_date: null, version: (latest.get(t.id) ?? 0) + 1,   // open-ended: stays in force until a newer version replaces it
+    note: p.data.note ?? null, document_path,
   })
   await mapPool(chunk(targets, 200), 4, async part => {
     const { error } = await sb.from('commitments').insert(part.map(mk))
