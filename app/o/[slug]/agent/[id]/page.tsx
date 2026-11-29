@@ -224,30 +224,27 @@ export default async function Source({ params, searchParams }: { params: Promise
         <p className="sub">The first rule (lowest order) whose boxes all match decides what a file is. A file that matches no rule waits in the inbox{s.ai_fallback ? ', unless the AI can place it' : ''}.</p>
         {!rules?.length ? <div className="empty">No rules yet. Without a rule the agent only lists what it finds.</div> : (
           <table>
-            <thead><tr><th>Order</th><th>Rule</th><th>Matches</th><th>Becomes</th><th>Agent goes as far as</th>{manage && <th />}</tr></thead>
+            <thead><tr><th>Order</th><th>Rule</th><th>Matches</th><th>Becomes</th><th>Agent goes as far as</th></tr></thead>
             <tbody>
               {rules.map((r: Rule) => (
                 <tr key={r.id}>
                   <td>{r.priority}</td>
-                  <td><b>{r.name}</b>{!r.enabled && <> <span className="chip">off</span></>}</td>
+                  <td>{manage ? (
+<details className="edit">
+  <summary className="rule-link">{r.name}{!r.enabled && <> <span className="chip">off</span></>}</summary>
+  <div className="pane wide">
+    <div className="panehead"><h2>Edit rule: {r.name}</h2><CloseDetails /></div>
+    <RuleForm slug={slug} sourceId={id} dists={dl} rule={r} />
+    <div className="panefoot">
+      <form action={setRuleEnabled.bind(null, slug, id, r.id)}><input type="hidden" name="enabled" value={String(!r.enabled)} /><Submit className="btn sm">{r.enabled ? 'Switch rule off' : 'Switch rule on'}</Submit></form>
+      <form action={deleteRule.bind(null, slug, id, r.id)}><Submit className="btn sm">Delete rule</Submit></form>
+    </div>
+  </div>
+</details>
+                  ) : <><b>{r.name}</b>{!r.enabled && <> <span className="chip">off</span></>}</>}</td>
                   <td><small>{[r.match_sender && `sender ${r.match_sender}`, r.match_subject && `subject ${r.match_subject}`, r.match_filename && `file ${r.match_filename}`, r.match_folder && `folder ${r.match_folder}`].filter(Boolean).join(' · ') || 'anything'}</small></td>
                   <td>{distName(r.distributor_id)}<br /><small>{r.kind === 'stock_sale' ? `Stock and sale · ${r.value_basis}` : 'Invoices'} · {PERIOD[r.period_mode]}</small></td>
                   <td>{r.autonomy === 'stage' ? 'Store' : r.autonomy === 'read' ? 'Read' : 'Extract'}{r.allow_ai ? <small> · AI allowed</small> : null}</td>
-                  {manage && (
-                    <td className="act">
-                      <details className="edit">
-                        <summary className="btn sm">Edit</summary>
-                        <div className="pane wide">
-                          <div className="panehead"><h2>Edit rule: {r.name}</h2><CloseDetails /></div>
-                          <RuleForm slug={slug} sourceId={id} dists={dl} rule={r} />
-                          <div className="panefoot">
-                            <form action={setRuleEnabled.bind(null, slug, id, r.id)}><input type="hidden" name="enabled" value={String(!r.enabled)} /><Submit className="btn sm">{r.enabled ? 'Switch rule off' : 'Switch rule on'}</Submit></form>
-                            <form action={deleteRule.bind(null, slug, id, r.id)}><Submit className="btn sm">Delete rule</Submit></form>
-                          </div>
-                        </div>
-                      </details>
-                    </td>
-                  )}
                 </tr>
               ))}
             </tbody>

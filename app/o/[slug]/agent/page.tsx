@@ -55,11 +55,10 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   const name = (id: string) => sources?.find(s => s.id === id)?.name ?? 'Uploaded from a computer'
   const Item = ({ i, acts }: { i: { id: string; source_id: string; filename: string; status: string; reason: string | null; statement_file_id: string | null; created_at: string }; acts: boolean }) => (
     <tr key={i.id}>
-      <td>{i.filename}<br /><small>{name(i.source_id)} · {when(i.created_at)}</small></td>
+      <td>{i.statement_file_id ? <Link href={`/o/${slug}/statements/${i.statement_file_id}`}>{i.filename}</Link> : i.filename}<br /><small>{name(i.source_id)} · {when(i.created_at)}</small></td>
       <td><span className={(STATUS[i.status] ?? STATUS.new).cls}>{(STATUS[i.status] ?? STATUS.new).label}</span></td>
       <td>{i.reason ?? <span className="muted">—</span>}</td>
       <td className="act">
-        {i.statement_file_id && <Link className="btn sm" href={`/o/${slug}/statements/${i.statement_file_id}`}>Open statement</Link>}
         {acts && manage && !i.statement_file_id && i.status !== 'dismissed' && (
           <form action={itemAction.bind(null, slug, i.id)} style={{ display: 'inline' }}>
             <Submit className="btn sm" name="action" value="retry">Retry</Submit>{' '}

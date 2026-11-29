@@ -480,3 +480,7 @@ input.bulk-pick{width:18px;height:18px;vertical-align:middle;cursor:pointer}
 .cm-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .cm-meta{color:#64748b;font-size:12.5px}
 tr.cm-on td{background:#eef2ff}
+
+.rule-link{list-style:none;cursor:pointer;font-weight:600;color:var(--accent)}
+.rule-link::-webkit-details-marker{display:none}
+.rule-link:hover{text-decoration:underline}

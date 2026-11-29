@@ -22,12 +22,12 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
         <Submit className="btn pri">Create organisation</Submit>
       </form>
       <div className="card scroll"><table>
-        <thead><tr><th>Name</th><th>Country</th><th>Plan</th><th>Users</th><th>Status</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th>Country</th><th>Plan</th><th>Users</th><th>Status</th></tr></thead>
         <tbody>
-          {orgs?.length === 0 && <tr><td colSpan={6} className="empty">No organisations yet.</td></tr>}
+          {orgs?.length === 0 && <tr><td colSpan={5} className="empty">No organisations yet.</td></tr>}
           {orgs?.map((o: { org_id: string; name: string; slug: string; country: string; plan: string; active_members: number; members: number; status: string }) => (
-            <tr key={o.org_id}><td>{o.name} <small className="mono">{o.slug}</small></td><td>{o.country}</td><td>{o.plan}</td><td>{o.active_members}/{o.members}</td>
-              <td><span className="chip">{o.status}</span></td><td><Link className="btn sm" href={`/admin/orgs/${o.org_id}`}>Manage</Link></td></tr>
+            <tr key={o.org_id}><td><Link href={`/admin/orgs/${o.org_id}`}>{o.name}</Link> <small className="mono">{o.slug}</small></td><td>{o.country}</td><td>{o.plan}</td><td>{o.active_members}/{o.members}</td>
+              <td><span className="chip">{o.status}</span></td></tr>
           ))}
         </tbody>
       </table></div>
