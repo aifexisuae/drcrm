@@ -66,3 +66,9 @@ export async function approveMany(sb: SupabaseClient, orgId: string, step: StepK
   }
   return done
 }
+
+/** True when this step needs approving. False when the organisation has not ticked it (or the amount is under its threshold): the record can then take effect at once. If in doubt, true. */
+export async function needsApproval(sb: SupabaseClient, orgId: string, step: StepKey, id: string): Promise<boolean> {
+  const { data, error } = await sb.rpc('workflow_applies', { p_org: orgId, p_step: step, p_entity: id })
+  return error ? true : data !== false
+}

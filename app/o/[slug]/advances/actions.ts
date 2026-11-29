@@ -1,6 +1,6 @@
 'use server'
 import { z } from 'zod'
-import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -23,11 +23,16 @@ export async function recordAdvance(slug: string, fd: FormData) {
     const { data: c } = await sb.from('commitments').select('id').eq('id', p.data.commitment_id).eq('doctor_id', p.data.doctor_id).eq('org_id', org.id).maybeSingle()
     if (!c) back(path, 'error', 'That commitment does not belong to the chosen doctor.')
   }
-  const { error } = await sb.from('advances').insert({
+  const { data: made, error } = await sb.from('advances').insert({
     org_id: org.id, doctor_id: p.data.doctor_id, commitment_id: p.data.commitment_id ?? null,
     amount: p.data.amount, currency: org.reporting_currency, paid_on: p.data.paid_on, mode: p.data.mode, reference: p.data.reference,
-  })
+  }).select('id').single()
   if (error) back(path, 'error', friendly(error.message, { 'advances_org_id_reference_key': 'That payment reference was already recorded. Each advance needs its own reference.' }))
+  if (made && !(await needsApproval(sb, org.id, 'advance', made.id))) {
+    const r = await sb.from('advances').update({ status: 'approved' }).eq('id', made.id).eq('org_id', org.id).eq('status', 'pending')
+    if (r.error) back(path, 'error', `Advance recorded but could not be approved: ${friendly(r.error.message)}`)
+    back(path, 'ok', 'Advance recorded. Approval is not required for it, so it can be deducted now.')
+  }
   back(path, 'ok', 'Advance recorded. A second person with approval rights must approve it before it can be deducted.')
 }
 

@@ -178,4 +178,17 @@ describe('configurable settlement steps', () => {
     await asUser(c, U.financeA, () => denied(c, async () => q(`update settlements set authorised_by=$2 where id=$1`, [id, U.financeA]), /someone other than the maker and the approver/))
     await resetRules()
   })
+
+  it('workflow_applies: not ticked means no approval is needed; ticked means it is; a threshold exempts small amounts', async () => {
+    const adv = await newAdvance(U.financeA, 'PV-APPLIES', 1000)
+    const applies = (step: string, id: string) => asUser(c, U.financeA, async () => (await q(`select workflow_applies($1,$2,$3) a`, [org, step, id])).rows[0].a as boolean)
+    await setRule('advance', { enabled: false })
+    expect(await applies('advance', adv)).toBe(false)
+    await setRule('advance', { enabled: true, threshold_amount: 5000 })
+    expect(await applies('advance', adv)).toBe(false)     // 1000 is under the 5000 threshold
+    await setRule('advance', { threshold_amount: 500 })
+    expect(await applies('advance', adv)).toBe(true)
+    await resetRules()
+    expect(await applies('advance', adv)).toBe(true)      // no setting saved: the check applies by default
+  })
 })

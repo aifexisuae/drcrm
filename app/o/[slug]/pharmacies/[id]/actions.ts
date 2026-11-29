@@ -1,6 +1,6 @@
 'use server'
 import { z } from 'zod'
-import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly, normalizeName } from '@/lib/forms'
 
@@ -78,10 +78,15 @@ export async function proposeMapping(slug: string, pharmacyId: string, fd: FormD
     const { data: clash } = await sb.from('doctor_pharmacy_map').select('id').eq('org_id', org.id).eq('pharmacy_id', pharmacyId).neq('doctor_id', p.data.doctor_id).is('product_id', null).in('status', ['proposed', 'approved']).or(`valid_to.is.null,valid_to.gte.${p.data.valid_from}`).limit(1)
     if (clash?.length) back(path, 'error', 'This chemist is already linked to another doctor for all products. Choose a product on each mapping to split it, or end the earlier mapping first.')
   }
-  const { error } = await sb.from('doctor_pharmacy_map').insert({
+  const { data: made, error } = await sb.from('doctor_pharmacy_map').insert({
     org_id: org.id, doctor_id: p.data.doctor_id, pharmacy_id: pharmacyId, valid_from: p.data.valid_from, note: p.data.note ?? null, product_id: p.data.product_id ?? null,
-  })
+  }).select('id').single()
   if (error) back(path, 'error', friendly(error.message))
+  if (made && !(await needsApproval(sb, org.id, 'mapping', made.id))) {
+    const r = await sb.from('doctor_pharmacy_map').update({ status: 'approved' }).eq('id', made.id).eq('org_id', org.id).eq('status', 'proposed')
+    if (r.error) back(path, 'error', `Mapping saved but could not be approved: ${friendly(r.error.message)}`)
+    back(path, 'ok', 'Mapping saved. Approval is not required for it, so it counts now.')
+  }
   back(path, 'ok', 'Mapping proposed. A second person with approval rights must approve it before it counts.')
 }
 

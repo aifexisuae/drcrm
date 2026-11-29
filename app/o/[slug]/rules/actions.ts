@@ -1,6 +1,6 @@
 'use server'
 import { z } from 'zod'
-import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -19,12 +19,17 @@ export async function proposeRule(slug: string, fd: FormData) {
   try { await assertPerm(sb, org.id, 'rules.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: last } = await sb.from('rule_versions').select('version').eq('org_id', org.id).order('version', { ascending: false }).limit(1).maybeSingle()
   const version = (last?.version ?? 0) + 1
-  const { error } = await sb.from('rule_versions').insert({
+  const { data: made, error } = await sb.from('rule_versions').insert({
     org_id: org.id, version, business_base: p.data.business_base,
     taxes_included: fd.get('taxes_included') === 'on', credit_notes_deducted: fd.get('credit_notes_deducted') === 'on',
     match_threshold: p.data.match_threshold,
-  })
+  }).select('id').single()
   if (error) back(path, 'error', friendly(error.message))
+  if (made && !(await needsApproval(sb, org.id, 'rule', made.id))) {
+    const r = await sb.from('rule_versions').update({ status: 'active' }).eq('id', made.id).eq('org_id', org.id).eq('status', 'pending')
+    if (r.error) back(path, 'error', `Rule version ${version} saved but could not be activated: ${friendly(r.error.message)}`)
+    back(path, 'ok', `Rule version ${version} saved and active. Approval is not required for it. It applies to settlements calculated from now on.`)
+  }
   back(path, 'ok', `Rule version ${version} proposed. A second person with approval rights must approve it before it applies.`)
 }
 

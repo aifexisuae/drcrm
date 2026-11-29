@@ -1,6 +1,6 @@
 'use server'
 import { z } from 'zod'
-import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -22,8 +22,19 @@ export async function createPack(slug: string, fd: FormData) {
   const version = (last?.version ?? 0) + 1
   const config: Record<string, unknown> = { reference: p.data.reference }
   if (p.data.max_percentage) config.max_percentage = p.data.max_percentage
-  const { error } = await sb.from('country_rule_packs').insert({ org_id: org.id, country, version, config, note: p.data.note ?? null })
+  const { data: made, error } = await sb.from('country_rule_packs').insert({ org_id: org.id, country, version, config, note: p.data.note ?? null }).select('id').single()
   if (error) back(path, 'error', friendly(error.message))
+  if (made && !(await needsApproval(sb, org.id, 'pack', made.id))) {
+    // Approval is not required: retire the country's current pack and approve this one now.
+    const { data: old } = await sb.from('country_rule_packs').select('id').eq('org_id', org.id).eq('country', country).eq('status', 'approved')
+    for (const o of old ?? []) await sb.from('country_rule_packs').update({ status: 'retired' }).eq('id', o.id).eq('org_id', org.id)
+    const r = await sb.from('country_rule_packs').update({ status: 'approved' }).eq('id', made.id).eq('org_id', org.id).eq('status', 'draft')
+    if (r.error) {
+      for (const o of old ?? []) await sb.from('country_rule_packs').update({ status: 'approved' }).eq('id', o.id).eq('org_id', org.id)
+      back(path, 'error', `Rule pack ${country} v${version} saved as a draft but could not be approved: ${friendly(r.error.message)}`)
+    }
+    back(path, 'ok', `Rule pack ${country} v${version} saved and approved. Approval is not required for it.`)
+  }
   back(path, 'ok', `Rule pack ${country} v${version} saved as a draft. Someone with compliance approval rights must approve it.`)
 }
 
