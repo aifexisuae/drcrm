@@ -256,6 +256,16 @@ export async function recordPayment(slug: string, fd: FormData) {
 }
 
 // ---- manual adjustments (draft only) ----
+/** Re-figures other deductions and payable from the approved adjustments. The caller has already been through the permission checks. */
+async function refigurePayable(settlementId: string) {
+  const admin = supabaseAdmin()
+  const { data: adj } = await admin.from('manual_adjustments').select('amount').eq('settlement_id', settlementId).eq('status', 'approved')
+  const other = Math.round((adj ?? []).reduce((a, x) => a + Number(x.amount), 0) * 100) / 100
+  const { data: cur } = await admin.from('settlements').select('entitlement,advances_applied').eq('id', settlementId).single()
+  const payable = Math.round((Number(cur!.entitlement) - Number(cur!.advances_applied) - other) * 100) / 100
+  return admin.from('settlements').update({ other_deductions: other, payable }).eq('id', settlementId).eq('status', 'draft')
+}
+
 const Adj = z.object({ id: Id, amount: z.coerce.number().refine(n => n !== 0 && Math.abs(n) < 1e9), reason: z.string().min(5).max(400) })
 export async function proposeAdjustment(slug: string, fd: FormData) {
   const { sb, org } = await loadOrg(slug, list(slug))
@@ -269,8 +279,17 @@ export async function proposeAdjustment(slug: string, fd: FormData) {
   if (!s || s.status !== 'draft') back(path, 'error', 'Adjustments can only be proposed while the settlement is a draft.')
   let evidence: string
   try { evidence = await storeEvidence(org.id, `adj/${p.data.id}`, file) } catch (e) { back(path, 'error', (e as Error).message) }
-  const { error } = await sb.from('manual_adjustments').insert({ org_id: org.id, settlement_id: p.data.id, amount: p.data.amount, reason: p.data.reason, evidence_path: evidence })
+  const { data: made, error } = await sb.from('manual_adjustments').insert({ org_id: org.id, settlement_id: p.data.id, amount: p.data.amount, reason: p.data.reason, evidence_path: evidence }).select('id').single()
   if (error) back(path, 'error', friendly(error.message))
+  // Not ticked (or under its threshold) in Approval workflow: the adjustment counts at once.
+  if (!(await needsApproval(sb, org.id, 'adjustment', made.id))) {
+    const ok = await sb.from('manual_adjustments').update({ status: 'approved' }).eq('id', made.id).eq('org_id', org.id).eq('status', 'pending')
+    if (!ok.error) {
+      const r = await refigurePayable(p.data.id)
+      if (r.error) back(path, 'error', friendly(r.error.message))
+      back(path, 'ok', 'Adjustment saved. Approval is not required for it, so it is included in the payable amount.')
+    }
+  }
   back(path, 'ok', 'Adjustment proposed. A different person with approval rights must approve it before it counts.')
 }
 
@@ -294,12 +313,7 @@ export async function decideAdjustment(slug: string, fd: FormData) {
   if (!count) back(path, 'error', 'Not permitted, already decided, or not found.')
   if (p.data.decision === 'approved') {
     // The approver may not hold the calculate permission, so re-figure with the service role after the permission check above.
-    const admin = supabaseAdmin()
-    const { data: adj } = await admin.from('manual_adjustments').select('amount').eq('settlement_id', p.data.settlement_id).eq('status', 'approved')
-    const other = Math.round((adj ?? []).reduce((a, x) => a + Number(x.amount), 0) * 100) / 100
-    const { data: cur } = await admin.from('settlements').select('entitlement,advances_applied').eq('id', p.data.settlement_id).single()
-    const payable = Math.round((Number(cur!.entitlement) - Number(cur!.advances_applied) - other) * 100) / 100
-    const { error: e2 } = await admin.from('settlements').update({ other_deductions: other, payable }).eq('id', p.data.settlement_id).eq('status', 'draft')
+    const { error: e2 } = await refigurePayable(p.data.settlement_id)
     if (e2) back(path, 'error', friendly(e2.message))
   }
   back(path, 'ok', p.data.decision === 'approved' ? 'Adjustment approved and included in the payable amount.' : 'Adjustment rejected.')

@@ -1,4 +1,5 @@
 import 'server-only'
+import { loadSettings } from '@/lib/workflow'
 import type { OrgCtx } from '@/lib/auth'
 import { normalizeName } from '@/lib/forms'
 import { readTable, kindOf } from '@/lib/statements/read'
@@ -254,7 +255,14 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
         have.add(k)
         good.push({ row, rec: { org_id: org.id, doctor_id: d, pharmacy_id: p, product_id: prod, valid_from: day, note: v.note || null } })
       }
-      if (!dry) created = (await insertChunks(good.map(g => g.rec), 'doctor_pharmacy_map', ctx, i => good[i].row, errors)).length
+      if (!dry) {
+        const made = await insertChunks(good.map(g => g.rec), 'doctor_pharmacy_map', ctx, i => good[i].row, errors)
+        created = made.length
+        // When Approval workflow does not require mappings to be approved, they take effect now instead of waiting as proposed.
+        if (made.length && !(await loadSettings(ctx.sb, org.id)).mapping.enabled) {
+          for (let s0 = 0; s0 < made.length; s0 += 200) await ctx.sb.from('doctor_pharmacy_map').update({ status: 'approved' }).eq('org_id', org.id).eq('status', 'proposed').in('id', made.slice(s0, s0 + 200).map(m => m.id))
+        }
+      }
       else created = good.length
     }
   }
