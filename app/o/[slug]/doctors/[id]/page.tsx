@@ -1,7 +1,8 @@
 import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { loadOrg, can, requirePerm } from '@/lib/auth'
+import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { updateDoctor } from '../actions'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, money, today } from '@/lib/format'
 import { Avatar, Tag, Who } from '@/components/ui'
@@ -18,12 +19,13 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 export default async function DoctorLedger({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
   const q = await searchParams
+  const f = flash(q)
   const ctx = await loadOrg(slug, `/o/${slug}/doctors/${id}`)
   requirePerm(ctx, 'doctors.view')
   const { sb, org } = ctx
   const cur = String(org.reporting_currency)
   // Row-level security already limits an ASM or MR to their own doctors, so an unassigned doctor is simply not found.
-  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,scheme,country,mr_user_id,asm_user_id,active').eq('id', id).eq('org_id', org.id).maybeSingle()
+  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,scheme,country,mr_user_id,asm_user_id,active,cleared_till').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!doc) notFound()
 
   const [commits, maps, phs, advs, sets, team] = await Promise.all([
@@ -78,6 +80,25 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           </div>
         </div>
       </div>
+      {f.error && <div className="flash error" role="alert">{f.error}</div>}
+      {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
+      {can(ctx, 'doctors.manage') && (
+        <details className="add">
+          <summary className="btn">Edit doctor</summary>
+          <form className="card" action={updateDoctor.bind(null, slug)}>
+            <input type="hidden" name="id" value={doc.id} /><input type="hidden" name="from" value="detail" />
+            <div className="row">
+              <label className="lbl">Territory<input className="fld" name="territory" defaultValue={doc.territory ?? ''} /></label>
+              <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={doc.scheme ?? ''} placeholder="e.g. 10+2" /></label>
+              <label className="lbl">Medical representative<select className="fld" name="mr_user_id" defaultValue={doc.mr_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
+              <label className="lbl">Area sales manager<select className="fld" name="asm_user_id" defaultValue={doc.asm_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
+              <label className="lbl">Cleared till<input className="fld" type="date" name="cleared_till" defaultValue={doc.cleared_till ?? ''} /></label>
+              <label className="lbl">Status<select className="fld" name="active" defaultValue={String(doc.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>
+            </div>
+            <div className="row" style={{ marginTop: 14 }}><Submit className="btn pri auto">Save changes</Submit></div>
+          </form>
+        </details>
+      )}
       <p className="sub">Doctor ledger: every commitment version, pharmacy link, advance and settlement for this doctor, across all periods.</p>
 
       <div className="kpis sm">

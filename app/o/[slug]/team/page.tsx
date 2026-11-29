@@ -1,5 +1,6 @@
+import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { inviteUser, updateMember } from './actions'
+import { inviteUser } from './actions'
 import { Submit } from '@/components/Submit'
 
 export default async function Team({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -27,25 +28,16 @@ export default async function Team({ params, searchParams }: { params: Promise<{
         </form>
       )}
       <div className="card scroll"><table>
-        <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Territory</th>{manage && <th />}</tr></thead>
+        <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Territory</th></tr></thead>
         <tbody>
           {members?.map(m => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const pr = (m as any).profile
             return (
               <tr key={m.id}>
-                <td>{pr?.full_name ? `${pr.full_name} · ` : ''}{pr?.email ?? m.user_id}</td>
-                {manage ? (
-                  <td colSpan={2}>
-                    <form className="row" action={updateMember.bind(null, slug)}>
-                      <input type="hidden" name="id" value={m.id} />
-                      <select className="fld" name="role_id" defaultValue={m.role_id} aria-label="Role">{roles?.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-                      <select className="fld" name="status" defaultValue={m.status} aria-label="Status"><option value="active">active</option><option value="invited">invited</option><option value="disabled">disabled</option></select>
-                      <Submit className="btn sm">Save</Submit>
-                    </form>
-                  </td>
-                ) : (<><td>{roles?.find(r => r.id === m.role_id)?.name}</td><td><span className="chip">{m.status}</span></td></>)}
-                <td>{m.territory ?? '—'}</td>{manage && <td />}
+                <td><Link href={`/o/${slug}/team/${m.id}`}>{pr?.full_name ? `${pr.full_name} · ` : ''}{pr?.email ?? m.user_id}</Link></td>
+                <td>{roles?.find(r => r.id === m.role_id)?.name}</td><td><span className={m.status === 'active' ? 'chip green' : 'chip'}>{m.status}</span></td>
+                <td>{m.territory ?? '—'}</td>
               </tr>
             )
           })}

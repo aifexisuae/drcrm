@@ -24,7 +24,8 @@ export async function inviteUser(slug: string, formData: FormData) {
 }
 
 export async function updateMember(slug: string, formData: FormData) {
-  const path = `/o/${slug}/team`
+  const id0 = String(formData.get('id') ?? '')
+  const path = formData.get('from') === 'detail' && /^[0-9a-f-]{36}$/.test(id0) ? `/o/${slug}/team/${id0}` : `/o/${slug}/team`
   const { sb, org } = await loadOrg(slug, path)
   const id = z.string().uuid().safeParse(formData.get('id'))
   const role = z.string().uuid().safeParse(formData.get('role_id'))

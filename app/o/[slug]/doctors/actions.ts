@@ -43,7 +43,8 @@ const Update = z.object({
 })
 
 export async function updateDoctor(slug: string, fd: FormData) {
-  const path = `/o/${slug}/doctors`
+  const id0 = String(fd.get('id') ?? '')
+  const path = fd.get('from') === 'detail' && /^[0-9a-f-]{36}$/.test(id0) ? `/o/${slug}/doctors/${id0}` : `/o/${slug}/doctors`
   const { sb, org } = await loadOrg(slug, path)
   const p = Update.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Invalid input.')

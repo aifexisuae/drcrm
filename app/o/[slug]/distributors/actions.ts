@@ -29,7 +29,8 @@ export async function createDistributor(slug: string, fd: FormData) {
 }
 
 export async function setDistributorActive(slug: string, fd: FormData) {
-  const path = `/o/${slug}/distributors`
+  const id0 = String(fd.get('id') ?? '')
+  const path = fd.get('from') === 'detail' && /^[0-9a-f-]{36}$/.test(id0) ? `/o/${slug}/distributors/${id0}` : `/o/${slug}/distributors`
   const { sb, org } = await loadOrg(slug, path)
   const p = z.object({ id: z.string().uuid(), active: z.enum(['true', 'false']) }).safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Invalid input.')
@@ -40,7 +41,8 @@ export async function setDistributorActive(slug: string, fd: FormData) {
 }
 
 export async function setDistributorAliases(slug: string, fd: FormData) {
-  const path = `/o/${slug}/distributors`
+  const id0 = String(fd.get('id') ?? '')
+  const path = fd.get('from') === 'detail' && /^[0-9a-f-]{36}$/.test(id0) ? `/o/${slug}/distributors/${id0}` : `/o/${slug}/distributors`
   const { sb, org } = await loadOrg(slug, path)
   const p = z.object({ id: z.string().uuid(), aliases: z.string().max(400).optional() }).safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Invalid input.')

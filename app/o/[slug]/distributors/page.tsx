@@ -1,7 +1,8 @@
+import Link from 'next/link'
 import { Avatar } from '@/components/ui'
 import { TableSearch } from '@/components/TableSearch'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { createDistributor, setDistributorActive, setDistributorAliases } from './actions'
+import { createDistributor } from './actions'
 import { Submit } from '@/components/Submit'
 
 export default async function Distributors({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -33,27 +34,13 @@ export default async function Distributors({ params, searchParams }: { params: P
       <div className="card listcard">
         {!rows?.length ? <div className="empty">No distributors yet.</div> : (
           <><TableSearch placeholder="Search distributor" /><div className="scroll"><table>
-            <thead><tr><th>Distributor</th><th>Country</th><th>Tax ID</th><th>Other names</th><th>Status</th>{manage && <th />}</tr></thead>
+            <thead><tr><th>Distributor</th><th>Country</th><th>Tax ID</th><th>Other names</th><th>Status</th></tr></thead>
             <tbody>
               {rows.map(d => (
                 <tr key={d.id}>
-                  <td><div className="ent"><Avatar name={d.name} /><div className="ent-n">{d.name}</div></div></td><td>{d.country}</td><td className="mono">{d.tax_id ? `${d.tax_id_type ?? ''} ${d.tax_id}` : '—'}</td>
-                  <td>{manage ? (
-                    <form action={setDistributorAliases.bind(null, slug)} style={{ display: 'flex', gap: 6 }}>
-                      <input type="hidden" name="id" value={d.id} />
-                      <input className="fld" name="aliases" defaultValue={(d.aliases ?? []).join('; ')} placeholder="names printed on statements" aria-label={`Other names for ${d.name}`} />
-                      <Submit className="btn sm">Save</Submit>
-                    </form>) : ((d.aliases ?? []).join('; ') || '—')}</td>
+                  <td><div className="ent"><Avatar name={d.name} /><div className="ent-n"><Link href={`/o/${slug}/distributors/${d.id}`}>{d.name}</Link></div></div></td><td>{d.country}</td><td className="mono">{d.tax_id ? `${d.tax_id_type ?? ''} ${d.tax_id}` : '—'}</td>
+                  <td>{(d.aliases ?? []).join('; ') || '—'}</td>
                   <td><span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'active' : 'inactive'}</span></td>
-                  {manage && (
-                    <td>
-                      <form action={setDistributorActive.bind(null, slug)}>
-                        <input type="hidden" name="id" value={d.id} />
-                        <input type="hidden" name="active" value={String(!d.active)} />
-                        <Submit className="btn sm">{d.active ? 'Deactivate' : 'Activate'}</Submit>
-                      </form>
-                    </td>
-                  )}
                 </tr>
               ))}
             </tbody>

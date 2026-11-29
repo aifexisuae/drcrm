@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
-import { createDoctor, updateDoctor } from './actions'
+import { createDoctor } from './actions'
 import { Avatar, Tag, Who, Stat, ICON, PinIcon } from '@/components/ui'
 import { pageAllWaves } from '@/lib/parallel'
 import { Submit } from '@/components/Submit'
@@ -13,22 +13,20 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   requirePerm(ctx, 'doctors.view')
   const manage = can(ctx, 'doctors.manage')
   const sp = await searchParams
-  const editId = manage && /^[0-9a-f-]{36}$/i.test(sp.edit ?? '') ? sp.edit : ''
   // One page at a time with the search done by the database; the totals are counted, not read row by row.
   const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
   const term = String(sp.q ?? '').trim().replace(/[%,()*\\]/g, ' ').slice(0, 80)
   const status = sp.status === 'active' || sp.status === 'inactive' ? sp.status : ''
-  const COLS = 'id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active,cleared_till'
+  const COLS = 'id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active'
   let dq = ctx.sb.from('doctors').select(COLS, { count: 'exact' }).eq('org_id', ctx.org.id)
   if (term) dq = dq.or(`name.ilike.%${term}%,code.ilike.%${term}%,territory.ilike.%${term}%,specialty.ilike.%${term}%`)
   if (status) dq = dq.eq('active', status === 'active')
-  const [{ data: docs, count: total }, { count: allCount }, { count: activeCount }, terr, team, edited] = await Promise.all([
+  const [{ data: docs, count: total }, { count: allCount }, { count: activeCount }, terr, team] = await Promise.all([
     dq.order('code').order('id').range(page * PAGE, page * PAGE + PAGE - 1),
     ctx.sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id),
     ctx.sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('active', true),
     pageAllWaves<{ territory: string | null }>((a, b) => ctx.sb.from('doctors').select('territory').eq('org_id', ctx.org.id).not('territory', 'is', null).order('id').range(a, b)),
     people(ctx),
-    editId ? ctx.sb.from('doctors').select(COLS).eq('org_id', ctx.org.id).eq('id', editId).maybeSingle() : Promise.resolve({ data: null }),
   ])
   const pages = Math.max(1, Math.ceil((total ?? 0) / PAGE))
   const link = (p: number) => `/o/${slug}/doctors?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}page=${p}`
@@ -69,25 +67,6 @@ export default async function Doctors({ params, searchParams }: { params: Promis
           </form>
         </details>
       )}
-      {editId && (() => {
-        const d = edited.data
-        if (!d) return null
-        return (
-          <form id="edit" className="card" action={updateDoctor.bind(null, slug)}>
-            <h2>Edit {d.name} <small className="mono">{d.code}</small></h2>
-            <input type="hidden" name="id" value={d.id} />
-            <div className="row">
-              <label className="lbl">Territory<input className="fld" name="territory" defaultValue={d.territory ?? ''} placeholder="territory" /></label>
-              <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={d.scheme ?? ''} placeholder="e.g. 10+2" /></label>
-              <label className="lbl">Medical representative{picker('mr_user_id', d.mr_user_id)}</label>
-              <label className="lbl">Area sales manager{picker('asm_user_id', d.asm_user_id)}</label>
-              <label className="lbl">Cleared till<input className="fld" type="date" name="cleared_till" defaultValue={d.cleared_till ?? ''} /></label>
-              <label className="lbl">Status<select className="fld" name="active" defaultValue={String(d.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>
-            </div>
-            <div className="row" style={{ marginTop: 14 }}><Submit className="btn pri auto">Save changes</Submit><Link className="btn" href={`/o/${slug}/doctors`}>Cancel</Link></div>
-          </form>
-        )
-      })()}
       <div className="card listcard">
         <form method="get" className="row" style={{ marginBottom: 12 }}>
           <input className="fld" name="q" defaultValue={term} placeholder="Search name, code, territory or specialty" aria-label="Search doctors" />
@@ -99,7 +78,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
           <>
             <div className="scroll">
               <table>
-                <thead><tr><th>Doctor</th><th>Territory</th><th>Scheme</th><th>MR</th><th>ASM</th><th>Status</th>{manage && <th />}</tr></thead>
+                <thead><tr><th>Doctor</th><th>Territory</th><th>Scheme</th><th>MR</th><th>ASM</th><th>Status</th></tr></thead>
                 <tbody>
                   {docs.map(d => (
                     <tr key={d.id} data-status={d.active ? 'active' : 'inactive'}>
@@ -114,7 +93,6 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                       <td><Who label={d.mr_user_id ? nameOf(team, d.mr_user_id) : (d.mr_name || nameOf(team, null))} /></td>
                       <td><Who label={nameOf(team, d.asm_user_id)} /></td>
                       <td><span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'Active' : 'Inactive'}</span></td>
-                      {manage && <td className="act"><Link className="btn sm" scroll={false} href={`/o/${slug}/doctors?edit=${d.id}#edit`}>Edit</Link></td>}
                     </tr>
                   ))}
                 </tbody>
