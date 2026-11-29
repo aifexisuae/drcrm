@@ -1,7 +1,8 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { day, money, today } from '@/lib/format'
 import { priceOn } from '@/lib/statements/stocksale'
-import { createProduct, addPrice, setProductActive } from './actions'
+import Link from 'next/link'
+import { createProduct } from './actions'
 import { Submit } from '@/components/Submit'
 import { TableSearch } from '@/components/TableSearch'
 
@@ -49,39 +50,19 @@ export default async function Products({ params, searchParams }: { params: Promi
         {!prods?.length ? <div className="empty">No products yet.{manage ? ' Add one above or import a price list.' : ''}</div> : (<>
           <TableSearch placeholder="Search product, code, pack or alias" statuses={['active', 'inactive']} />
           <table>
-            <thead><tr><th>Product</th><th>Pack</th><th>NRV</th><th>PTR</th><th>In force from</th><th>Status</th>{manage && <th />}</tr></thead>
+            <thead><tr><th>Product</th><th>Pack</th><th>NRV</th><th>PTR</th><th>In force from</th><th>Status</th></tr></thead>
             <tbody>
               {prods.map(p => {
                 const cp = priceOn(pr, p.id, t)
                 const count = pr.filter(x => x.product_id === p.id).length
                 return (
                   <tr key={p.id} data-status={p.active ? 'active' : 'inactive'}>
-                    <td><b>{p.name}</b><br /><small className="mono">{p.code}</small>{(p.aliases ?? []).length ? <><br /><small>{(p.aliases as string[]).join('; ')}</small></> : null}</td>
+                    <td><Link href={`/o/${slug}/products/${p.id}`}><b>{p.name}</b></Link><br /><small className="mono">{p.code}</small>{(p.aliases ?? []).length ? <><br /><small>{(p.aliases as string[]).join('; ')}</small></> : null}</td>
                     <td>{p.pack ?? <span className="muted">—</span>}</td>
                     <td>{cp ? money(cp.nrv, cur) : <span className="muted">no price yet</span>}</td>
                     <td>{cp ? money(cp.ptr, cur) : <span className="muted">—</span>}</td>
                     <td>{cp ? (cp.valid_from === '2000-01-01' ? 'always' : day(cp.valid_from)) : '—'}{count > 1 ? <><br /><small>{count} versions</small></> : null}</td>
                     <td><span className={p.active ? 'chip green' : 'chip'}>{p.active ? 'Active' : 'Inactive'}</span></td>
-                    {manage && (
-                      <td className="act">
-                        <details className="edit">
-                          <summary className="btn sm">Change</summary>
-                          <div className="pane">
-                            <form action={addPrice.bind(null, slug)}>
-                              <input type="hidden" name="product_id" value={p.id} />
-                              <label className="lbl">New price valid from<input className="fld" name="valid_from" type="date" required /></label>
-                              <label className="lbl">NRV<input className="fld" name="nrv" type="number" step="0.01" min="0" required /></label>
-                              <label className="lbl">PTR<input className="fld" name="ptr" type="number" step="0.01" min="0" required /></label>
-                              <Submit className="btn pri sm">Add price version</Submit>
-                            </form>
-                            <form action={setProductActive.bind(null, slug)} style={{ marginTop: 10 }}>
-                              <input type="hidden" name="id" value={p.id} /><input type="hidden" name="active" value={String(!p.active)} />
-                              <Submit className="btn sm">{p.active ? 'Deactivate' : 'Activate'}</Submit>
-                            </form>
-                          </div>
-                        </details>
-                      </td>
-                    )}
                   </tr>
                 )
               })}

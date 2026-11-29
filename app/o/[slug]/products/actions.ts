@@ -31,10 +31,16 @@ export async function createProduct(slug: string, fd: FormData) {
   back(path, 'ok', `Product ${p.data.name} added (${code}).`)
 }
 
+// Come back to the product's own page when the change was made there.
+function returnPath(slug: string, fd: FormData, fallback: string) {
+  const id = String(fd.get('product_id') ?? fd.get('id') ?? '')
+  return fd.get('from') === 'detail' && /^[0-9a-f-]{36}$/.test(id) ? `${fallback}/${id}` : fallback
+}
+
 const Price = z.object({ product_id: z.string().uuid(), valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), nrv: z.coerce.number().min(0), ptr: z.coerce.number().min(0) })
 
 export async function addPrice(slug: string, fd: FormData) {
-  const path = `/o/${slug}/products`
+  const path = returnPath(slug, fd, `/o/${slug}/products`)
   const { sb, org } = await loadOrg(slug, path)
   const p = Price.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Enter the date, NRV and PTR.')
@@ -45,7 +51,7 @@ export async function addPrice(slug: string, fd: FormData) {
 }
 
 export async function setProductActive(slug: string, fd: FormData) {
-  const path = `/o/${slug}/products`
+  const path = returnPath(slug, fd, `/o/${slug}/products`)
   const { sb, org } = await loadOrg(slug, path)
   const id = String(fd.get('id') ?? ''), active = fd.get('active') === 'true'
   if (!/^[0-9a-f-]{36}$/.test(id)) back(path, 'error', 'Unknown product.')
