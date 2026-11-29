@@ -17,6 +17,18 @@ const Propose = z.object({
   note: z.string().max(400).optional(),
 })
 
+type Cur = { id: string; doctor_id: string; start_date: string }
+/** A version has just become approved: mark the earlier approved versions of that doctor as replaced. */
+async function supersedeOlder(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId: string, cur: Cur) {
+  const { data: older } = await sb.from('commitments').select('id,start_date,end_date').eq('org_id', orgId).eq('doctor_id', cur.doctor_id).eq('status', 'approved').neq('id', cur.id)
+  const dayBefore = new Date(new Date(cur.start_date + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10)
+  for (const o of older ?? []) {
+    const patch: Record<string, string> = { status: 'superseded' }
+    if (dayBefore >= o.start_date && (!o.end_date || o.end_date > dayBefore)) patch.end_date = dayBefore
+    await sb.from('commitments').update(patch).eq('id', o.id).eq('org_id', orgId)
+  }
+}
+
 export async function proposeCommitment(slug: string, fd: FormData) {
   const path = `/o/${slug}/commitments`
   const { sb, org } = await loadOrg(slug, path)
@@ -68,7 +80,19 @@ export async function proposeCommitment(slug: string, fd: FormData) {
       else { made++; lastVersion = (latest.get(t.id) ?? 0) + 1 }
     }
   })
-  if (p.data.doctor_id) back(here, 'ok', `Version ${lastVersion} proposed. A second person with approval rights must approve it.`)
+  if (p.data.doctor_id) {
+    // Approval switched off for commitments in Workflow settings: the new version takes effect straight away, with nothing left to approve.
+    if (!(await loadSettings(sb, org.id)).commitment.enabled) {
+      const { data: mine } = await sb.from('commitments').select('id,doctor_id,start_date').eq('org_id', org.id).eq('doctor_id', p.data.doctor_id).eq('status', 'pending').order('version', { ascending: false }).limit(1).maybeSingle()
+      if (mine) {
+        const { error } = await sb.from('commitments').update({ status: 'approved' }).eq('id', mine.id).eq('org_id', org.id).eq('status', 'pending')
+        if (error) back(here, 'error', `Version ${lastVersion} was saved but could not take effect: ${friendly(error.message)}`)
+        await supersedeOlder(sb, org.id, mine)
+        back(here, 'ok', `Version ${lastVersion} saved and in force. Approval is switched off for commitments in Workflow settings.`)
+      }
+    }
+    back(here, 'ok', `Version ${lastVersion} proposed. It takes effect once it has been approved.`)
+  }
   back(path, made ? 'ok' : 'error', `${made} commitment${made === 1 ? '' : 's'} proposed for all active doctors.${failed.length ? ` ${failed.length} failed, ${failed.slice(0, 3).join('; ')}` : ' A second person with approval rights must approve them.'}`)
 }
 
@@ -87,14 +111,7 @@ export async function approveCommitment(slug: string, fd: FormData) {
   } catch (e) { back(path, 'error', (e as Error).message) }
   const { error } = await sb.from('commitments').update({ status: 'approved' }).eq('id', cur.id).eq('org_id', org.id).eq('status', 'pending')
   if (error) back(path, 'error', friendly(error.message, { 'check constraint': 'You proposed this commitment, so someone else must approve it.' }))
-  // The new version replaces earlier approved ones; close their period the day before this one starts.
-  const { data: older } = await sb.from('commitments').select('id,start_date,end_date').eq('org_id', org.id).eq('doctor_id', cur.doctor_id).eq('status', 'approved').neq('id', cur.id)
-  const dayBefore = new Date(new Date(cur.start_date + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10)
-  for (const o of older ?? []) {
-    const patch: Record<string, string> = { status: 'superseded' }
-    if (dayBefore >= o.start_date && (!o.end_date || o.end_date > dayBefore)) patch.end_date = dayBefore
-    await sb.from('commitments').update(patch).eq('id', o.id).eq('org_id', org.id)
-  }
+  await supersedeOlder(sb, org.id, cur)
   back(path, 'ok', 'Commitment approved. Earlier versions for this doctor are now superseded.')
 }
 

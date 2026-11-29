@@ -5,6 +5,7 @@ import { people, nameOf } from '@/lib/members'
 import { chipClass } from '@/lib/format'
 import { proposeCommitment, approveCommitment, approveAllCommitments, withdrawCommitment, openCommitmentDocument } from './actions'
 import { Submit } from '@/components/Submit'
+import { loadSettings, maySelfApprove } from '@/lib/workflow'
 import { LocalTime } from '@/components/LocalTime'
 import { CommitmentPicker } from '@/components/CommitmentPicker'
 
@@ -24,13 +25,15 @@ export default async function Commitments({ params, searchParams }: { params: Pr
   const sel = /^[0-9a-f-]{36}$/i.test(sp.doctor ?? '') ? sp.doctor : ''
   const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
   const COLS = 'id,doctor_id,percentage,version,status,note,document_path,created_by,approved_by,approved_at,created_at'
+  const wf = (await loadSettings(ctx.sb, ctx.org.id)).commitment
+  const selfOk = maySelfApprove(wf)   // approval switched off, or the maker may approve their own
   const [{ data: rows, count }, { data: docs }, { data: rule }, team, { count: ready }, hist] = await Promise.all([
     // The list shows each doctor's current commitment and any change waiting for approval; earlier versions are in the history panel.
     ctx.sb.from('commitments').select(COLS, { count: 'exact' }).eq('org_id', ctx.org.id).neq('status', 'superseded').order('created_at', { ascending: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1),
     pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
     ctx.sb.from('rule_versions').select('business_base,taxes_included,credit_notes_deducted').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
     people(ctx),
-    ctx.sb.from('commitments').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', 'pending').neq('created_by', ctx.user.id),
+    (selfOk ? ctx.sb.from('commitments').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', 'pending') : ctx.sb.from('commitments').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', 'pending').neq('created_by', ctx.user.id)),
     sel ? ctx.sb.from('commitments').select(COLS).eq('org_id', ctx.org.id).eq('doctor_id', sel).order('version', { ascending: false }) : Promise.resolve({ data: null }),
   ])
   const total = count ?? rows?.length ?? 0, pages = Math.max(1, Math.ceil(total / PAGE))
@@ -50,7 +53,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
   return (
     <main>
       <h1>Commitments</h1>
-      <p className="sub">The agreed percentage for each doctor. It stays in force until it is changed. Every change is a new version, a second person must approve it, and the full history is kept.</p>
+      <p className="sub">The agreed percentage for each doctor. It stays in force until it is changed. Every change is a new version and the full history is kept.{wf.enabled ? ' A change takes effect once it has been approved.' : ' Approval is switched off for commitments, so a change takes effect as soon as it is saved.'}</p>
       {rule && <p className="sub">Business base for calculations: <b>{rule.business_base}</b> sales{rule.credit_notes_deducted ? ', credit notes deducted' : ''}{rule.taxes_included ? ', taxes included' : ', taxes excluded'}.</p>}
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
@@ -86,7 +89,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
           )}
           {approve && (() => { const n = ready ?? 0; return n > 0 && (
             <form className="card" action={approveAllCommitments.bind(null, slug)}>
-              <div className="row"><p style={{ margin: 0 }}><b>{n}</b> pending change{n === 1 ? '' : 's'} proposed by others {n === 1 ? 'is' : 'are'} ready to approve.</p><Submit className="btn pri auto">Approve all {n}</Submit></div>
+              <div className="row"><p style={{ margin: 0 }}><b>{n}</b> pending change{n === 1 ? '' : 's'}{selfOk ? '' : ' proposed by others'} {n === 1 ? 'is' : 'are'} ready to approve.</p><Submit className="btn pri auto">Approve all {n}</Submit></div>
             </form>) })()}
           <div className="card scroll">
             <h2>All doctors</h2>
@@ -145,7 +148,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
                       {v.document_path && <form action={openCommitmentDocument.bind(null, slug)} style={{ marginTop: 4 }}>{act(v.id)}<Submit className="btn sm">Open document</Submit></form>}
                       {v.status === 'pending' && (
                         <div className="row" style={{ marginTop: 8 }}>
-                          {approve && (v.created_by === ctx.user.id
+                          {approve && (v.created_by === ctx.user.id && !selfOk
                             ? <small>You proposed this, so someone else must approve.</small>
                             : <form action={approveCommitment.bind(null, slug)}>{act(v.id)}<Submit className="btn sm pri">Approve</Submit></form>)}
                           {(manage || approve) && <form action={withdrawCommitment.bind(null, slug)}>{act(v.id)}<Submit className="btn sm danger">Withdraw</Submit></form>}
