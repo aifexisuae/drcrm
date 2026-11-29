@@ -9,11 +9,11 @@ import { storeEvidence } from '@/lib/evidence'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
 const Date_ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+/** A commitment has no dates of its own: it is a percentage per doctor that stays until changed. The database still stores a start date, so every version carries this fixed early one. The history is kept by the version number, who proposed and approved it, and when. */
+const SINCE_ALWAYS = '2000-01-01'
 const Propose = z.object({
   doctor_id: z.string().uuid().optional(),
   percentage: z.coerce.number().gt(0).lte(100),
-  start_date: Date_,
-  end_date: Date_.optional(),
   note: z.string().max(400).optional(),
 })
 
@@ -21,7 +21,7 @@ export async function proposeCommitment(slug: string, fd: FormData) {
   const path = `/o/${slug}/commitments`
   const { sb, org } = await loadOrg(slug, path)
   const p = Propose.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Enter a percentage between 0 and 100, and a start date.')
+  if (!p.success) back(path, 'error', 'Enter a percentage between 0 and 100.')
   try { await assertPerm(sb, org.id, 'commitments.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   // Doctor left blank = every active doctor you can see.
   let targets: { id: string; code: string }[]
@@ -45,7 +45,7 @@ export async function proposeCommitment(slug: string, fd: FormData) {
     for (const r of data ?? []) latest.set(r.doctor_id, Math.max(latest.get(r.doctor_id) ?? 0, r.version))
   })
   const mk = (t: { id: string }) => ({
-    org_id: org.id, doctor_id: t.id, percentage: p.data.percentage, start_date: p.data.start_date,
+    org_id: org.id, doctor_id: t.id, percentage: p.data.percentage, start_date: SINCE_ALWAYS,
     end_date: null, version: (latest.get(t.id) ?? 0) + 1,   // open-ended: stays in force until a newer version replaces it
     note: p.data.note ?? null, document_path,
   })

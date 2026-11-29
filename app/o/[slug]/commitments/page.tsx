@@ -19,7 +19,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
   const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
   const [{ data: rows, count }, { data: docs }, { data: rule }, team, { count: ready }] = await Promise.all([
     // One page at a time: this screen used to carry every commitment ever made, each with its own buttons.
-    ctx.sb.from('commitments').select('id,doctor_id,percentage,start_date,end_date,version,status,note,document_path,created_by,approved_by', { count: 'exact' }).eq('org_id', ctx.org.id).order('created_at', { ascending: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1),
+    ctx.sb.from('commitments').select('id,doctor_id,percentage,start_date,end_date,version,status,note,document_path,created_by,approved_by,created_at', { count: 'exact' }).eq('org_id', ctx.org.id).order('created_at', { ascending: false }).order('id').range(page * PAGE, page * PAGE + PAGE - 1),
     pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
     ctx.sb.from('rule_versions').select('business_base,taxes_included,credit_notes_deducted').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
     people(ctx),
@@ -37,7 +37,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
       {manage && (
         <form id="propose" className="card" action={proposeCommitment.bind(null, slug)}>
           <h2>Propose a commitment, or change a percentage</h2>
-          <p className="sub" style={{ marginTop: 0 }}>A commitment stays in force until it is changed. To change a percentage, propose the new one from the date it should apply. It becomes the next version once approved, and the earlier version is kept on record.</p>
+          <p className="sub" style={{ marginTop: 0 }}>A commitment has no start or end date: it stays in force until it is changed. To change a percentage, propose the new one. Once approved it becomes the next version, and every earlier version stays here as history.</p>
           <div className="row">
             <label className="lbl">Doctor
               <select className="fld" name="doctor_id" defaultValue={/^[0-9a-f-]{36}$/i.test(sp.doctor ?? '') ? sp.doctor : ''}>
@@ -46,7 +46,6 @@ export default async function Commitments({ params, searchParams }: { params: Pr
               </select>
             </label>
             <label className="lbl">Percentage (%)<input className="fld" name="percentage" type="number" step="0.001" min="0.001" max="100" required /></label>
-            <label className="lbl">Effective from<input className="fld" type="date" name="start_date" defaultValue={today()} required /></label>
           </div>
           <div className="row" style={{ marginTop: 14 }}>
             <label className="lbl">Note<input className="fld" name="note" placeholder="reference to the agreement, optional" /></label>
@@ -62,13 +61,13 @@ export default async function Commitments({ params, searchParams }: { params: Pr
       <div className="card scroll">
         {!rows?.length ? <div className="empty">No commitments yet.</div> : (
           <table>
-            <thead><tr><th>Doctor</th><th>Ver.</th><th>%</th><th>From</th><th>To</th><th>Status</th><th>Proposed by</th><th>Approved by</th><th /></tr></thead>
+            <thead><tr><th>Doctor</th><th>Ver.</th><th>%</th><th>Proposed on</th><th>Status</th><th>Proposed by</th><th>Approved by</th><th /></tr></thead>
             <tbody>
               {rows.map(c => (
                 <tr key={c.id}>
                   <td>{docName(c.doctor_id)}{c.note ? <><br /><small>{c.note}</small></> : null}
                     {c.document_path && <form action={openCommitmentDocument.bind(null, slug)} style={{ marginTop: 4 }}><input type="hidden" name="id" value={c.id} /><Submit className="btn sm">Open document</Submit></form>}</td>
-                  <td>v{c.version}</td><td>{Number(c.percentage)}%</td><td>{day(c.start_date)}</td><td>{c.end_date ? day(c.end_date) : c.status === 'superseded' ? <span className="muted">replaced</span> : <span className="chip blue">until changed</span>}</td>
+                  <td>v{c.version}</td><td>{Number(c.percentage)}%</td><td>{day(c.created_at.slice(0, 10))}</td>
                   <td><span className={chipClass(c.status)}>{c.status}</span></td>
                   <td>{nameOf(team, c.created_by)}</td><td>{nameOf(team, c.approved_by)}</td>
                   <td>

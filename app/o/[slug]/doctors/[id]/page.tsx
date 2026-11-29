@@ -27,7 +27,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
   if (!doc) notFound()
 
   const [commits, maps, phs, advs, sets, team] = await Promise.all([
-    can(ctx, 'commitments.view') ? sb.from('commitments').select('id,percentage,start_date,end_date,version,status,note,created_by,approved_by').eq('org_id', org.id).eq('doctor_id', id).order('version', { ascending: false }) : Promise.resolve({ data: null }),
+    can(ctx, 'commitments.view') ? sb.from('commitments').select('id,percentage,start_date,end_date,version,status,note,created_by,approved_by,created_at').eq('org_id', org.id).eq('doctor_id', id).order('version', { ascending: false }) : Promise.resolve({ data: null }),
     can(ctx, 'pharmacies.view') ? sb.from('doctor_pharmacy_map').select('id,pharmacy_id,status,valid_from,valid_to,approved_by').eq('org_id', org.id).eq('doctor_id', id).order('valid_from', { ascending: false }) : Promise.resolve({ data: null }),
     can(ctx, 'pharmacies.view') ? pageAllWaves<any>((a, b) => sb.from('pharmacies').select('id,registered_name,code').eq('org_id', org.id).order('id').range(a, b)).then(data => ({ data })) : Promise.resolve({ data: null }),
     can(ctx, 'advances.view') ? sb.from('advances').select('id,amount,currency,paid_on,mode,reference,status').eq('org_id', org.id).eq('doctor_id', id).order('paid_on') : Promise.resolve({ data: null }),
@@ -148,10 +148,10 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           <h2>Commitment history</h2>
           {!commits.data.length ? <div className="empty">No commitments yet.</div> : (
             <table>
-              <thead><tr><th>Version</th><th>%</th><th>From</th><th>To</th><th>Status</th><th>Proposed by</th><th>Approved by</th></tr></thead>
+              <thead><tr><th>Version</th><th>%</th><th>Proposed on</th><th>Status</th><th>Proposed by</th><th>Approved by</th></tr></thead>
               <tbody>
                 {commits.data.map(c => (
-                  <tr key={c.id}><td>v{c.version}{c.note ? <><br /><small>{c.note}</small></> : null}</td><td>{n(c.percentage)}%</td><td>{day(c.start_date)}</td><td>{day(c.end_date)}</td>
+                  <tr key={c.id}><td>v{c.version}{c.note ? <><br /><small>{c.note}</small></> : null}</td><td>{n(c.percentage)}%</td><td>{day(c.created_at.slice(0, 10))}</td>
                     <td><span className={chipClass(c.status)}>{c.status}</span></td><td>{nameOf(team, c.created_by)}</td><td>{nameOf(team, c.approved_by)}</td></tr>
                 ))}
               </tbody>
