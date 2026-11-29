@@ -1,7 +1,7 @@
 'use server'
 import { z } from 'zod'
 import { pageAllWaves } from '@/lib/parallel'
-import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
+import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
@@ -107,6 +107,15 @@ export async function recalculate(slug: string, fd: FormData) {
   back(path, 'ok', 'Recalculated with the latest approved data.')
 }
 
+/** A verified settlement whose approval step is not ticked in Approval workflow goes straight to approved. If the person lacks the approve right, or a gate refuses, it simply stays verified for someone else. */
+async function autoApprove(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId: string, id: string) {
+  const { data: s } = await sb.from('settlements').select('status').eq('id', id).eq('org_id', orgId).maybeSingle()
+  if (s?.status !== 'verified') return false
+  if (await needsApproval(sb, orgId, 'settlement', id)) return false
+  const { error, count } = await sb.from('settlements').update({ status: 'approved' }, { count: 'exact' }).eq('id', id).eq('org_id', orgId).eq('status', 'verified')
+  return !error && !!count
+}
+
 export async function submitSettlement(slug: string, fd: FormData) {
   const { sb, org } = await loadOrg(slug, list(slug))
   const id = Id.safeParse(fd.get('id'))
@@ -116,10 +125,17 @@ export async function submitSettlement(slug: string, fd: FormData) {
   if (!s || s.status !== 'draft') back(path, 'error', 'Only a draft can be submitted.')
   if (Number(s.payable) < 0) back(path, 'error', 'The payable amount is negative. Review the adjustments first.')
   const { data: d } = await sb.from('doctors').select('mr_user_id,asm_user_id').eq('id', s.doctor_id).maybeSingle()
-  if (!d?.mr_user_id || !d?.asm_user_id) back(path, 'error', 'This doctor needs both an MR and an ASM assigned (Doctors screen) so the business can be verified.')
+  const wf = await loadSettings(sb, org.id)
+  const needMr = wf.mr.enabled, needAsm = wf.asm.enabled
+  if ((needMr && !d?.mr_user_id) || (needAsm && !d?.asm_user_id)) back(path, 'error', `This doctor needs ${needMr && needAsm ? 'both an MR and an ASM' : needMr ? 'an MR' : 'an ASM'} assigned (Doctors screen) so the business can be verified.`)
   const { error, count } = await sb.from('settlements').update({ status: 'pending_verification' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'draft')
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted or no longer a draft.')
+  const { data: after } = await sb.from('settlements').select('status').eq('id', id.data).eq('org_id', org.id).maybeSingle()
+  if (after?.status === 'verified') {
+    if (await autoApprove(sb, org.id, id.data)) back(path, 'ok', 'Submitted. No verification or approval is required, so it is approved. A third person must now authorise the payment.')
+    back(path, 'ok', 'Submitted. No verification is required, so it is verified and ready for approval.')
+  }
   back(path, 'ok', 'Submitted. The doctor’s MR and ASM have been asked to confirm the business.')
 }
 
@@ -165,6 +181,7 @@ export async function verifySettlement(slug: string, fd: FormData) {
   if (assigned !== user.id) back(path, 'error', `Only the doctor’s assigned ${p.data.step.toUpperCase()} can confirm this step.`)
   const { error } = await sb.from('settlement_approvals').insert({ org_id: org.id, settlement_id: p.data.id, step: p.data.step, decision: p.data.decision, user_id: user.id, comment: p.data.comment ?? null })
   if (error) back(path, 'error', friendly(error.message))
+  if (p.data.decision === 'approved' && await autoApprove(sb, org.id, p.data.id)) back(path, 'ok', 'Your confirmation is recorded. No further approval is required, so the settlement is approved.')
   back(path, 'ok', p.data.decision === 'approved' ? 'Your confirmation is recorded.' : 'Recorded. The settlement has been returned to draft with your comment.')
 }
 
