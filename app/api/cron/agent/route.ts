@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { runDue } from '@/lib/agent/run'
+import { reapStale, type AttemptDb } from '@/lib/statements/attempt'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -17,5 +18,8 @@ function authorised(req: Request) {
 /** Scheduler tick for the import agent. Called by Vercel Cron with `Authorization: Bearer $CRON_SECRET`; runs every enabled source that is due. */
 export async function GET(req: Request) {
   if (!authorised(req)) return new NextResponse('Unauthorized', { status: 401 })
-  return NextResponse.json(await runDue(supabaseAdmin()))
+  const admin = supabaseAdmin()
+  // Imports the host cut off (no heartbeat for 10 minutes) are closed here, so no statement stays "processing" for ever.
+  const closed = await reapStale(admin as unknown as AttemptDb, null).catch(() => 0)
+  return NextResponse.json({ ...(await runDue(admin)), staleAttemptsClosed: closed })
 }

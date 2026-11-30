@@ -9,7 +9,10 @@ import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
 import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
 import { normHeader } from '@/lib/statements/parse'
-import { extractStatement, downloadOriginal, convertPdf, clearExtraction, deleteStatement } from '../actions'
+import { extractStatement, downloadOriginal, convertPdf, clearExtraction, deleteStatement, retryStatement } from '../actions'
+import { reapStale, type AttemptDb } from '@/lib/statements/attempt'
+import { AutoRefresh } from '@/components/AutoRefresh'
+import { LocalTime } from '@/components/LocalTime'
 import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
 import { SalesTiles } from '@/components/SalesTiles'
@@ -28,14 +31,24 @@ export default async function StatementDetail({ params, searchParams }: { params
   const f = flash(await searchParams)
   const ctx = await loadOrg(slug, `/o/${slug}/statements/${id}`)
   requirePerm(ctx, 'statements.view')
+  // An import the host cut off is closed here, so the screen shows its outcome instead of "processing" for ever.
+  await reapStale(supabaseAdmin() as unknown as AttemptDb, ctx.org.id, id).catch(() => 0)
   const { data: file } = await ctx.sb.from('statement_files').select('*').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
   if (!file) notFound()
+  const { data: attempts } = await ctx.sb.from('statement_attempts').select('id,source,kind,triggered_by,trigger_label,status,started_at,finished_at,rows_published,exceptions_published,error,params').eq('org_id', ctx.org.id).eq('file_id', id).order('started_at', { ascending: false }).limit(20)
+  const whoIds = [...new Set((attempts ?? []).map(a => a.triggered_by).filter(Boolean))] as string[]
+  const { data: whoRows } = whoIds.length ? await ctx.sb.from('profiles').select('id,full_name,email').in('id', whoIds) : { data: [] as { id: string; full_name: string | null; email: string }[] }
+  const who: Record<string, string> = Object.fromEntries((whoRows ?? []).map(w => [w.id, w.full_name || w.email]))
+  const processing = file.status === 'processing'
+  const latest = attempts?.[0]
+  const canRetry = can(ctx, 'statements.upload') && (file.status === 'failed' || file.status === 'uploaded') && !file.row_count && !!latest && ['failed', 'abandoned'].includes(latest.status) && (latest.params as { headerIdx?: number } | null)?.headerIdx !== undefined
   const { data: dist } = await ctx.sb.from('distributors').select('name,statement_map').eq('id', file.distributor_id).maybeSingle()
   const cur = ctx.org.reporting_currency as string
   const extracted = (file.row_count ?? 0) > 0
   let ledger: Awaited<ReturnType<typeof salesTotals>> | null = null
+  let awaiting = 0   // value of the lines still waiting for a person (shown in the outcome line)
   const isPdf = kindOf(file.filename) === 'pdf'
-  const canExtract = can(ctx, 'statements.upload') && !extracted && !isPdf
+  const canExtract = can(ctx, 'statements.upload') && !extracted && !isPdf && !processing
 
   const stock = file.kind === 'stock_sale'
 
@@ -59,7 +72,7 @@ export default async function StatementDetail({ params, searchParams }: { params
     totals.matched = led.commissionable.lines + led.no_doctor.lines
     totals.floating = led.floating.lines
     totals.value = CATEGORIES_VALUE(led)
-    for (const x of open ?? []) { if (x.match_status === 'excluded') totals.excluded++; else totals.exception++; totals.value += Number(x.value) }
+    for (const x of open ?? []) { if (x.match_status === 'excluded') totals.excluded++; else { totals.exception++; awaiting += Number(x.value) } totals.value += Number(x.value) }
   }
   return (
     <main>
@@ -68,7 +81,27 @@ export default async function StatementDetail({ params, searchParams }: { params
       <p className="sub">{dist?.name} · {day(file.period_start)} to {day(file.period_end)} · <span className="mono">sha256 {String(file.sha256).slice(0, 12)}…</span></p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
-      {file.error && <div className="flash error" role="status">{file.error}</div>}
+      {processing && (
+        <div className="flash ok" role="status">
+          <b>Processing.</b> {latest ? <>Started <LocalTime ts={latest.started_at} />{latest.triggered_by && who[latest.triggered_by] ? <> by {who[latest.triggered_by]}</> : latest.trigger_label ? <> by {latest.trigger_label}</> : null}.</> : null} Nothing is shown in the ledger until it finishes; this page updates by itself. If it stops, it is closed after about 10 minutes and you can retry.
+          <AutoRefresh />
+        </div>
+      )}
+      {file.status === 'failed' && (
+        <div className="card" style={{ borderLeft: '4px solid var(--red, #c0392b)' }}>
+          <h2 style={{ marginTop: 0 }}>This import did not finish. Nothing was saved.</h2>
+          <p>{file.error || latest?.error || 'The import stopped before it finished.'}</p>
+          <p className="sub">The original file is kept, so you do not need to upload it again. {canRetry ? 'Retry repeats the last extraction with the same column choices.' : 'Choose the columns below and extract again.'}</p>
+          {canRetry && <form action={retryStatement.bind(null, slug, id)}><Submit className="btn pri">Retry this import</Submit></form>}
+        </div>
+      )}
+      {extracted && !processing && (
+        <div className={`flash ${totals.exception ? 'warn' : 'ok'}`} role="status">
+          <b>Import succeeded:</b> {file.row_count} line(s) saved.{' '}
+          {totals.exception ? <>{totals.exception} line(s) worth {money(awaiting, cur)} are waiting for review.</> : <>Nothing is waiting for review.</>}
+        </div>
+      )}
+      {file.error && file.status !== 'failed' && !processing && <div className="flash error" role="status">{file.error}</div>}
       <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
         <form action={downloadOriginal.bind(null, slug, id)}><Submit className="btn sm">Download original file</Submit></form>
         {can(ctx, 'statements.upload') && <form action={clearExtraction.bind(null, slug, id)}><Submit className="btn sm" title="Removes the extracted lines and your review draft so you can start again. Master data is not touched.">Clear imported data &amp; start again</Submit></form>}
@@ -132,6 +165,26 @@ export default async function StatementDetail({ params, searchParams }: { params
             {(file.row_count ?? 0) > lines.length && <p className="sub" style={{ marginTop: 12 }}>Showing the first {lines.length} of {file.row_count} lines.</p>}
           </div>
         </>
+      )}
+
+      {(attempts?.length ?? 0) > 0 && (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>Processing history</h2>
+          <div className="scroll"><table>
+            <thead><tr><th>Started</th><th>By</th><th>Type</th><th>Outcome</th><th className="num">Lines</th><th className="num">Review items</th><th>Note</th></tr></thead>
+            <tbody>{(attempts ?? []).map(a => (
+              <tr key={a.id}>
+                <td><LocalTime ts={a.started_at} /></td>
+                <td>{a.triggered_by && who[a.triggered_by] ? who[a.triggered_by] : a.trigger_label ?? a.source}<br /><small>{a.source}</small></td>
+                <td>{a.kind === 'retry' ? 'Retry of the same file' : 'First attempt'}</td>
+                <td><span className={a.status === 'succeeded' ? 'chip green' : a.status === 'processing' ? 'chip blue' : 'chip red'}>{a.status === 'abandoned' ? 'interrupted' : a.status}</span>{file.last_attempt_id === a.id ? <><br /><small>produced the current result</small></> : null}</td>
+                <td className="num">{a.rows_published ?? ''}</td>
+                <td className="num">{a.exceptions_published ?? ''}</td>
+                <td><small>{a.error ?? ''}</small></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </div>
       )}
     </main>
   )

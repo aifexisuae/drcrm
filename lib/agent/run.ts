@@ -171,7 +171,8 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
     const m = buildMapping({ stock: file.kind === 'stock_sale', basis: file.value_basis as SsBasis, rows: str, statementMap: dist?.statement_map })
     if (m.missing.length) return done('needs_review', `Columns not recognised: ${m.missing.join(', ')}. Confirm the columns on the statement screen.`)
     // Extract first, review after: a product that is not in the list is left out (kept as D), never a reason to refuse the file.
-    const args = { admin, db: admin, org, file, rows, headerIdx: m.headerIdx, map: m.map, ssMap: m.ssMap, order: m.order, skipUnknown: rule.autonomy === 'extract' }
+    const attempt = { source: (source.type === 'webhook' ? 'webhook' : source.type === 'local' ? 'upload' : 'agent') as 'webhook' | 'upload' | 'agent', userId: ctx.uploadedBy ?? null, label: source.name }
+    const args = { admin, db: admin, org, file, rows, headerIdx: m.headerIdx, map: m.map, ssMap: m.ssMap, order: m.order, skipUnknown: rule.autonomy === 'extract', attempt }
     const learn = rule.autonomy === 'extract' ? ('apply' as const) : ('suggest' as const)
     const dry = await extractFile({ ...args, dry: true, learnProducts: learn })
     if (dry.blocked) return done('needs_review', dry.blocked)
@@ -179,7 +180,8 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
     if (dry.counts.skipped > 0 || dry.counts.repeated > 0) return done('needs_review', `Not extracted automatically: ${dry.counts.skipped} unreadable row(s) and ${dry.counts.repeated} repeated row(s) need a person’s check.`, { counts: dry.counts })
     if (dry.counts.lines === 0) return done('needs_review', 'Nothing new to extract: every line was already imported from an earlier file.', { counts: dry.counts })
     const real = await extractFile({ ...args, learnProducts: learn })
-    if (!real.ok) { await trace.emit('extract', 'fail', real.message); return done('needs_review', real.message, { counts: real.counts }) }
+    if (real.inProgress) { await trace.emit('extract', 'warn', real.message); return done('staged', real.message, { attemptId: real.attemptId }) }
+    if (!real.ok) { await trace.emit('extract', 'fail', real.message); return done('needs_review', real.message, { counts: real.counts, attemptId: real.attemptId }) }
     await trace.emit('extract', 'ok', `${real.counts.lines} line(s)`, { lines: real.counts.lines })
     await trace.emit('match', real.counts.exception ? 'warn' : 'ok', `${real.counts.matched} matched, ${real.counts.exception} exception(s), ${real.counts.floating} floating`, { matched: real.counts.matched, exception: real.counts.exception, floating: real.counts.floating })
     const lrn = real.learned?.length ? `Learned ${real.learned.length} product name(s): ${real.learned.slice(0, 6).join(', ')}${real.learned.length > 6 ? ', …' : ''}.` : ''

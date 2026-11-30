@@ -8,6 +8,7 @@ import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, autoMap, detectHeaderRow, missingRequired, toSavedMap, type ColumnMap, type DateOrder, type Field } from '@/lib/statements/parse'
 import { BUCKET, extractFile, readPdfFile, storeStatement } from '@/lib/statements/pipeline'
 import { resetFiles } from '@/lib/statements/reset'
+import { reapStale, type AttemptDb } from '@/lib/statements/attempt'
 import { planSave } from '@/lib/statements/review-save'
 import { SS_LABEL, detectSsHeader, missingSs, type SsBasis, type SsField, type SsMap } from '@/lib/statements/stocksale'
 
@@ -41,7 +42,7 @@ const MapForm = z.object({ date_order: z.enum(['dmy', 'mdy', 'ymd']).default('dm
 
 export async function extractStatement(slug: string, fileId: string, fd: FormData) {
   const path = `/o/${slug}/statements/${fileId}`
-  const { sb, org } = await loadOrg(slug, path)
+  const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: file } = await sb.from('statement_files').select('*').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file) back(path, 'error', 'File not found.')
@@ -74,7 +75,7 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
   const headerIdx = Number(raw.header_row ?? (stock ? detectSsHeader(rows.map(r => r.map(String))) : detectHeaderRow(rows.map(r => r.map(String)))))
   if (!(headerIdx >= 0)) back(path, 'error', 'Could not find the header row.')
 
-  const r = await extractFile({ admin, db: sb, org: org as { id: string; reporting_currency: string }, file, rows, headerIdx, map, ssMap, order, skipUnknown: raw.skip_unknown === 'on' })
+  const r = await extractFile({ admin, db: sb, org: org as { id: string; reporting_currency: string }, file, rows, headerIdx, map, ssMap, order, skipUnknown: raw.skip_unknown === 'on', attempt: { source: 'manual', userId: user.id, label: null } })
   if (r.ok) {
     // Remember the confirmed columns for this distributor so next time they are applied automatically.
     const hdr = rows[headerIdx].map(String)
@@ -85,6 +86,31 @@ export async function extractStatement(slug: string, fileId: string, fd: FormDat
       : { ...toSavedMap(hdr, map, order), ...(old.ss ? { ss: old.ss } : {}) }
     await admin.from('distributors').update({ statement_map: next }).eq('id', file.distributor_id).eq('org_id', org.id)
   }
+  back(path, r.ok ? 'ok' : 'error', r.message)
+}
+
+/** Retries a failed or interrupted extraction on the same stored file, with the column choices of the last attempt. Nothing is uploaded again. */
+export async function retryStatement(slug: string, fileId: string) {
+  const path = `/o/${slug}/statements/${fileId}`
+  const { sb, org, user } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: file } = await sb.from('statement_files').select('*').eq('id', fileId).eq('org_id', org.id).maybeSingle()
+  if (!file) back(path, 'error', 'File not found.')
+  if (file.row_count) back(path, 'error', 'This file already has its result; there is nothing to retry.')
+  const admin = supabaseAdmin()
+  await reapStale(admin as unknown as AttemptDb, org.id, fileId)
+  const { data: last } = await sb.from('statement_attempts').select('status,params').eq('org_id', org.id).eq('file_id', fileId).order('started_at', { ascending: false }).limit(1).maybeSingle()
+  if (last?.status === 'processing') back(path, 'ok', 'This file is still being processed. This page will show the outcome.')
+  const prm = (last?.params ?? {}) as { map?: ColumnMap; ssMap?: SsMap; order?: DateOrder; headerIdx?: number; skipUnknown?: boolean; learnProducts?: 'apply' | 'suggest' }
+  if (!last || prm.headerIdx === undefined || !(prm.map || prm.ssMap)) back(path, 'error', 'There are no saved column choices for this file yet. Choose the columns below and extract.')
+  const dl = await admin.storage.from(BUCKET).download(file.storage_path)
+  if (dl.error || !dl.data) back(path, 'error', 'Could not read the stored file.')
+  let rows: unknown[][]
+  try { rows = await readTable(Buffer.from(await dl.data.arrayBuffer()), file.filename) } catch (e) { back(path, 'error', (e as Error).message) }
+  const r = await extractFile({
+    admin, db: sb, org: org as { id: string; reporting_currency: string }, file, rows, headerIdx: prm.headerIdx!, map: prm.map ?? {}, ssMap: prm.ssMap ?? {}, order: prm.order ?? 'dmy',
+    skipUnknown: !!prm.skipUnknown, learnProducts: prm.learnProducts, attempt: { source: 'manual', userId: user.id, label: 'retry' },
+  })
   back(path, r.ok ? 'ok' : 'error', r.message)
 }
 

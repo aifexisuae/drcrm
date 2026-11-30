@@ -15,6 +15,7 @@ import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/s
 import { collectUnknown, proposeAll, aliasesFor, describe } from '@/lib/statements/product-learn'
 import { buildProductIndex, SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
 import { kindOf } from '@/lib/statements/read'
+import { beginAttempt, failAttempt, stageAndPublish, type AttemptDb, type AttemptSource } from '@/lib/statements/attempt'
 
 // The statement pipeline, shared by the screens (a signed-in person, row-level security on `db`) and by the import agent
 // (no person, the service client on `db`). Callers decide WHO may do this; nothing here checks permissions.
@@ -199,24 +200,64 @@ export type ExtractResult = {
   leftOutProducts?: number
   /** Set when nothing was saved because something must be fixed first (unknown product, no price, no usable rows…). */
   blocked?: string
+  /** Another attempt is already processing this file (its id is in attemptId); nothing new was started. */
+  inProgress?: boolean
+  /** The file already has its result (published by attemptId); nothing was processed again. */
+  already?: boolean
+  /** The attempt this call belongs to (see statement_attempts). */
+  attemptId?: string
   counts: { lines: number; matched: number; exception: number; floating: number; skipped: number; repeated: number; alreadyImported: number }
   dry: boolean
 }
 const none = { lines: 0, matched: 0, exception: 0, floating: 0, skipped: 0, repeated: 0, alreadyImported: 0 }
 
-/** Reads the rows of a stored statement into statement_lines (and review items). With `dry` nothing is written: the same counts are returned so a caller can decide whether it is clean. */
-export async function extractFile(o: {
+export type ExtractArgs = {
   admin: SupabaseClient; db: SupabaseClient; org: Org; file: FileRow; rows: unknown[][]; headerIdx: number
   map: ColumnMap; ssMap: SsMap; order: DateOrder; dry?: boolean
   /** 'apply': names that clearly belong to a product (name and price agree) are tied to it automatically. 'suggest' (default): only suggested to a person. */
   learnProducts?: 'apply' | 'suggest'
   /** Leave out the rows of products that are not in the product list (and say so), instead of refusing the whole file. */
   skipUnknown?: boolean
-}): Promise<ExtractResult> {
-  const { admin, db, org, file, rows, headerIdx, map, ssMap, order } = o
+  /** Who or what is doing this, for the attempt history. Defaults to a person on the statement screen. */
+  attempt?: { source: AttemptSource; userId: string | null; label: string | null }
+}
+
+/**
+ * Reads the rows of a stored statement into statement_lines (and review items). With `dry` nothing is written: the same counts are returned so a caller can decide whether it is clean.
+ * A real run is an ATTEMPT: the rows are staged and then published in one database transaction, so people never see a partial result, a failure leaves any earlier result alone,
+ * a product name learned on the way is kept only if the import succeeds, and two runs at once give one result. The stored file is reused for a retry.
+ */
+export async function extractFile(o: ExtractArgs): Promise<ExtractResult> {
+  if (o.dry) return extractCore(o, null)
+  const adb = o.admin as unknown as AttemptDb
+  const info = o.attempt ?? { source: 'manual' as const, userId: null, label: null }
+  const params = { map: o.map, ssMap: o.ssMap, order: o.order, headerIdx: o.headerIdx, skipUnknown: !!o.skipUnknown, learnProducts: o.learnProducts ?? 'suggest' }
+  let b: Awaited<ReturnType<typeof beginAttempt>>
+  try { b = await beginAttempt(adb, { orgId: o.org.id, fileId: o.file.id, source: info.source, userId: info.userId, label: info.label, params }) }
+  catch (e) { return { ok: false, message: 'Could not start the import: ' + friendly((e as Error).message), counts: none, dry: false } }
+  if (b.state === 'already_running') {
+    return { ok: false, inProgress: true, attemptId: b.id, message: 'This file is already being processed' + (b.startedAt ? ` (started ${new Date(b.startedAt).toISOString().slice(11, 16)} UTC)` : '') + '. Open the statement to see the outcome; nothing was started twice.', counts: none, dry: false }
+  }
+  if (b.state === 'already_done') {
+    return { ok: false, already: true, attemptId: b.id ?? undefined, message: 'This file was already processed. The existing result is on the statement screen; nothing was imported twice.', counts: none, dry: false }
+  }
+  let r: ExtractResult
+  try { r = await extractCore(o, b.id) }
+  catch (e) {
+    const m = 'Import failed and nothing was saved: ' + friendly((e as Error).message) + ' You can retry; the stored file is reused.'
+    await failAttempt(adb, b.id, m)
+    return { ok: false, message: m, counts: none, dry: false, attemptId: b.id }
+  }
+  if (!r.ok) await failAttempt(adb, b.id, r.message)
+  return { ...r, attemptId: b.id }
+}
+
+async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<ExtractResult> {
+  const { admin, org, file, rows, headerIdx, map, ssMap, order } = o
   const dry = !!o.dry
   const stock = file.kind === 'stock_sale'
   const learned: string[] = []
+  const aliasWrites: { product_id: string; add: string[] }[] = []   // applied together with the rows, never earlier
   let leftOut: string[] = []
   let leftLines: ReturnType<typeof extractStockSale>['leftOut'] = []
   let ex: { lines: ReturnType<typeof extractLines>['lines'] | ReturnType<typeof extractStockSale>['lines']; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
@@ -242,10 +283,7 @@ export async function extractFile(o: {
           const add = aliasesFor(pr, products)
           if (!add.length || !pr.product) continue
           const target = products.find(p => p.id === pr.product!.id)!
-          if (!dry) {
-            const { error } = await admin.from('products').update({ aliases: [...target.aliases, ...add] }).eq('org_id', org.id).eq('id', target.id)
-            if (error) continue
-          }
+          if (!dry) aliasWrites.push({ product_id: target.id, add })
           target.aliases = [...target.aliases, ...add]
           learned.push(`${pr.item.name} → ${pr.product.name}`)
         }
@@ -302,29 +340,25 @@ export async function extractFile(o: {
   for (const d of ex.duplicates.slice(0, 100)) exceptions.push({ org_id: org.id, kind: d.same ? 'duplicate' : 'conflict', detail: `Row ${d.row} of ${file.filename} repeats ${d.key.split('|').slice(1).join(' / ')}${d.same ? '' : ' with a different value'}` })
   if (crossDup) exceptions.push({ org_id: org.id, kind: 'duplicate', detail: `${crossDup} line(s) in ${file.filename} were already imported from an earlier file and were not counted again` })
 
-  try {
-    await mapPool(chunk(lineRows, 500), 4, async part => {
-      const { error } = await db.from('statement_lines').insert(part)
-      if (error) throw new Error(error.message)
-    })
-  } catch (e) {
-    // Roll back what was inserted by this run so the file can be retried cleanly.
-    await admin.from('statement_lines').delete().eq('file_id', file.id)
-    return { ok: false, message: 'Import failed and nothing was saved: ' + friendly((e as Error).message), counts: none, dry }
-  }
-  if (lineRows.length) await mapPool(chunk(exceptions, 500), 4, async part => { await admin.from('match_exceptions').insert(part) })
-
   const summary = [
     leftOut.length ? `Product not in the product list (kept as D in the sales ledger, not counted in any settlement): ${leftOut.slice(0, 12).join('; ')}${leftOut.length > 12 ? '; …' : ''}` : '',
     skipped ? `${skipped} row(s) skipped: ${ex.issues.slice(0, 8).map(i => `row ${i.row} ${i.reason}`).join('; ')}${skipped > 8 ? '; …' : ''}` : '',
     ex.duplicates.length ? `${ex.duplicates.length} repeated row(s) inside the file` : '',
     crossDup ? `${crossDup} line(s) already imported before` : '',
   ].filter(Boolean).join(' · ')
-  const status = lineRows.length === 0 ? 'failed' : (skipped || ex.duplicates.length) ? 'needs_review' : 'extracted'
-  await db.from('statement_files').update({ status, row_count: lineRows.length, error: summary || null }).eq('id', file.id)
   if (!lineRows.length) {
     const m = 'No usable rows were found. ' + (summary || 'Check the column mapping.')
     return { ok: false, message: m, blocked: m, counts: tally, dry }
+  }
+  const status = (skipped || ex.duplicates.length) ? 'needs_review' as const : 'extracted' as const
+  if (!attemptId) throw new Error('internal: a real extraction needs an attempt')
+  try {
+    // Stage everything under the attempt, then publish rows + review items + learned names + final status in one transaction.
+    await stageAndPublish(admin as unknown as AttemptDb, attemptId, { lines: lineRows, exceptions, aliases: aliasWrites, status, note: summary, counts: tally })
+  } catch (e) {
+    const msg = (e as Error).message
+    const clash = /dedupe_key|duplicate key/i.test(msg)
+    return { ok: false, message: 'Import failed and nothing was saved: ' + (clash ? 'another statement saved some of the same rows at the same moment. Retry: those rows will then be recognised as already imported.' : friendly(msg)), counts: none, dry, learned: [] }
   }
   return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions, ${counts.floating} floating (chemist not in master).`, counts: tally, dry, learned, leftOutProducts: leftOut.length }
 }

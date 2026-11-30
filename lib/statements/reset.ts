@@ -33,7 +33,7 @@ export async function resetFiles(admin: SupabaseClient, orgId: string, fileIds: 
   }
   await admin.from('statement_match_decisions').delete().eq('org_id', orgId).in('file_id', fileIds)
   if (keepFile) {
-    await admin.from('statement_files').update({ status: 'uploaded', row_count: null, error: null }).eq('org_id', orgId).in('id', fileIds)
+    await admin.from('statement_files').update({ status: 'uploaded', row_count: null, error: null, last_attempt_id: null }).eq('org_id', orgId).in('id', fileIds)
   } else {
     const { data: files } = await admin.from('statement_files').select('id,storage_path').eq('org_id', orgId).in('id', fileIds)
     const del = await admin.from('statement_files').delete().eq('org_id', orgId).in('id', fileIds)
