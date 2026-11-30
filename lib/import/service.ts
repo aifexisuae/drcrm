@@ -1,3 +1,4 @@
+import { contentProblem } from '@/lib/statements/content'
 import 'server-only'
 import { loadSettings } from '@/lib/workflow'
 import type { OrgCtx } from '@/lib/auth'
@@ -43,7 +44,10 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
   if (file.size > 4 * 1024 * 1024) return { ...base, fatal: 'The file is larger than 4 MB. Split it into parts.' }
   if (!['csv', 'xlsx'].includes(kindOf(file.name))) return { ...base, fatal: 'Upload the template as .csv or .xlsx.' }
   let table: unknown[][]
-  try { table = await readTable(Buffer.from(await file.arrayBuffer()), file.name) } catch (e) { return { ...base, fatal: (e as Error).message } }
+  const bytes = Buffer.from(await file.arrayBuffer())
+  const bad = contentProblem(file.name, bytes)
+  if (bad) return { ...base, fatal: bad }
+  try { table = await readTable(bytes, file.name) } catch (e) { return { ...base, fatal: (e as Error).message } }
   const parsed = parseTable(kind, table)
   if (parsed.fatal) return { ...base, fatal: parsed.fatal }
   const { sb, org } = ctx

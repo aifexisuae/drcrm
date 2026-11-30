@@ -25,5 +25,6 @@ export async function GET(req: Request) {
   const expected = await Promise.resolve(admin.rpc('generate_expected_all')).then(r => Number(r.data ?? 0)).catch(() => 0)
   // Reminders and escalation for statements that have not arrived.
   const reminders = await Promise.resolve(admin.rpc('run_statement_reminders')).then(r => Number(r.data ?? 0)).catch(() => 0)
+  await Promise.resolve(admin.rpc('throttle_cleanup')).catch(() => null)
   return NextResponse.json({ ...(await runDue(admin)), staleAttemptsClosed: closed, expectedStatementsCreated: expected, remindersSent: reminders })
 }

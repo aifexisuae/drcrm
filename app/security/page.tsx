@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabaseBrowser } from '@/lib/supabase/client'
 import { Submit } from '@/components/Submit'
+import { safePath } from '@/lib/safe-path'
 
 export default function Security() {
   const router = useRouter()
   const next = useSearchParams().get('next') ?? '/'
-  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/'
+  const safeNext = safePath(next, '/')
   const [factorId, setFactorId] = useState<string | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [secret, setSecret] = useState<string | null>(null)

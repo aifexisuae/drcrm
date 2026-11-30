@@ -1,3 +1,4 @@
+import { contentProblem } from './content'
 import { chunk, mapPool, pageAllWaves } from '@/lib/parallel'
 import 'server-only'
 import { createHash, randomUUID } from 'node:crypto'
@@ -47,6 +48,8 @@ export async function storeStatement(o: {
   const type = kindOf(o.filename)
   if (type === 'unsupported') return { ok: false, duplicate: null, error: 'Upload a CSV, XLSX or PDF file.' }
   if (buf.length === 0) return { ok: false, duplicate: null, error: 'The file is empty.' }
+  const bad = contentProblem(o.filename, buf)
+  if (bad) return { ok: false, duplicate: null, error: bad }
   const limit = o.maxBytes ?? MAX_BYTES
   if (buf.length > limit) return { ok: false, duplicate: null, error: `That file is over ${Math.round(limit / 1048576)} MB. Split it by month and upload the parts.` }
   if (o.periodEnd < o.periodStart) return { ok: false, duplicate: null, error: 'The period end cannot be before its start.' }
