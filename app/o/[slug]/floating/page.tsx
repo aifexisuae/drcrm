@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { pageAllWaves } from '@/lib/parallel'
-import { day, money } from '@/lib/format'
+import { chemistName, day, money } from '@/lib/format'
 import { TableSearch } from '@/components/TableSearch'
 import { Submit } from '@/components/Submit'
 import { recheckFloating, floatUnmatched } from './actions'
@@ -71,7 +71,7 @@ export default async function Floating({ params, searchParams }: { params: Promi
   const groups = new Map<string, { distributor: string; name: string; lines: number; net: number; from: string; to: string; file: string }>()
   for (const l of lines) {
     const k = `${l.distributor_id}|${l.pharmacy_name_raw.trim().toLowerCase()}`
-    const g = groups.get(k) ?? { distributor: dn(l.distributor_id), name: l.pharmacy_name_raw, lines: 0, net: 0, from: l.txn_date, to: l.txn_date, file: l.file_id }
+    const g = groups.get(k) ?? { distributor: dn(l.distributor_id), name: chemistName(l.pharmacy_name_raw), lines: 0, net: 0, from: l.txn_date, to: l.txn_date, file: l.file_id }
     g.lines++; g.net += Number(l.value)
     if (l.txn_date < g.from) g.from = l.txn_date
     if (l.txn_date > g.to) g.to = l.txn_date

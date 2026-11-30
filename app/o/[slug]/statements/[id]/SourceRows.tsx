@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import type { loadOrg } from '@/lib/auth'
-import { money } from '@/lib/format'
+import { chemistName, money } from '@/lib/format'
 
 const OUTCOMES = ['imported', 'review', 'duplicate', 'excluded', 'unreadable'] as const
 type Outcome = typeof OUTCOMES[number]
@@ -67,7 +67,7 @@ export async function SourceRows({ ctx, id, slug, cur, sp }: { ctx: Awaited<Retu
             <tr key={r.row_no}>
               <td className="num">{r.row_no}</td>
               <td><span className={CHIP[r.outcome as Outcome]}>{LABEL[r.outcome as Outcome]}</span>{r.classification && r.classification !== 'matched' ? <><br /><small>{r.classification}</small></> : null}</td>
-              <td>{d.ref ?? ''}</td><td>{d.date ?? ''}</td><td>{d.chemist ?? ''}</td><td>{d.item ?? ''}</td>
+              <td>{d.ref ?? ''}</td><td>{d.date ?? ''}</td><td>{chemistName(d.chemist)}</td><td>{d.item ?? ''}</td>
               <td className="num">{r.amount === null ? <i>unknown</i> : money(Number(r.amount), cur)}{r.amount === null && d.raw_amount ? <><br /><small>file says “{d.raw_amount}”</small></> : null}</td>
               <td><small>{r.reason ?? ''}</small></td>
             </tr>)

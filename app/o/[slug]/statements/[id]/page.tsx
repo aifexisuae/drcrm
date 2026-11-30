@@ -4,7 +4,7 @@ import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { day, money } from '@/lib/format'
+import { chemistName, day, money } from '@/lib/format'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
 import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
@@ -148,7 +148,7 @@ export default async function StatementDetail({ params, searchParams }: { params
                 {lines.map(l => (
                   <tr key={l.id}>
                     <td>{l.line_no}</td><td>{stock ? l.sku : l.invoice_ref}{!stock && l.line_ref !== '1' ? <><br /><small>{l.line_ref}</small></> : null}</td>{stock ? <><td>{Number(l.quantity ?? 0)}</td><td>{Number(l.free_quantity ?? 0)}</td></> : <td>{day(l.txn_date)}</td>}
-                    <td>{l.doc_type.replace('_', ' ')}</td><td>{l.pharmacy_name_raw}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close pharmacy' : '—'}</small>}</td>
+                    <td>{l.doc_type.replace('_', ' ')}</td><td>{chemistName(l.pharmacy_name_raw)}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close pharmacy' : '—'}</small>}</td>
                     {stock && <td>{l.product_id && prodOf[l.product_id] ? <>{prodOf[l.product_id].code}<br /><small>{prodOf[l.product_id].name}{prodOf[l.product_id].pack ? ` · ${prodOf[l.product_id].pack}` : ''}</small></> : <small>not matched</small>}</td>}
                     {stock && (() => {
                       const q = Number(l.quantity ?? 0), ptrTotal = l.ptr_value === null || l.ptr_value === undefined ? null : Number(l.ptr_value)

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { loadOrg, requirePerm, type OrgCtx } from '@/lib/auth'
-import { day, money } from '@/lib/format'
+import { chemistName, day, money } from '@/lib/format'
 import { CATEGORIES, catOf, salesTotals, type Category } from '@/lib/sales'
 import { SalesTiles } from '@/components/SalesTiles'
 
@@ -124,7 +124,7 @@ async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string
                 <tr key={r.id}>
                   <td>{day(r.txn_date)}</td>
                   <td>{dn(r.distributor_id)}</td>
-                  <td>{r.pharmacy_id ? phName.get(r.pharmacy_id) ?? r.pharmacy_name_raw : r.pharmacy_name_raw}{r.pharmacy_id && phName.get(r.pharmacy_id) !== r.pharmacy_name_raw ? <><br /><small>on statement: {r.pharmacy_name_raw}</small></> : null}</td>
+                  <td>{chemistName(r.pharmacy_id ? phName.get(r.pharmacy_id) ?? r.pharmacy_name_raw : r.pharmacy_name_raw)}{r.pharmacy_id && chemistName(phName.get(r.pharmacy_id)) !== chemistName(r.pharmacy_name_raw) ? <><br /><small>on statement: {chemistName(r.pharmacy_name_raw)}</small></> : null}</td>
                   <td>{r.product_id ? prName.get(r.product_id) ?? r.sku : r.sku ?? '—'}</td>
                   <td>{r.quantity === null ? '—' : Number(r.quantity)}</td>
                   <td>{money(r.value, f.cur)}{r.doc_type !== 'invoice' ? <><br /><small>{r.doc_type.replace('_', ' ')}</small></> : null}</td>

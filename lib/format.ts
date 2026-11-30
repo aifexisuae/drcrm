@@ -28,3 +28,6 @@ export function chipClass(status: string): string {
 }
 
 export const today = () => new Date().toISOString().slice(0, 10)
+
+/** A chemist's name for display: the distributor's trailing account code (e.g. ", 006224" or " 004135") is not part of the name and plays no part in matching, so it is not shown. */
+export const chemistName = (s: string | null | undefined): string => (s ?? '').replace(/[\s,;-]*\b\d{4,}\s*$/, '').trim() || (s ?? '')

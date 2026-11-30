@@ -1,7 +1,7 @@
 import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { day, money, when } from '@/lib/format'
+import { chemistName, day, money, when } from '@/lib/format'
 import { AiButton } from '@/components/AiButton'
 import { assignException, excludeException, acknowledgeException, bulkExclude } from './actions'
 import { BulkBar } from '@/components/BulkBar'
@@ -50,7 +50,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
             </div>
             <p className="sub" style={{ marginTop: 10 }}>{e.detail}</p>
             {l && (
-              <p><b>{l.pharmacy_name_raw}</b>{l.pharmacy_tax_id_raw ? <> · <span className="mono">{l.pharmacy_tax_id_raw}</span></> : null}<br />
+              <p><b>{chemistName(l.pharmacy_name_raw)}</b>{l.pharmacy_tax_id_raw ? <> · <span className="mono">{l.pharmacy_tax_id_raw}</span></> : null}<br />
                 <small>Invoice {l.invoice_ref} · {day(l.txn_date)} · {money(l.value, cur)} · <Link href={`/o/${slug}/statements/${l.file_id}`}>open statement</Link></small></p>
             )}
             {sug && <p className="sub">Closest pharmacy: <b>{sug.registered_name}</b> ({sug.code})</p>}
