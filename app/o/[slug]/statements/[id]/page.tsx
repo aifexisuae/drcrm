@@ -15,6 +15,7 @@ import { AutoRefresh } from '@/components/AutoRefresh'
 import { LocalTime } from '@/components/LocalTime'
 import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
+import { SourceRows } from './SourceRows'
 import { SalesTiles } from '@/components/SalesTiles'
 import { salesTotals } from '@/lib/sales'
 const CATEGORIES_VALUE = (t: Awaited<ReturnType<typeof salesTotals>>) => t.commissionable.value + t.no_doctor.value + t.floating.value + t.no_product.value
@@ -28,7 +29,8 @@ const mchip = (s: string) => s === 'matched' ? 'chip green' : s === 'exception' 
 
 export default async function StatementDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
-  const f = flash(await searchParams)
+  const sp = await searchParams
+  const f = flash(sp)
   const ctx = await loadOrg(slug, `/o/${slug}/statements/${id}`)
   requirePerm(ctx, 'statements.view')
   // An import the host cut off is closed here, so the screen shows its outcome instead of "processing" for ever.
@@ -164,6 +166,7 @@ export default async function StatementDetail({ params, searchParams }: { params
             </table>
             {(file.row_count ?? 0) > lines.length && <p className="sub" style={{ marginTop: 12 }}>Showing the first {lines.length} of {file.row_count} lines.</p>}
           </div>
+          <Suspense fallback={<div className="card"><div className="skel" style={{ height: 120 }} /></div>}><SourceRows ctx={ctx} id={id} slug={slug} cur={cur} sp={sp} /></Suspense>
         </>
       )}
 

@@ -8,7 +8,7 @@ import { pdfToText, pdfToGrid } from '@/lib/statements/pdf-read'
 import { runProfile, validateProfile } from '@/lib/statements/layout'
 import { learnProfile } from '@/lib/statements/layout-ai'
 import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
-import { extractLines, type ColumnMap, type DateOrder } from '@/lib/statements/parse'
+import { extractLines, type ColumnMap, type DateOrder, type RowDraft } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
 import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
@@ -260,7 +260,7 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
   const aliasWrites: { product_id: string; add: string[] }[] = []   // applied together with the rows, never earlier
   let leftOut: string[] = []
   let leftLines: ReturnType<typeof extractStockSale>['leftOut'] = []
-  let ex: { lines: ReturnType<typeof extractLines>['lines'] | ReturnType<typeof extractStockSale>['lines']; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
+  let ex: { lines: ReturnType<typeof extractLines>['lines'] | ReturnType<typeof extractStockSale>['lines']; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[]; rowLog: RowDraft[] }
   if (stock) {
     // Values come from the product master (or, for the "statement" basis, from the distributor's printed value). If any product or price is missing, nothing is saved, so no business is silently left out.
     const [{ data: prods }, { data: prs }] = await Promise.all([
@@ -301,7 +301,7 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
       const m = `Nothing was imported. ${parts} Add or import them under Products, then extract again. Or tick “Leave out products that are not in my product list” and extract again.`
       return { ok: false, message: m, blocked: m, counts: none, dry, learned }
     }
-    ex = { lines: r.lines, issues: r.issues, duplicates: [] }
+    ex = { lines: r.lines, issues: r.issues, duplicates: [], rowLog: r.rowLog }
     if (o.skipUnknown) leftLines = r.leftOut
     if (o.skipUnknown && r.problem.unknown.length) leftOut = r.problem.unknown.map(k => `${k} (${r.problem.unknownDetail[k]?.rows ?? 0} row${(r.problem.unknownDetail[k]?.rows ?? 0) === 1 ? '' : 's'}, value ${Math.round((r.problem.unknownDetail[k]?.value ?? 0) * 100) / 100})`)
   } else {
@@ -311,9 +311,10 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
   // Lines already imported from another file (overlapping periods) are duplicates, never counted twice.
   const keys = [...ex.lines, ...leftLines].map(l => l.dedupe_key)
   const existing = new Set<string>()
+  const existingFile = new Map<string, string>()
   await mapPool(chunk(keys, 100), 6, async part => {
-    const { data } = await admin.from('statement_lines').select('dedupe_key').eq('org_id', org.id).in('dedupe_key', part)
-    for (const r of data ?? []) existing.add(r.dedupe_key)
+    const { data } = await admin.from('statement_lines').select('dedupe_key,file_id').eq('org_id', org.id).in('dedupe_key', part)
+    for (const r of data ?? []) { existing.add(r.dedupe_key); existingFile.set(r.dedupe_key, r.file_id) }
   })
   const fresh = ex.lines.filter(l => !existing.has(l.dedupe_key))
   const freshLeft = leftLines.filter(l => !existing.has(l.dedupe_key))
@@ -340,6 +341,8 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
   for (const d of ex.duplicates.slice(0, 100)) exceptions.push({ org_id: org.id, kind: d.same ? 'duplicate' : 'conflict', detail: `Row ${d.row} of ${file.filename} repeats ${d.key.split('|').slice(1).join(' / ')}${d.same ? '' : ' with a different value'}` })
   if (crossDup) exceptions.push({ org_id: org.id, kind: 'duplicate', detail: `${crossDup} line(s) in ${file.filename} were already imported from an earlier file and were not counted again` })
 
+  const sourceRows = await buildSourceRows({ admin, orgId: org.id, fileId: file.id, currency: org.reporting_currency, log: ex.rowLog, lineRows, exceptions, existingFile })
+
   const summary = [
     leftOut.length ? `Product not in the product list (kept as D in the sales ledger, not counted in any settlement): ${leftOut.slice(0, 12).join('; ')}${leftOut.length > 12 ? '; …' : ''}` : '',
     skipped ? `${skipped} row(s) skipped: ${ex.issues.slice(0, 8).map(i => `row ${i.row} ${i.reason}`).join('; ')}${skipped > 8 ? '; …' : ''}` : '',
@@ -354,11 +357,53 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
   if (!attemptId) throw new Error('internal: a real extraction needs an attempt')
   try {
     // Stage everything under the attempt, then publish rows + review items + learned names + final status in one transaction.
-    await stageAndPublish(admin as unknown as AttemptDb, attemptId, { lines: lineRows, exceptions, aliases: aliasWrites, status, note: summary, counts: tally })
+    await stageAndPublish(admin as unknown as AttemptDb, attemptId, { lines: lineRows, exceptions, aliases: aliasWrites, status, note: summary, counts: tally, sourceRows })
   } catch (e) {
     const msg = (e as Error).message
     const clash = /dedupe_key|duplicate key/i.test(msg)
     return { ok: false, message: 'Import failed and nothing was saved: ' + (clash ? 'another statement saved some of the same rows at the same moment. Retry: those rows will then be recognised as already imported.' : friendly(msg)), counts: none, dry, learned: [] }
   }
   return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions, ${counts.floating} floating (chemist not in master).`, counts: tally, dry, learned, leftOutProducts: leftOut.length }
+}
+
+/** The row-by-row account of the file: every data row ends up imported, held for review, duplicate, excluded or unreadable. */
+async function buildSourceRows(o: {
+  admin: { from: (t: string) => any }; orgId: string; fileId: string; currency: string; log: RowDraft[]
+  lineRows: Record<string, unknown>[]; exceptions: Record<string, unknown>[]; existingFile: Map<string, string>
+}): Promise<Record<string, unknown>[]> {
+  const byKey = new Map<string, Record<string, unknown>>()
+  for (const l of o.lineRows) byKey.set(String(l.dedupe_key), l)
+  const exByLine = new Map<string, Record<string, unknown>>()
+  for (const e of o.exceptions) if (e.line_id) exByLine.set(String(e.line_id), e)
+  const ids = [...new Set([...o.existingFile.values()])]
+  const names = new Map<string, string>()
+  if (ids.length) {
+    const { data } = await o.admin.from('statement_files').select('id,filename').eq('org_id', o.orgId).in('id', ids)
+    for (const f of (data ?? []) as { id: string; filename: string }[]) names.set(f.id, f.filename)
+  }
+  return o.log.map(r => {
+    let outcome: 'imported' | 'review' | 'duplicate' | 'excluded' | 'unreadable' = r.kind === 'line' ? 'imported' : r.kind
+    let reason = r.reason
+    let classification: string | null = null
+    let lineId: string | null = null
+    if (r.kind === 'line') {
+      const prior = r.key ? o.existingFile.get(r.key) : undefined
+      const line = r.key ? byKey.get(r.key) : undefined
+      if (prior !== undefined) {
+        outcome = 'duplicate'; reason = `Already imported from ${names.get(prior) ?? 'an earlier file'}; not counted again`
+      } else if (line) {
+        lineId = String(line.id); classification = String(line.match_status)
+        const ex = exByLine.get(lineId)
+        if (line.match_status === 'exception') { outcome = 'review'; reason = ex ? `${String(ex.kind)}${ex.detail ? ': ' + String(ex.detail) : ''}` : 'Chemist needs review' }
+        else if (line.match_status === 'floating') reason = 'Chemist not in your master list (floating sale)'
+        else if (line.match_status === 'no_product') reason = 'Product not in your product list (kept as D, not counted in a settlement)'
+      } else {
+        outcome = 'excluded'; reason = 'Not carried into the sales ledger'
+      }
+    }
+    return {
+      org_id: o.orgId, file_id: o.fileId, row_no: r.row, outcome, reason, classification, line_id: lineId,
+      amount: r.amount, currency: o.currency, detail: r.detail,
+    }
+  })
 }

@@ -39,6 +39,8 @@ export type Staged = {
   status: 'extracted' | 'needs_review'
   note: string
   counts: Record<string, unknown>
+  /** The row-by-row account of the file (statement_source_rows). Published with the lines. */
+  sourceRows?: Record<string, unknown>[]
 }
 
 /** Writes the rows to the holding tables, then publishes them all at once. Throws on any failure; the caller then calls failAttempt. */
@@ -56,9 +58,11 @@ export async function stageAndPublish(db: AttemptDb, attemptId: string, s: Stage
   }
   await put('statement_lines_stage', s.lines)
   await put('match_exceptions_stage', s.exceptions)
+  const src = s.sourceRows ?? []
+  await put('statement_source_rows_stage', src)
   const { data, error } = await db.rpc('publish_statement_attempt', {
     p_attempt: attemptId, p_status: s.status, p_lines: s.lines.length, p_exceptions: s.exceptions.length,
-    p_note: s.note, p_counts: s.counts, p_aliases: s.aliases,
+    p_note: s.note, p_counts: s.counts, p_aliases: s.aliases, p_sources: src.length,
   })
   if (error) throw new Error(error.message)
   return data as { state: 'published' | 'already_published'; rows: number; exceptions: number }

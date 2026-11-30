@@ -1,6 +1,6 @@
 // Stock-and-sale statements: per distributor and month, what each chemist bought (sale quantity) and received free, by product.
 // Pure functions (no framework or database imports) so they can be unit tested. Values come from the product master, never from the file.
-import { normHeader, parseNumber } from './parse'
+import { normHeader, parseNumber, type RowDraft } from './parse'
 import { parseDay } from '../import/rows'
 
 export type SsField = 'pharmacy_name' | 'product_code' | 'product' | 'pack' | 'sale_qty' | 'free_qty' | 'value' | 'pharmacy_tax_id' | 'pharmacy_address'
@@ -95,12 +95,13 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 export function extractStockSale(o: {
   rows: unknown[][]; headerIdx: number; map: SsMap; distributorId: string; periodStart: string; periodEnd: string
   products: ProductRef[]; prices: PriceRow[]; basis: SsBasis
-}): { lines: SsLine[]; leftOut: SsLeftOut[]; issues: { row: number; reason: string }[]; problem: SsProblem } {
+}): { lines: SsLine[]; leftOut: SsLeftOut[]; issues: { row: number; reason: string }[]; problem: SsProblem; rowLog: RowDraft[] } {
   const { rows, headerIdx, map, distributorId, periodEnd, products, prices, basis } = o
   const idx = buildProductIndex(products)
   const byId = new Map(products.map(p => [p.id, p]))
   const cell = (r: unknown[], f: SsField) => (map[f] === undefined ? undefined : r[map[f] as number])
   const issues: { row: number; reason: string }[] = []
+  const rowLog: (Omit<RowDraft, 'key'> & { ref: string | null })[] = []   // ref = which aggregated line a row feeds; resolved to a dedupe key below
   const unknown = new Set<string>(), noPrice = new Set<string>(), unknownDetail: Record<string, { rows: number; value: number }> = {}
   type Acc = { first: number; name: string; tax: string | null; addr: string | null; pid: string; sale: number; free: number; val: number }
   const acc = new Map<string, Acc>()
@@ -111,35 +112,43 @@ export function extractStockSale(o: {
     const r = rows[i]
     if (!r || r.every(c => clean(c) === '')) continue
     const name = clean(cell(r, 'pharmacy_name')), prod = clean(cell(r, 'product'))
-    if (FOOTER.test(name) || FOOTER.test(prod)) continue
+    const rawV = clean(cell(r, 'value'))
+    const detail = { ref: null, date: null, chemist: name || null, item: prod || null, qty: clean(cell(r, 'sale_qty')) || null, raw_amount: rawV || null }
+    const log = (kind: RowDraft['kind'], reason: string | null, ref: string | null, amount: number | null) => rowLog.push({ row: i + 1, kind, reason, ref, amount, detail })
+    if (FOOTER.test(name) || FOOTER.test(prod)) { log('excluded', 'Total row, not a sale', null, null); continue }
     const sale = parseNumber(cell(r, 'sale_qty')) ?? 0, free = parseNumber(cell(r, 'free_qty')) ?? 0
-    if (!name) { issues.push({ row: i + 1, reason: 'missing chemist name' }); continue }
-    if (!prod) { issues.push({ row: i + 1, reason: 'missing product' }); continue }
-    if (sale === 0 && free === 0) continue
-    if (cell(r, 'sale_qty') !== undefined && clean(cell(r, 'sale_qty')) !== '' && parseNumber(cell(r, 'sale_qty')) === null) { issues.push({ row: i + 1, reason: `unreadable quantity "${clean(cell(r, 'sale_qty'))}"` }); continue }
+    if (!name) { issues.push({ row: i + 1, reason: 'missing chemist name' }); log('unreadable', 'missing chemist name', null, parseNumber(cell(r, 'value'))); continue }
+    if (!prod) { issues.push({ row: i + 1, reason: 'missing product' }); log('unreadable', 'missing product', null, parseNumber(cell(r, 'value'))); continue }
+    if (sale === 0 && free === 0) { log('excluded', 'No quantity sold or given free', null, 0); continue }
+    if (cell(r, 'sale_qty') !== undefined && clean(cell(r, 'sale_qty')) !== '' && parseNumber(cell(r, 'sale_qty')) === null) { issues.push({ row: i + 1, reason: `unreadable quantity "${clean(cell(r, 'sale_qty'))}"` }); log('unreadable', `unreadable quantity "${clean(cell(r, 'sale_qty'))}"`, null, null); continue }
     const pid = idx.find(prod, clean(cell(r, 'pack')) || null)   // by name only: the distributor's item codes mean nothing here
     if (!pid) { const k = prod; unknown.add(k); const u = (unknownDetail[k] ??= { rows: 0, value: 0 }); u.rows++; const pv = parseNumber(cell(r, 'value')) ?? 0; u.value += pv
       const lk = `${norm(name)}|${norm(k)}`; const l = lo.get(lk) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, label: k, sale: 0, free: 0, val: 0 }; l.sale += sale; l.free += free; l.val += pv; lo.set(lk, l)
+      log('line', null, 'lo:' + lk, pv)
       continue }
     // "statement" basis counts the distributor's printed value, so a price in the product list is not needed (it is still kept for the PTR / NRV columns when there is one)
     if (basis !== 'statement' && !priceOn(prices, pid, periodEnd)) { noPrice.add(byId.get(pid)?.code ?? prod); continue }
     let printed = 0
     if (basis === 'statement') {
       const pv = parseNumber(cell(r, 'value'))
-      if (pv === null) { issues.push({ row: i + 1, reason: `unreadable sale value "${clean(cell(r, 'value'))}"` }); continue }
+      if (pv === null) { issues.push({ row: i + 1, reason: `unreadable sale value "${clean(cell(r, 'value'))}"` }); log('unreadable', `unreadable sale value "${clean(cell(r, 'value'))}"`, null, null); continue }
       printed = pv
     }
     const k = `${norm(name)}|${pid}`
     const a = acc.get(k) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, pid, sale: 0, free: 0, val: 0 }
     a.sale += sale; a.free += free; a.val += printed
     acc.set(k, a)
+    const pr = priceOn(prices, pid, periodEnd)
+    log('line', null, 'acc:' + k, basis === 'statement' ? printed : pr ? Math.round(sale * (basis === 'nrv' ? pr.nrv : pr.ptr) * 10000) / 10000 : null)
   }
   const lines: SsLine[] = []
+  const keyOf = new Map<string, string>()   // aggregated line -> its dedupe key
   for (const [k, a] of acc) {
     if (a.sale === 0 && a.free === 0 && a.val === 0) continue
     const price = priceOn(prices, a.pid, periodEnd)
     const p = byId.get(a.pid) as ProductRef
     const ptr = price ? r2(a.sale * price.ptr) : null, nrv = price ? r2(a.sale * price.nrv) : null
+    keyOf.set('acc:' + k, `${distributorId}|SS-${period}|${k.split('|')[0]}|${p.code.toUpperCase()}|${(basis === 'statement' ? a.val < 0 : a.sale < 0) ? 'return' : 'invoice'}`)
     lines.push({
       line_no: a.first, doc_type: (basis === 'statement' ? a.val < 0 : a.sale < 0) ? 'return' : 'invoice', invoice_ref: `SS-${period}`, line_ref: p.code, txn_date: periodEnd,
       pharmacy_name_raw: a.name, pharmacy_tax_id_raw: a.tax, pharmacy_address_raw: a.addr, sku: p.code, quantity: a.sale,
@@ -148,13 +157,20 @@ export function extractStockSale(o: {
       product_id: a.pid, free_quantity: a.free, ptr_value: ptr, nrv_value: nrv,
     })
   }
+  for (const [k] of lo) keyOf.set('lo:' + k, `${distributorId}|SS-${period}|${k.split('|')[0]}|NP:${k.split('|')[1]}`)
   const leftOut: SsLeftOut[] = [...lo].map(([k, a]) => ({
     line_no: a.first, doc_type: a.val < 0 ? 'return' : 'invoice', invoice_ref: `SS-${period}`, line_ref: a.label.slice(0, 60), txn_date: periodEnd,
     pharmacy_name_raw: a.name, pharmacy_tax_id_raw: a.tax, pharmacy_address_raw: a.addr, sku: a.label.slice(0, 120), quantity: a.sale,
     value: r2(a.val), collected_value: null, dedupe_key: `${distributorId}|SS-${period}|${k.split('|')[0]}|NP:${k.split('|')[1]}`,
     product_id: null, free_quantity: a.free, ptr_value: null, nrv_value: null,
   }))
-  return { lines, leftOut, issues, problem: { unknown: [...unknown], noPrice: [...noPrice], unknownDetail } }
+  const resolved: RowDraft[] = rowLog.map(({ ref, ...d }) => {
+    if (d.kind !== 'line') return { ...d, key: null }
+    const key = ref ? keyOf.get(ref) ?? null : null
+    // quantities that net to zero produce no line: the rows are accounted for, not saved
+    return key ? { ...d, key } : { ...d, kind: 'excluded' as const, reason: 'Quantities and values for this chemist and product net to zero', key: null }
+  })
+  return { lines, leftOut, issues, problem: { unknown: [...unknown], noPrice: [...noPrice], unknownDetail }, rowLog: resolved }
 }
 
 // ---------- price list import rows ----------

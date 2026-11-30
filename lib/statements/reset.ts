@@ -31,6 +31,7 @@ export async function resetFiles(admin: SupabaseClient, orgId: string, fileIds: 
     const b = await admin.from('statement_lines').delete().eq('org_id', orgId).in('id', part)
     if (b.error) return { ok: false, message: b.error.message }
   }
+  await admin.from('statement_source_rows').delete().eq('org_id', orgId).in('file_id', fileIds)
   await admin.from('statement_match_decisions').delete().eq('org_id', orgId).in('file_id', fileIds)
   if (keepFile) {
     await admin.from('statement_files').update({ status: 'uploaded', row_count: null, error: null, last_attempt_id: null }).eq('org_id', orgId).in('id', fileIds)

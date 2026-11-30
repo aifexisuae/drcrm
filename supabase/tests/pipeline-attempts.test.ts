@@ -73,7 +73,8 @@ const rowsOf = (...refs: string[]) => [HEADER, ...refs.map((r, i) => [r, `0${5 +
 async function newFile() {
   const id = randomUUID()
   await c.query(`insert into statement_files (id,org_id,distributor_id,filename,storage_path,sha256,period_start,period_end,kind) values ($1,$2,$3,'jul.csv','p',$4,'2026-07-01','2026-09-30','invoice')`, [id, org, dist, randomUUID()])
-  return (await c.query('select * from statement_files where id=$1', [id])).rows[0]
+  // dates as text, the way the real client returns them
+  return (await c.query(`select *, period_start::text ps, period_end::text pe from statement_files where id=$1`, [id])).rows.map(r => ({ ...r, period_start: r.ps, period_end: r.pe }))[0]
 }
 const args = (admin: unknown, file: Record<string, unknown>, rows: unknown[][], attempt?: { source: 'manual' | 'agent'; userId: string | null; label: string | null }) => ({
   admin: admin as never, db: admin as never, org: { id: org, reporting_currency: 'INR' }, file, rows, headerIdx: 0, map: autoMap(HEADER), ssMap: {}, order: 'dmy' as const, attempt,
@@ -213,5 +214,72 @@ describe('extractFile as an attempt', () => {
     const r = await extractFile(args(fakeAdmin(c), f, rowsOf('S-1'), undefined))
     expect(r.ok).toBe(true)
     expect(await lines(f.id)).toBe(1)
+  })
+})
+
+describe('every source row is accounted for', () => {
+  const row = (ref: string, amt: string, o: { date?: string; chem?: string; type?: string } = {}) =>
+    [ref, o.date ?? '10/08/2026', o.chem ?? 'Al Noor Pharmacy', '', 'P100', '10', amt, o.type ?? 'Sales Invoice']
+  const src = async (f: string) => (await c.query('select row_no,outcome,reason,classification,line_id,amount from statement_source_rows where file_id=$1 order by row_no', [f])).rows
+  const summary = async (f: string) => (await c.query('select public.statement_source_summary($1) s', [f])).rows[0].s
+
+  it('imported, duplicate, unreadable and excluded rows all appear, and the amounts add up', async () => {
+    const f = await newFile()
+    const t = randomUUID().slice(0, 6)
+    const data = [HEADER,
+      row(`S1-${t}`, '1000'),
+      row(`S2-${t}`, '2000', { chem: 'Zzqx Unknown Chemist' }),
+      row(`S1-${t}`, '1000'),                       // repeats row 2
+      row(`S3-${t}`, 'abc'),                        // unreadable value
+      row(`S4-${t}`, '500', { date: '10/01/2020' }), // outside the period
+      row(`S5-${t}`, '-300', { type: 'Credit Note' }),
+    ]
+    const r = await extractFile(args(fakeAdmin(c), f, data, { source: 'manual', userId: U.admin, label: null }))
+    expect(r.ok).toBe(true)
+    const rows = await src(f.id)
+    expect(rows).toHaveLength(data.length - 1)       // every data row, none lost
+    expect(rows.map(x => x.row_no)).toEqual([2, 3, 4, 5, 6, 7])
+    const by = (k: string) => rows.filter(x => x.outcome === k)
+    expect(by('imported').map(x => x.row_no)).toEqual([2, 3, 7])
+    expect(by('duplicate').map(x => x.row_no)).toEqual([4])
+    expect(by('unreadable').map(x => x.row_no)).toEqual([5])
+    expect(by('unreadable')[0].amount).toBeNull()    // unknown, not zero
+    expect(by('excluded').map(x => x.row_no)).toEqual([6])
+    expect(rows.find(x => x.row_no === 3)!.classification).toBe('floating')
+    expect(rows.find(x => x.row_no === 2)!.line_id).toBeTruthy()
+    // imported amounts equal the saved lines, same sign convention
+    const s = await summary(f.id)
+    const imp = s.rows.find((x: { outcome: string }) => x.outcome === 'imported')
+    expect(Number(imp.amount)).toBeCloseTo(Number(s.lines.value), 2)
+    expect(Number(s.lines.value)).toBeCloseTo(1000 + 2000 - 300, 2)
+    expect(imp.rows).toBe(s.lines.n)
+  })
+
+  it('a row already imported from another file is a duplicate that names that file', async () => {
+    const t = randomUUID().slice(0, 6)
+    const f1 = await newFile()
+    await extractFile(args(fakeAdmin(c), f1, [HEADER, row(`X1-${t}`, '700')], { source: 'manual', userId: U.admin, label: null }))
+    const f2 = await newFile()
+    await extractFile(args(fakeAdmin(c), f2, [HEADER, row(`X1-${t}`, '700'), row(`X2-${t}`, '800')], { source: 'manual', userId: U.admin, label: null }))
+    const rows = await src(f2.id)
+    expect(rows.map(x => x.outcome)).toEqual(['duplicate', 'imported'])
+    expect(rows[0].reason).toMatch(/Already imported from jul\.csv/)
+  })
+
+  it('source rows are published with the lines or not at all', async () => {
+    const f = await newFile()
+    const t = randomUUID().slice(0, 6)
+    const r = await extractFile(args(fakeAdmin(c, { table: 'statement_source_rows_stage' }), f, [HEADER, row(`F1-${t}`, '100')], { source: 'manual', userId: U.admin, label: null }))
+    expect(r.ok).toBe(false)
+    expect(await lines(f.id)).toBe(0)
+    expect(await src(f.id)).toHaveLength(0)
+    expect(await n('select count(*) n from statement_source_rows_stage')).toBe(0)
+  })
+
+  it('publish refuses when the staged source rows do not match the count', async () => {
+    const f = await newFile()
+    const a = (await c.query(`select public.begin_statement_attempt($1,$2,'manual',null,null,'{}'::jsonb) r`, [org, f.id])).rows[0].r
+    const p = c.query(`select public.publish_statement_attempt($1,'extracted',0,0,'','{}'::jsonb,'[]'::jsonb,3)`, [a.attempt_id])
+    await expect(p).rejects.toThrow(/incomplete/)
   })
 })

@@ -163,6 +163,14 @@ export type ExtractedLine = {
   value: number; collected_value: number | null; dedupe_key: string
 }
 export type RowIssue = { row: number; reason: string }
+/**
+ * What happened to one data row of the file, before matching. 'line' rows feed a sales line (key = that line's dedupe key); the others never become a line.
+ * amount is in the file's value basis with the sales sign convention (invoices positive, credit notes and returns negative); null = could not be read (or not a sale).
+ */
+export type RowDraft = {
+  row: number; kind: 'line' | 'duplicate' | 'unreadable' | 'excluded'; reason: string | null; key: string | null; amount: number | null
+  detail: Record<string, string | null>
+}
 
 // A whole cell that says only "Total" / "Grand Total" / "Sub-total". A pharmacy called "Total Care Pharmacy" must NOT match.
 const FOOTER = /^(grand\s+total|sub\s*-?\s*total|total)s?\s*:?$/i
@@ -170,12 +178,13 @@ const clean = (v: unknown) => (v === null || v === undefined ? '' : String(v).tr
 
 export function extractLines(opts: {
   rows: unknown[][]; headerIdx: number; map: ColumnMap; dateOrder: DateOrder; distributorId: string; periodStart: string; periodEnd: string
-}): { lines: ExtractedLine[]; issues: RowIssue[]; duplicates: { row: number; key: string; same: boolean }[]; outOfPeriod: number } {
+}): { lines: ExtractedLine[]; issues: RowIssue[]; duplicates: { row: number; key: string; same: boolean }[]; outOfPeriod: number; rowLog: RowDraft[] } {
   const { rows, headerIdx, map, dateOrder, distributorId, periodStart, periodEnd } = opts
   const lines: ExtractedLine[] = []
   const issues: RowIssue[] = []
   const duplicates: { row: number; key: string; same: boolean }[] = []
-  const seen = new Map<string, number>()
+  const seen = new Map<string, { v: number; row: number }>()
+  const rowLog: RowDraft[] = []
   let outOfPeriod = 0
   const cell = (r: unknown[], f: Field) => (map[f] === undefined ? undefined : r[map[f] as number])
   for (let i = headerIdx + 1; i < rows.length; i++) {
@@ -185,15 +194,18 @@ export function extractLines(opts: {
     const inv = clean(cell(r, 'invoice_ref'))
     const name = clean(cell(r, 'pharmacy_name'))
     const rawVal = cell(r, 'value')
-    // Skip total / subtotal footer rows rather than reporting them as problems.
-    if (FOOTER.test(inv) || FOOTER.test(name)) continue
+    const detail = { ref: inv || null, date: clean(cell(r, 'txn_date')) || null, chemist: name || null, item: clean(cell(r, 'sku')) || null, qty: clean(cell(r, 'quantity')) || null, raw_amount: clean(rawVal) || null }
+    // Skip total / subtotal footer rows rather than reporting them as problems (they are listed as deliberately excluded).
+    if (FOOTER.test(inv) || FOOTER.test(name)) { rowLog.push({ row: rowNo, kind: 'excluded', reason: 'Total row, not a sale', key: null, amount: null, detail }); continue }
     const date = parseDate(cell(r, 'txn_date'), dateOrder)
     const value = parseNumber(rawVal)
-    if (!inv) { issues.push({ row: rowNo, reason: 'missing invoice number' }); continue }
-    if (!name) { issues.push({ row: rowNo, reason: 'missing pharmacy name' }); continue }
-    if (!date) { issues.push({ row: rowNo, reason: `unreadable date "${clean(cell(r, 'txn_date'))}"` }); continue }
-    if (value === null) { issues.push({ row: rowNo, reason: `unreadable value "${clean(rawVal)}"` }); continue }
-    if (date < periodStart || date > periodEnd) { outOfPeriod++; issues.push({ row: rowNo, reason: `date ${date} is outside the statement period` }); continue }
+    const signedOf = () => (value === null ? null : parseDocType(cell(r, 'doc_type'), value) === 'invoice' ? Math.abs(value) : -Math.abs(value))
+    const bad = (reason: string, kind: 'unreadable' | 'excluded' = 'unreadable') => { issues.push({ row: rowNo, reason }); rowLog.push({ row: rowNo, kind, reason, key: null, amount: signedOf(), detail }) }
+    if (!inv) { bad('missing invoice number'); continue }
+    if (!name) { bad('missing pharmacy name'); continue }
+    if (!date) { bad(`unreadable date "${clean(cell(r, 'txn_date'))}"`); continue }
+    if (value === null) { bad(`unreadable value "${clean(rawVal)}"`); continue }
+    if (date < periodStart || date > periodEnd) { outOfPeriod++; bad(`date ${date} is outside the statement period`, 'excluded'); continue }
     const doc_type = parseDocType(cell(r, 'doc_type'), value)
     const signed = doc_type === 'invoice' ? Math.abs(value) : -Math.abs(value)
     const line_ref = clean(cell(r, 'line_ref')) || clean(cell(r, 'sku')) || '1'
@@ -201,17 +213,19 @@ export function extractLines(opts: {
     const prior = seen.get(key)
     const col = parseNumber(cell(r, 'collected_value'))
     if (prior !== undefined) {
-      duplicates.push({ row: rowNo, key, same: prior === signed })
+      duplicates.push({ row: rowNo, key, same: prior.v === signed })
+      rowLog.push({ row: rowNo, kind: 'duplicate', reason: `Repeats row ${prior.row} of this file (${prior.v === signed ? 'same value' : 'different value; the first one is kept'})`, key, amount: signed, detail })
       continue
     }
-    seen.set(key, signed)
+    seen.set(key, { v: signed, row: rowNo })
+    rowLog.push({ row: rowNo, kind: 'line', reason: null, key, amount: signed, detail })
     lines.push({
       line_no: rowNo, doc_type, invoice_ref: inv, line_ref, txn_date: date, pharmacy_name_raw: name,
       pharmacy_tax_id_raw: clean(cell(r, 'pharmacy_tax_id')) || null, pharmacy_address_raw: clean(cell(r, 'pharmacy_address')) || null, sku: clean(cell(r, 'sku')) || null,
       quantity: parseNumber(cell(r, 'quantity')), value: signed, collected_value: col, dedupe_key: key,
     })
   }
-  return { lines, issues, duplicates, outOfPeriod }
+  return { lines, issues, duplicates, outOfPeriod, rowLog }
 }
 
 // ---------- CSV ----------
