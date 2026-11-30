@@ -9,3 +9,10 @@ next-env.d.ts
 
 # security audit reports (never commit or serve)
 audit/
+
+# local clutter: macOS folder files, delivery bundles, scratch data
+.DS_Store
+*.zip
+distributors-filled.csv
+_archive/
+files/
