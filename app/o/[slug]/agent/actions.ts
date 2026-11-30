@@ -8,7 +8,7 @@ import { encryptSecret, decryptSecret } from '@/lib/crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { cleanConfig, type SourceType } from '@/lib/agent/rules'
 import { resetFiles } from '@/lib/statements/reset'
-import { runSource, testSource } from '@/lib/agent/run'
+import { runSource, testSource, ensureLocalSource } from '@/lib/agent/run'
 
 const root = (slug: string, part?: 'sources' | 'needs') => `/o/${slug}/agent${part === 'sources' ? '?setup=sources' : part === 'needs' ? '?show=needs' : ''}`
 const here = (slug: string, id: string) => `/o/${slug}/agent/${id}`
@@ -253,4 +253,19 @@ export async function setAutoRun(slug: string, fd: FormData) {
   if (error) back(path, 'error', friendly(error.message))
   await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.auto_run_changed', p_entity: 'organization', p_entity_id: org.id, p_details: { on } })
   back(path, 'ok', on ? 'The automatic check is on.' : 'The automatic check is off. Use Run now or upload a file.')
+}
+
+/** Whether the AI helps with files uploaded from a computer (on unless switched off). Kept on the upload channel's own settings. */
+export async function setUploadAi(slug: string, fd: FormData) {
+  const path = `/o/${slug}/agent?setup=uploads`
+  const { sb, org } = await manage(slug, path)
+  const on = fd.get('ai_help') === 'on'
+  const admin = supabaseAdmin()
+  const id = await ensureLocalSource(admin, org.id).catch(() => '')
+  if (!id) back(path, 'error', 'Could not prepare the upload channel.')
+  const { data: src } = await admin.from('agent_sources').select('config').eq('id', id).single()
+  const { error } = await admin.from('agent_sources').update({ config: { ...((src?.config as object) ?? {}), ai_help: on } }).eq('id', id).eq('org_id', org.id)
+  if (error) back(path, 'error', friendly(error.message))
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.upload_ai_changed', p_entity: 'organization', p_entity_id: org.id, p_details: { on } })
+  back(path, 'ok', on ? 'The AI will help with uploaded files.' : 'The AI will not help with uploaded files.')
 }

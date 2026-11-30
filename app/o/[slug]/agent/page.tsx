@@ -3,7 +3,7 @@ import { ReasonNote } from '@/components/ReasonNote'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { when } from '@/lib/format'
 import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
-import { createSource, runNow, runAllNow, setSourceEnabled, setAutoRun, itemAction } from './actions'
+import { createSource, runNow, runAllNow, setSourceEnabled, setAutoRun, itemAction, setUploadAi } from './actions'
 import { Submit } from '@/components/Submit'
 import { AgentUpload } from '@/components/AgentUpload'
 import { uploadStatement } from '../statements/actions'
@@ -37,6 +37,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   const { data: dists } = canUpload ? await ctx.sb.from('distributors').select('id,name').eq('org_id', ctx.org.id).eq('active', true).order('name') : { data: null }
   const mine = canUpload ? (await ctx.sb.from('user_upload_defaults').select('id,pattern,distributor_id,kind,value_basis,period_mode,autonomy,allow_ai,position').eq('org_id', ctx.org.id).eq('user_id', ctx.user.id).order('position')).data ?? [] : []
   const localSource = canUpload && dists?.length ? await ensureLocalSource(supabaseAdmin(), ctx.org.id).catch(() => '') : ''
+  const aiHelp = localSource ? ((await supabaseAdmin().from('agent_sources').select('config').eq('id', localSource).maybeSingle()).data?.config as { ai_help?: boolean } | null)?.ai_help !== false : true
   const aiOn = canUpload ? ((await ctx.sb.from('ai_model_configs').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('enabled', true)).count ?? 0) > 0 : false
   const { data: orgRow } = await ctx.sb.from('organizations').select('agent_auto').eq('id', ctx.org.id).maybeSingle()
   const auto = orgRow?.agent_auto !== false
@@ -45,11 +46,12 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   const last = [...polled].filter(x => x.last_run_at).sort((a, b) => Date.parse(b.last_run_at as string) - Date.parse(a.last_run_at as string))[0]
   const needs = attention?.length ?? 0
   const startUpload = canUpload && sp.start === 'upload'
-  const setup = ['sources', 'defaults', 'manual'].includes(sp.setup) ? sp.setup : ''
+  const setup = ['sources', 'defaults', 'manual', 'uploads'].includes(sp.setup) ? sp.setup : ''
   const show = sp.show === 'needs' ? 'needs' : 'all'
   const rows = show === 'needs' ? attention : recent
   const SETUP = [
     { k: 'sources', t: 'Mailboxes and rules', s: 'Where the agent looks, and what each file is', n: sources?.length ?? 0 as number | null, on: true },
+    { k: 'uploads', t: 'Upload settings', s: 'Whether the AI helps with uploaded files', n: null as number | null, on: manage && canUpload },
     { k: 'defaults', t: 'My defaults', s: 'Saved choices for uploads', n: mine.length as number | null, on: canUpload },
     { k: 'manual', t: 'Manual upload', s: 'You choose everything yourself', n: null as number | null, on: canUpload },
   ].filter(x => x.on)
@@ -136,6 +138,17 @@ export default async function Agent({ params, searchParams }: { params: Promise<
           ))}
         </nav>
       </div>
+
+      {setup === 'uploads' && manage && canUpload && (
+        <div className="card">
+          <h2>Upload settings</h2>
+          <p className="sub">Files uploaded from a computer always read the distributor from the file, and the agent stores, reads and extracts them. Here you decide whether the AI may help when the direct reader cannot prove a PDF or the file’s own text does not name the distributor.</p>
+          <form action={setUploadAi.bind(null, slug)}>
+            <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" name="ai_help" defaultChecked={aiHelp} /> Let the AI help with uploaded files{aiOn ? '' : ' (no AI model is set up yet, so it has no effect)'}</label>
+            <div className="row" style={{ marginTop: 12 }}><button className="btn pri auto" type="submit">Save</button></div>
+          </form>
+        </div>
+      )}
 
       {setup === 'defaults' && canUpload && localSource && <AgentUpload slug={slug} from="agent" part="defaults" dists={(dists ?? []) as { id: string; name: string }[]} defaults={mine as UploadDefault[]} sourceId={localSource} canAi={aiOn} />}
 

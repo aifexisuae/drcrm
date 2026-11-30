@@ -1,7 +1,7 @@
 'use client'
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { globMatch, pickDefault, suggestPattern, type UploadDefault } from '@/lib/agent/glob'
+import type { UploadDefault } from '@/lib/agent/glob'
 import { AgentLive } from '@/components/AgentLive'
 import { saveUploadDefault, deleteUploadDefault } from '@/app/o/[slug]/statements/defaults'
 
@@ -11,42 +11,24 @@ const GO: [string, string][] = [['stage', 'Store only'], ['read', 'Store and rea
 type Result = { status: string; reason: string | null; fileId: string | null; saved?: string; error?: string }
 
 /** Upload from this computer, handled by the agent: it fills the details from the person's own defaults, the person confirms, and the live stages follow. */
-export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'statements', part = 'upload' }: { slug: string; dists: Dist[]; defaults: UploadDefault[]; sourceId: string; canAi: boolean; from?: 'statements' | 'agent'; part?: 'upload' | 'defaults' }) {
+export function AgentUpload({ slug, dists, defaults, sourceId, from = 'statements', part = 'upload' }: { slug: string; dists: Dist[]; defaults: UploadDefault[]; sourceId: string; canAi?: boolean; aiHelp?: boolean; from?: 'statements' | 'agent'; part?: 'upload' | 'defaults' }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
-  const [hit, setHit] = useState<UploadDefault | null>(null)
-  const [f, setF] = useState({ distributor_id: '', kind: 'stock_sale', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: true })
-  const [save, setSave] = useState(false)
-  const [pattern, setPattern] = useState('')
+  const [dist, setDist] = useState('')
   const [busy, setBusy] = useState(false)
   const [res, setRes] = useState<Result | null>(null)
   const [err, setErr] = useState('')
   const [live, setLive] = useState(false)
 
-  const pick = (file: File | undefined) => {
-    setRes(null); setErr('')
-    if (!file) { setName(''); setHit(null); return }
-    setName(file.name)
-    const d = pickDefault(defaults, file.name)
-    setHit(d)
-    if (d) setF({ distributor_id: d.distributor_id ?? '', kind: d.kind, value_basis: d.value_basis, period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai })
-    else setF({ distributor_id: '', kind: 'stock_sale', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: true })
-    setSave(!d); setPattern(d ? d.pattern : suggestPattern(file.name))
-  }
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(x => ({ ...x, [k]: v }))
-  const tag = (ok: boolean) => hit ? <span className="live-tag ok">from my default “{hit.pattern}”</span> : (ok ? null : <span className="live-tag ask">choose</span>)
-  const autoTag = hit ? tag(true) : (f.distributor_id ? null : <span className="live-tag ok">the agent reads it</span>)
-  const pdf = /\.pdf$/i.test(name)
-  const matches = useMemo(() => defaults.filter(d => name && globMatch(d.pattern, name)).length, [defaults, name])
+  const pick = (file: File | undefined) => { setRes(null); setErr(''); setDist(''); setName(file ? file.name : '') }
 
-  async function send() {
+  /** The agent always reads the distributor from the file, and goes all the way (store, read, extract). The server decides whether the AI helps. */
+  async function send(distributorId = '') {
     const file = fileRef.current?.files?.[0]
     if (!file) { setErr('Choose a file first.'); return }
-        setErr(''); setBusy(true); setRes(null); setLive(true)
+    setErr(''); setBusy(true); setRes(null); setLive(true)
     const fd = new FormData()
-    fd.set('file', file); fd.set('slug', slug)
-    Object.entries(f).forEach(([k, v]) => fd.set(k, typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v)))
-    fd.set('save_default', save ? 'on' : 'off'); fd.set('pattern', pattern)
+    fd.set('file', file); fd.set('slug', slug); fd.set('distributor_id', distributorId)
     try {
       const r = await fetch('/api/agent/upload', { method: 'POST', body: fd })
       const j = await r.json()
@@ -54,52 +36,36 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
     } catch { setErr('The upload could not be sent. Check your connection and try again.') }
     setBusy(false)
   }
+  const needsDistributor = !!res && res.status === 'needs_review' && !res.fileId && /distributor/i.test(res.reason ?? '')
 
   if (part === 'upload') return (
     <div className="card">
       <h2>Upload with the agent</h2>
-      <p className="sub">Pick a file from this computer. The agent checks it against your own defaults, fills in the details, and you confirm. Each step shows live below.</p>
+      <p className="sub">Pick a file from this computer. The agent reads the distributor and the period from the file, stores it, reads it and extracts it. Each step shows live below.</p>
       <div className="row">
         <label className="lbl">File (CSV, XLSX or PDF, up to 4 MB)<input ref={fileRef} className="fld" type="file" accept=".csv,.xlsx,.xlsm,.pdf,.txt" onChange={e => pick(e.target.files?.[0])} /></label>
       </div>
       {name && (
-        <div style={{ marginTop: 14 }}>
-          <p className="sub" style={{ marginBottom: 8 }}>{hit ? `Matched your default “${hit.pattern}”${matches > 1 ? ' (the first of ' + matches + ' that fit)' : ''}. Change anything before sending.` : 'None of your defaults fits this file. Choose the details once and, if you like, save them as a default.'}</p>
-          <div className="row">
-            <label className="lbl">Distributor {autoTag}
-              <select className="fld" value={f.distributor_id} onChange={e => set('distributor_id', e.target.value)}><option value="">Read from the file (recommended)</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-            </label>
-            <label className="lbl">Statement type
-              <select className="fld" value={f.kind} onChange={e => set('kind', e.target.value)}><option value="invoice">Invoices and credit notes</option><option value="stock_sale">Stock and sale</option></select>
-            </label>
-            {f.kind === 'stock_sale' && <label className="lbl">Value basis
-              <select className="fld" value={f.value_basis} onChange={e => set('value_basis', e.target.value)}><option value="ptr">PTR</option><option value="nrv">NRV</option><option value="statement">Value on the statement</option></select>
-            </label>}
-            <label className="lbl">Period
-              <select className="fld" value={f.period_mode} onChange={e => set('period_mode', e.target.value)}>{PERIOD.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            </label>
-            <label className="lbl">Agent goes as far as
-              <select className="fld" value={f.autonomy} onChange={e => set('autonomy', e.target.value)}>{GO.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            </label>
-          </div>
-          {pdf && canAi && <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}><input type="checkbox" checked={f.allow_ai} onChange={e => set('allow_ai', e.target.checked)} /> Allow the AI to help: read this PDF if the direct reader cannot prove it, and name the distributor if the file’s own text does not</label>}
-          <div className="row" style={{ marginTop: 12 }}>
-            <label className="lbl" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={save} onChange={e => setSave(e.target.checked)} /> {hit ? 'Update my default with these choices' : 'Save as my default for files like'}</label>
-            {save && <input className="fld" style={{ maxWidth: 220 }} value={pattern} onChange={e => setPattern(e.target.value)} aria-label="File name pattern" placeholder="ABC*" />}
-          </div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn pri auto" onClick={send} disabled={busy}>{busy ? 'Working…' : 'Send to agent'}</button>
-            {err && <span role="alert" style={{ color: '#b91c1c' }}>{err}</span>}
+        <div className="row" style={{ marginTop: 12 }}>
+          <button type="button" className="btn pri auto" onClick={() => send()} disabled={busy}>{busy ? 'Working…' : 'Run with agent'}</button>
+          {err && <span role="alert" style={{ color: '#b91c1c' }}>{err}</span>}
+        </div>
+      )}
+      {needsDistributor && (
+        <div className="flash error" style={{ marginTop: 12 }} role="status">
+          The agent could not tell which distributor this file is from. Choose it and run again.
+          <div className="row" style={{ marginTop: 10 }}>
+            <select className="fld" value={dist} onChange={e => setDist(e.target.value)} aria-label="Distributor"><option value="">Choose the distributor…</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+            <button type="button" className="btn pri auto" disabled={!dist || busy} onClick={() => send(dist)}>Run again</button>
           </div>
         </div>
       )}
-      {res && (
+      {res && !needsDistributor && (
         <div className={'flash ' + (res.status === 'failed' ? 'error' : 'ok')} style={{ marginTop: 12 }} role="status">
-          {res.status === 'extracted' ? 'Extracted.' : res.status === 'duplicate' ? 'Already uploaded.' : res.status === 'failed' ? 'It failed.' : res.status === 'needs_review' ? 'Needs your review.' : 'Stored.'} {res.reason ?? ''} {res.saved ?? ''} {res.fileId ? <Link href={`/o/${slug}/statements/${res.fileId}`}>Open the statement</Link> : null}
+          {res.status === 'extracted' ? 'Extracted.' : res.status === 'duplicate' ? 'Already uploaded.' : res.status === 'failed' ? 'It failed.' : res.status === 'needs_review' ? 'Needs your review.' : 'Stored.'} {res.reason ?? ''} {res.fileId ? <Link href={`/o/${slug}/statements/${res.fileId}`}>Open the statement</Link> : null}
         </div>
       )}
       {live && <div style={{ marginTop: 14 }}><AgentLive sourceId={sourceId} /></div>}
-
     </div>
   )
   return (

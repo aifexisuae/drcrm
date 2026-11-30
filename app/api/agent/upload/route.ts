@@ -13,13 +13,6 @@ export const maxDuration = 300
 const Choice = z.object({
   slug: z.string().min(1).max(80),
   distributor_id: z.union([z.string().uuid(), z.literal('')]).optional().transform(v => v || null),
-  kind: z.enum(['invoice', 'stock_sale']),
-  value_basis: z.enum(['ptr', 'nrv', 'statement']).default('ptr'),
-  period_mode: z.enum(['previous_month', 'current_month', 'from_filename', 'from_content', 'from_received_month']),
-  autonomy: z.enum(['stage', 'read', 'extract']),
-  allow_ai: z.enum(['on', 'off']).default('off'),
-  save_default: z.enum(['on', 'off']).default('off'),
-  pattern: z.string().trim().max(120).optional(),
 })
 
 /**
@@ -33,7 +26,7 @@ export async function POST(req: Request) {
   fd.forEach((v, k) => { if (typeof v === 'string') raw[k] = v })
   const p = Choice.safeParse(raw)
   const file = fd.get('file')
-  if (!p.success) return NextResponse.json({ error: 'Choose the statement type, how to find the period and how far the agent goes.' }, { status: 400 })
+  if (!p.success) return NextResponse.json({ error: 'The upload could not be read. Try again.' }, { status: 400 })
   if (!(file instanceof File) || file.size === 0) return NextResponse.json({ error: 'Choose a file to upload.' }, { status: 400 })
   if (file.size > MAX_BYTES) return NextResponse.json({ error: 'That file is over 4 MB. Split it by month and upload the parts.' }, { status: 413 })
   if (kindOf(file.name) === 'unsupported') return NextResponse.json({ error: 'Upload a CSV, XLSX or PDF file.' }, { status: 400 })
@@ -52,20 +45,12 @@ export async function POST(req: Request) {
     if (!dist) return NextResponse.json({ error: 'That distributor is not in this organisation.' }, { status: 400 })
   }
 
+  // Fixed on purpose: stock and sale, period from the file name then its text, and the agent goes all the way. The AI helps unless the organisation turned it off in Upload settings.
   const d = p.data
-  let saved = ''
-  if (d.save_default === 'on') {
-    const pattern = (d.pattern || '').trim()
-    if (!pattern || pattern.replace(/[*|\s]/g, '').length < 2) saved = 'Not saved: the pattern is too general.'
-    else {
-      const row = { org_id: org.id, user_id: u.user.id, pattern, distributor_id: d.distributor_id, kind: d.kind, value_basis: d.kind === 'stock_sale' ? d.value_basis : 'ptr', period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai === 'on' }
-      const { error } = await sb.from('user_upload_defaults').upsert(row, { onConflict: 'org_id,user_id,pattern' })
-      saved = error ? 'Could not save your default: ' + error.message : `Saved “${pattern}” as your default.`
-    }
-  }
-
+  const { data: loc } = await admin.from('agent_sources').select('config').eq('org_id', org.id).eq('type', 'local').limit(1).maybeSingle()
+  const aiHelp = (loc?.config as { ai_help?: boolean } | null)?.ai_help !== false
   const o = await ingestLocal(admin, org.id, u.user.id, { filename: file.name.slice(0, 200), buf: Buffer.from(await file.arrayBuffer()), contentType: file.type }, {
-    distributor_id: d.distributor_id, kind: d.kind, value_basis: d.kind === 'stock_sale' ? d.value_basis : 'ptr', period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai === 'on',
+    distributor_id: d.distributor_id, kind: 'stock_sale', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: aiHelp,
   })
-  return NextResponse.json({ status: o.status, reason: o.reason ?? null, fileId: o.fileId ?? null, itemId: o.itemId ?? null, sourceId: o.sourceId, saved })
+  return NextResponse.json({ status: o.status, reason: o.reason ?? null, fileId: o.fileId ?? null, itemId: o.itemId ?? null, sourceId: o.sourceId })
 }
