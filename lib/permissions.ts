@@ -12,6 +12,7 @@ export const NAV: { label: string; href: string; perm: Perm; group: string }[] =
   { group: 'Commercial', label: 'Advances', href: '/advances', perm: 'advances.view' },
   { group: 'Business', label: 'Import agent', href: '/agent', perm: 'agent.view' },
   { group: 'Business', label: 'Statements', href: '/statements', perm: 'statements.view' },
+  { group: 'Business', label: 'Reporting', href: '/reporting', perm: 'statements.view' },
   { group: 'Business', label: 'Exceptions', href: '/exceptions', perm: 'exceptions.view' },
   { group: 'Business', label: 'Floating sales', href: '/floating', perm: 'statements.view' },
   { group: 'Business', label: 'Sales ledger', href: '/sales', perm: 'statements.view' },

@@ -7,6 +7,7 @@ const NOUN: Record<string, string> = {
   statement_attempts: 'import attempt', statement_match_decisions: 'match decision', pharmacies: 'chemist', pharmacy_aliases: 'chemist alias',
   pharmacy_distributors: 'chemist–distributor link', doctors: 'doctor', doctor_pharmacy_map: 'doctor–chemist link', products: 'product', product_prices: 'product price',
   distributors: 'distributor', settlements: 'settlement', settlement_lines: 'settlement line', commitments: 'commitment', advances: 'advance', adjustments: 'adjustment',
+  distributor_reporting: 'reporting calendar', expected_statements: 'expected statement',
   rule_versions: 'business rule', org_members: 'team member', roles: 'role', agent_source: 'agent source', agent_item: 'agent file', organizations: 'organisation',
 }
 const noun = (entity: string) => NOUN[entity] ?? entity.replace(/_/g, ' ').replace(/s$/, '')
@@ -26,6 +27,8 @@ export function sentence(r: AuditRow): string {
   const name = [row.registered_name, row.name, row.label, row.filename, row.code].find(x => typeof x === 'string' && x) as string | undefined
   switch (r.action) {
     case 'agent.local_upload': case 'agent.upload': return `Import agent received ${d.filename ? `“${d.filename}”` : 'a file'}${d.status ? ` (${String(d.status).replace(/_/g, ' ')})` : ''}`
+    case 'reporting.exempt': return `Excused a missing statement${d.reason ? `: ${clip(String(d.reason), 80)}` : ''}${d.period_start ? ` (${String(d.period_start)} – ${String(d.period_end)})` : ''}`
+    case 'reporting.unexempt': return 'Removed an exemption for a statement period'
     case 'agent.run': return `Import agent ran${d.status ? `: ${String(d.status).replace(/_/g, ' ')}` : ''}`
     case 'insert':
       if (r.entity === 'match_exceptions') return `Chemist flagged for review${row.detail ? `: ${clip(String(row.detail), 90)}` : ''}`

@@ -21,5 +21,7 @@ export async function GET(req: Request) {
   const admin = supabaseAdmin()
   // Imports the host cut off (no heartbeat for 10 minutes) are closed here, so no statement stays "processing" for ever.
   const closed = await reapStale(admin as unknown as AttemptDb, null).catch(() => 0)
-  return NextResponse.json({ ...(await runDue(admin)), staleAttemptsClosed: closed })
+  // Expected statements for the new period, for every organisation with a reporting calendar.
+  const expected = await Promise.resolve(admin.rpc('generate_expected_all')).then(r => Number(r.data ?? 0)).catch(() => 0)
+  return NextResponse.json({ ...(await runDue(admin)), staleAttemptsClosed: closed, expectedStatementsCreated: expected })
 }
