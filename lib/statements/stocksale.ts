@@ -58,12 +58,12 @@ export type ProductRef = { id: string; code: string; name: string; pack: string 
 export type PriceRow = { product_id: string; valid_from: string; nrv: number; ptr: number }
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
-/** Matches a statement's product text to the master by code, name, "name + pack" or an alias. Exact after normalising: a near miss is reported, never guessed. */
+/** Matches a statement's product text to the master by name, "name + pack" or an alias. Exact after normalising: a near miss is reported, never guessed. */
 export function buildProductIndex(products: ProductRef[]) {
   const m = new Map<string, string>()
   const clash = new Set<string>()
   const put = (k: string, id: string) => { k = norm(k); if (!k) return; const old = m.get(k); if (old && old !== id) clash.add(k); else m.set(k, id) }
-  for (const p of products) { put(p.code, p.id); put(p.name, p.id); if (p.pack) put(`${p.name} ${p.pack}`, p.id); for (const a of p.aliases) put(a, p.id) }
+  for (const p of products) { put(p.name, p.id); if (p.pack) put(`${p.name} ${p.pack}`, p.id); for (const a of p.aliases) put(a, p.id) }
   return { find(text: string, pack?: string | null): string | null {
     for (const k of [pack ? norm(`${text} ${pack}`) : '', norm(text)]) { if (k && m.has(k) && !clash.has(k)) return m.get(k) as string }
     return null
@@ -117,9 +117,8 @@ export function extractStockSale(o: {
     if (!prod) { issues.push({ row: i + 1, reason: 'missing product' }); continue }
     if (sale === 0 && free === 0) continue
     if (cell(r, 'sale_qty') !== undefined && clean(cell(r, 'sale_qty')) !== '' && parseNumber(cell(r, 'sale_qty')) === null) { issues.push({ row: i + 1, reason: `unreadable quantity "${clean(cell(r, 'sale_qty'))}"` }); continue }
-    const pcode = clean(cell(r, 'product_code'))
-    const pid = (pcode ? idx.find(pcode) : null) ?? idx.find(prod, clean(cell(r, 'pack')) || null)
-    if (!pid) { const k = pcode ? `${pcode} ${prod}` : prod; unknown.add(k); const u = (unknownDetail[k] ??= { rows: 0, value: 0 }); u.rows++; const pv = parseNumber(cell(r, 'value')) ?? 0; u.value += pv
+    const pid = idx.find(prod, clean(cell(r, 'pack')) || null)   // by name only: the distributor's item codes mean nothing here
+    if (!pid) { const k = prod; unknown.add(k); const u = (unknownDetail[k] ??= { rows: 0, value: 0 }); u.rows++; const pv = parseNumber(cell(r, 'value')) ?? 0; u.value += pv
       const lk = `${norm(name)}|${norm(k)}`; const l = lo.get(lk) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, label: k, sale: 0, free: 0, val: 0 }; l.sale += sale; l.free += free; l.val += pv; lo.set(lk, l)
       continue }
     // "statement" basis counts the distributor's printed value, so a price in the product list is not needed (it is still kept for the PTR / NRV columns when there is one)

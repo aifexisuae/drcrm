@@ -38,9 +38,9 @@ describe('product learning', () => {
   it('never proposes without a printed value to check against', () => {
     expect(propose(it_('350032', 'SLC ACNE BAR', 94, 0), products, prices, '2026-10-31').confidence).toBe('check')
   })
-  it('adds the name and code as aliases but never one another product already uses', () => {
+  it('adds the printed name (never the distributor’s code) as an alias, unless another product already uses it', () => {
     const pr = propose(it_('350032', 'SLC ACNE BAR', 94, 13931), products, prices, '2026-10-31')
-    expect(aliasesFor(pr, products)).toEqual(['SLC ACNE BAR', '350032'])
+    expect(aliasesFor(pr, products)).toEqual(['SLC ACNE BAR'])
     const taken = [...products.slice(1), P('1', 'F0082', 'SLC ACNE BAR 100g', '100g'), P('9', 'F9999', 'OTHER', null, ['350032'])]
     expect(aliasesFor(pr, taken)).toEqual(['SLC ACNE BAR'])
   })

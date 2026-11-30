@@ -50,7 +50,7 @@ export function collectUnknown(o: {
   for (let i = o.headerIdx + 1; i < rows.length; i++) {
     const r = rows[i]
     if (!r) continue
-    const code = cell(r, map.product_code), name = cell(r, map.product)
+    const code = '', name = cell(r, map.product)
     if (!name || /^(grand\s+total|sub\s*-?\s*total|total)s?\s*:?$/i.test(name)) continue
     const qty = num(cell(r, map.sale_qty)) ?? 0
     if (qty === 0) continue
@@ -97,30 +97,30 @@ export function propose(item: Unknown, products: ProductRef[], prices: PriceRow[
   const base = { item, unit, product: best.p, ptr: best.ptr, nameScore: Math.round(best.ns * 100) / 100, priceDiffPct: best.diff === null ? null : Math.round(best.diff * 10) / 10, score: best.score, pack: best.pack, priceBand: best.band as Proposal['priceBand'], alternatives: cands.slice(1, 4).map(c => ({ code: c.p.code, name: c.p.name, score: c.score, priceDiffPct: c.diff === null ? null : Math.round(c.diff * 10) / 10 })) }
   const runner = cands[1]
   const lead = runner ? best.score - runner.score : 100
-  if (best.pack === 'conflict') return { ...base, confidence: 'check', reason: `Printed size differs from ${best.p.code} (${best.p.pack ?? best.p.name}); a person must confirm the pack.` }
+  if (best.pack === 'conflict') return { ...base, confidence: 'check', reason: `Printed size differs from ${best.p.name} (${best.p.pack ?? best.p.name}); a person must confirm the pack.` }
   if (unit === null) return { ...base, confidence: 'check', reason: 'The statement prints no value for this product, so the price cannot confirm the match.' }
   if (best.diff === null) return { ...base, confidence: 'check', reason: 'The matching product has no price in force, so the price cannot confirm the match.' }
-  if (best.band === 'exception') return { ...base, confidence: 'check', reason: `Closest name is ${best.p.code} but the unit price is ${base.priceDiffPct}% off (over ${cfg.priceReview}%).` }
-  if (best.score >= cfg.suggest && lead < cfg.margin) return { ...base, confidence: 'probable', reason: `Score ${best.score}, but ${runner.p.code} ${runner.p.name} fits about as well.` }
+  if (best.band === 'exception') return { ...base, confidence: 'check', reason: `Closest name is ${best.p.name} but the unit price is ${base.priceDiffPct}% off (over ${cfg.priceReview}%).` }
+  if (best.score >= cfg.suggest && lead < cfg.margin) return { ...base, confidence: 'probable', reason: `Score ${best.score}, but ${runner.p.name} fits about as well.` }
   if (best.score >= cfg.auto && best.band === 'strong') return { ...base, confidence: 'confident', reason: `Name and unit price both agree (score ${best.score}).` }
   if (best.score >= cfg.suggest) return { ...base, confidence: 'probable', reason: best.band === 'strong' ? `Score ${best.score}; confirm the match.` : `Name agrees; the unit price is ${base.priceDiffPct}% off (a scheme or discount may explain it).` }
   if (best.diff <= 1) return { ...base, confidence: 'probable', reason: 'Price agrees exactly but the names differ.' }
-  return { ...base, confidence: 'check', reason: `Closest name is ${best.p.code}; score ${best.score}, unit price ${base.priceDiffPct}% off.` }
+  return { ...base, confidence: 'check', reason: `Closest name is ${best.p.name}; score ${best.score}, unit price ${base.priceDiffPct}% off.` }
 }
 
 export function proposeAll(items: Unknown[], products: ProductRef[], prices: PriceRow[], onDate: string, cfg: ScoreConfig = DEFAULT_SCORE_CONFIG): Proposal[] {
   return items.map(i => propose(i, products, prices, onDate, cfg))
 }
 
-/** Aliases to add for a proposal: the printed name and the distributor's code, skipping any text another product already answers to. */
+/** Aliases to add for a proposal: the printed name, skipping any text another product already answers to. */
 export function aliasesFor(p: Proposal, products: ProductRef[]): string[] {
   if (!p.product) return []
   const taken = new Map<string, string>()
-  for (const q of products) for (const t of [q.code, q.name, ...(q.pack ? [`${q.name} ${q.pack}`] : []), ...q.aliases]) taken.set(norm(t), q.id)
-  return [p.item.name, p.item.code].filter(t => t && norm(t) && (!taken.has(norm(t)) || taken.get(norm(t)) === p.product!.id) && !p.product!.aliases.some(a => norm(a) === norm(t)))
+  for (const q of products) for (const t of [q.name, ...(q.pack ? [`${q.name} ${q.pack}`] : []), ...q.aliases]) taken.set(norm(t), q.id)
+  return [p.item.name].filter(t => t && norm(t) && (!taken.has(norm(t)) || taken.get(norm(t)) === p.product!.id) && !p.product!.aliases.some(a => norm(a) === norm(t)))
 }
 
 export function describe(p: Proposal): string {
-  const left = `${p.item.code ? p.item.code + ' ' : ''}${p.item.name}`
-  return p.product ? `${left} → maybe ${p.product.code} ${p.product.name} (${p.reason}${p.score !== undefined ? `; match score ${p.score}/100` : ""})` : `${left} (${p.reason})`
+  const left = p.item.name
+  return p.product ? `${left} → maybe ${p.product.name} (${p.reason}${p.score !== undefined ? `; match score ${p.score}/100` : ""})` : `${left} (${p.reason})`
 }

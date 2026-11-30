@@ -40,9 +40,9 @@ describe('stock and sale statements', () => {
   it('can value at NRV instead', () => {
     expect(run([header, ['Trust Chemist', 'Alocerene Bar', '100g', 90, 18]], 'nrv').lines[0].value).toBe(11951.1)
   })
-  it('matches by code, name, name + pack or alias', () => {
+  it('matches by name, name + pack or alias, never by a code', () => {
     const idx = buildProductIndex(prods)
-    expect(idx.find('PR-0001')).toBe('p1')
+    expect(idx.find('PR-0001')).toBeNull()   // the app’s own product code is not a way to match a statement
     expect(idx.find('alocerene bar')).toBe('p1')
     expect(idx.find('Glyconem', '30gm')).toBe('p2')
     expect(idx.find('Alocerene Bar-100 Gm')).toBe('p1')

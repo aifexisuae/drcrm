@@ -90,12 +90,11 @@ describe('"statement" value basis', () => {
   })
   it('still refuses a product that is not in the product list', () => {
     const r = run(rows, [prods[0]])
-    expect(r.problem.unknown).toEqual(['350077 N SWET POWDER 125GM'])
+    expect(r.problem.unknown).toEqual(['N SWET POWDER 125GM'])
   })
-  it('matches a product by its code first, then by name', () => {
+  it('matches a product by its name only, whatever code the distributor printed', () => {
     const r = run([rows[0], ['BETA 100002', 'ZZZ999', 'SLC ACNE BAR', 1, 0, '10.00']])
     expect(r.problem.unknown).toEqual([])
-    expect(r.lines[0].line_ref).toBe('350032')
   })
   it('needs the value column mapped', () => {
     expect(missingSs(autoMapSs(['Chemist', 'Product', 'Sale', 'Free']), 'statement')).toEqual(['value'])

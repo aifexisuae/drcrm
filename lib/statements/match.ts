@@ -75,6 +75,9 @@ export function trailingCode(raw: string): string | null {
   return m ? normCode(m[1]) : null
 }
 
+/** The printed chemist text without the distributor's own customer code at its end: only the name is compared. */
+export const withoutCode = (raw: string) => raw.replace(/(?:^|\s)[A-Za-z]{0,3}\d{3,9}\s*$/, '').trim() || raw.trim()
+
 export function buildIndex(pharmacies: Pharmacy[], aliases: Alias[], codes: DistCode[] = []) {
   const active = pharmacies.filter(p => p.active)
   const byTax = new Map<string, string[]>()
@@ -108,16 +111,11 @@ function pickByAddress(idx: Index, cands: { id: string; nameScore: number }[], r
   return confidence >= threshold ? { pharmacyId: top.id, confidence } : null
 }
 
-/** The exact steps only (distributor code, tax ID, name or alias). No fuzzy search, so it is cheap enough to run for every chemist on a page. Null when nothing matches exactly. */
+/** The exact steps only (tax ID, name or alias). No fuzzy search, so it is cheap enough to run for every chemist on a page. Null when nothing matches exactly. */
 export function matchExact(idx: Index, rawName: string, rawTax: string | null, rawAddress?: string | null, distributorId?: string | null, threshold = 85): MatchResult | null {
-  const codeKey = distributorId ? trailingCode(rawName) : null
-  if (codeKey) {
-    const hits = [...(idx.byCode.get(`${distributorId}|${codeKey}`) ?? [])]
-    if (hits.length === 1) return { status: 'matched', pharmacyId: hits[0], method: 'code', confidence: 100 }
-    if (hits.length > 1) return { status: 'exception', kind: 'conflict', suggestedPharmacyId: hits[0], confidence: null, detail: `Chemist code ${codeKey} is used for more than one pharmacy` }
-  }
+  // Chemists are matched by tax ID, name or alias. The distributor's own customer code is not used: it means nothing outside that distributor.
   const tax = normTax(rawTax)
-  const name = normName(rawName)
+  const name = normName(withoutCode(rawName))
   const taxHits = tax ? idx.byTax.get(tax) ?? [] : []
   const nameHits = [...(idx.byName.get(name) ?? [])]
 
@@ -137,14 +135,9 @@ export function matchExact(idx: Index, rawName: string, rawTax: string | null, r
 }
 
 export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null, threshold: number, rawAddress?: string | null, distributorId?: string | null): MatchResult {
-  const codeKey = distributorId ? trailingCode(rawName) : null
-  if (codeKey) {
-    const hits = [...(idx.byCode.get(`${distributorId}|${codeKey}`) ?? [])]
-    if (hits.length === 1) return { status: 'matched', pharmacyId: hits[0], method: 'code', confidence: 100 }
-    if (hits.length > 1) return { status: 'exception', kind: 'conflict', suggestedPharmacyId: hits[0], confidence: null, detail: `Chemist code ${codeKey} is used for more than one pharmacy` }
-  }
+  // Chemists are matched by tax ID, name or alias. The distributor's own customer code is not used: it means nothing outside that distributor.
   const tax = normTax(rawTax)
-  const name = normName(rawName)
+  const name = normName(withoutCode(rawName))
   const taxHits = tax ? idx.byTax.get(tax) ?? [] : []
   const nameHits = [...(idx.byName.get(name) ?? [])]
 

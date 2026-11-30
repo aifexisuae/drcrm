@@ -55,7 +55,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
       <p className="sub" style={{ margin: '0 0 10px' }}><b>Distributor:</b> {distributor || '—'} · <b>Chemists:</b> {c.matched} matched, {c.review} to confirm, {c.none} not in master · <b>Products:</b> {p.known} of {p.total} recognised, {toConfirm.length} to confirm</p>
       <div className="mtiles">
         <div className="mtile"><span>Products</span><b>{p.known}<small> of {p.total} recognised</small></b><div className="bar"><i style={{ width: `${share(p.known, p.total)}%` }} /></div><em>{toConfirm.length ? `${toConfirm.length} to confirm` : 'all recognised'}</em></div>
-        <div className="mtile"><span>Chemists matched</span><b>{c.matched}<small> of {c.total}</small></b><div className="bar"><i style={{ width: `${share(c.matched, c.total)}%` }} /></div><em>by code, name or alias</em></div>
+        <div className="mtile"><span>Chemists matched</span><b>{c.matched}<small> of {c.total}</small></b><div className="bar"><i style={{ width: `${share(c.matched, c.total)}%` }} /></div><em>by tax ID, name or alias</em></div>
         <div className="mtile"><span>Chemists to confirm</span><b>{c.review}<small> likely</small></b><div className="bar amber"><i style={{ width: `${share(c.review, c.total)}%` }} /></div><em>a close match was found</em></div>
         <div className="mtile"><span>Not in your master</span><b>{c.none}</b><div className="bar red"><i style={{ width: `${share(c.none, c.total)}%` }} /></div><em>no close match: add or skip</em></div>
       </div>
@@ -64,7 +64,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
         <Tabs initial={toConfirm.length ? 0 : chemTodo.length ? 1 : 2} tabs={[
           { label: <>Products to confirm <span className="chip amber">{pDone}/{toConfirm.length}</span></>, content: (<div>
             {toConfirm.length === 0 ? <p className="sub">All products recognised.</p> : <>
-              <p className="sub">The distributor uses its own item codes and short names. Each suggestion is based on the name and on the unit price (value ÷ quantity).</p>
+              <p className="sub">The distributor uses its own short names. Each suggestion is based on the name and on the unit price (value ÷ quantity).</p>
               <div className="scroll"><table className="mt">
                 <thead><tr><th>On the statement</th><th>Sold</th><th>Name match</th><th>Price check</th><th>Score / size</th><th>Nemus product</th><th>Decision</th></tr></thead>
                 <tbody>
@@ -74,22 +74,22 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                     const pre = s?.target ?? (x.product && (x.confidence === 'confident' || x.confidence === 'probable') ? x.product.id : '')
                     return (
                       <tr key={i} className={applied ? 'done' : ''}>
-                        <td><b>{x.item.name}</b><br /><small className="mono">{x.item.code || 'no code'}</small>
+                        <td><b>{x.item.name}</b>
                           {!applied && <><input type="hidden" name={`pk_${i}`} value={pKey(x)} /><input type="hidden" name={`pn_${i}`} value={x.item.name} /><input type="hidden" name={`pc_${i}`} value={x.item.code} /></>}</td>
                         <td>{x.item.qty}<br /><small>{x.unit !== null ? `${money(x.unit, currency)} each` : 'no value printed'}</small></td>
-                        <td>{x.product ? <><Pct v={x.nameScore * 100} label="How alike the names are" /><br /><small>{x.product.code}</small></> : <small>none</small>}</td>
+                        <td>{x.product ? <><Pct v={x.nameScore * 100} label="How alike the names are" /><br /><small>{x.product.name}</small></> : <small>none</small>}</td>
                         <td>{x.priceDiffPct === null ? <small>can’t check</small> : <><span className={`chip ${x.priceDiffPct <= 1 ? 'green' : x.priceDiffPct <= 5 ? 'amber' : 'red'}`}>{x.priceDiffPct <= 1 ? 'agrees' : `${x.priceDiffPct}% off`}</span><br /><small>PTR {x.ptr !== null ? money(x.ptr, currency) : '—'}</small></>}</td>
                         <td>{x.score === undefined ? <small>—</small> : <>
                           <b>{x.score}</b><small>/100</small>{' '}<span className={`chip ${x.priceBand === 'strong' ? 'green' : x.priceBand === 'ok' ? 'amber' : x.priceBand === 'none' ? '' : 'red'}`}>{x.priceBand === 'strong' ? 'price strong' : x.priceBand === 'ok' ? 'price acceptable' : x.priceBand === 'review' ? 'price: review' : x.priceBand === 'exception' ? 'price exception' : 'no price'}</span><br />
                           <small>{x.pack === 'match' ? 'size matches' : x.pack === 'conflict' ? 'SIZE DIFFERS' : 'size not printed'}</small>
-                          {x.alternatives && x.alternatives.length > 0 && <details><summary><small>Other candidates</small></summary>{x.alternatives.map(a => <small key={a.code} style={{ display: 'block' }}>{a.code} · {a.name} · {a.score}{a.priceDiffPct !== null ? ` · ${a.priceDiffPct}% off` : ''}</small>)}</details>}
+                          {x.alternatives && x.alternatives.length > 0 && <details><summary><small>Other candidates</small></summary>{x.alternatives.map(a => <small key={a.name} style={{ display: 'block' }}>{a.name} · {a.score}{a.priceDiffPct !== null ? ` · ${a.priceDiffPct}% off` : ''}</small>)}</details>}
                         </>}</td>
                         <td>
                           {applied ? <span className="chip green">Applied to master data</span> : <>
                             <select className="fld" name={`p_${i}`} defaultValue={pre} disabled={!canSave}>
                               <option value="">— decide later —</option>
-                              {x.product && <option value={x.product.id}>★ {x.product.code} · {x.product.name} · {x.confidence}</option>}
-                              {products.filter(q => q.id !== x.product?.id).map(q => <option key={q.id} value={q.id}>{q.code} · {q.name}</option>)}
+                              {x.product && <option value={x.product.id}>★ {x.product.name} · {x.confidence}</option>}
+                              {products.filter(q => q.id !== x.product?.id).map(q => <option key={q.id} value={q.id}>{q.name}</option>)}
                             </select>
                             <small className="why">{x.reason}</small></>}
                         </td>
@@ -101,7 +101,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
               </table></div></>}<Bar scope="product" noun="product" /></div>) },
           { label: <>Chemists to confirm <span className="chip amber">{cDone}/{chemTodo.length}</span></>, content: (<div>
             {chemTodo.length === 0 ? <p className="sub">No chemists need confirming.</p> : <>
-              <p className="sub">Accepting a chemist saves the distributor’s own code for it, so the same shop matches by itself next month. “No match” rows are probably not Nemus chemists: leave them, they wait in Exceptions.</p>
+              <p className="sub">Accepting a chemist saves the printed name as an alias of it, so the same shop matches by itself next month. “No match” rows are probably not Nemus chemists: leave them, they wait in Exceptions.</p>
               <div className="scroll"><table className="mt">
                 <thead><tr><th>On the statement</th><th>Lines / value</th><th>Best match</th><th>Chemist</th><th>Decision</th></tr></thead>
                 <tbody>
@@ -111,7 +111,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                     const applied = s?.decision === 'applied'
                     return (
                       <tr key={i} className={applied ? 'done' : ''}>
-                        <td><b>{r.raw.replace(/(?:^|\s)[A-Za-z]{0,3}\d{3,9}\s*$/, '')}</b><br />{r.code ? <small className="mono">code {r.code}</small> : <small>no code printed</small>}{!applied && <input type="hidden" name={`ck_${i}`} value={r.raw} />}{!applied && <input type="hidden" name={`cr_${i}`} value={r.raw} />}</td>
+                        <td><b>{r.raw.replace(/(?:^|\s)[A-Za-z]{0,3}\d{3,9}\s*$/, '')}</b>{!applied && <input type="hidden" name={`ck_${i}`} value={r.raw} />}{!applied && <input type="hidden" name={`cr_${i}`} value={r.raw} />}</td>
                         <td>{r.lines}<br /><small>{money(r.value, currency)}</small></td>
                         <td>{top ? <><Pct v={top.score} label={top.why} /><br /><small>{top.why}</small></> : <span className="chip red">no match</span>}</td>
                         <td>{applied ? <span className="chip green">Applied to master data</span> :
@@ -132,8 +132,8 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                 <tr key={l.row}>
                   <td>{l.chemistRaw.replace(/(?:^|\s)[A-Za-z]{0,3}\d{3,9}\s*$/, '')}<br /><small>row {l.row}</small></td>
                   <td>{l.chemist}<br /><span className="chip green">{l.chemistBy ?? 'matched'}</span></td>
-                  <td><b>{l.productRaw}</b><br /><small className="mono">{l.productCode || 'no code'}</small></td>
-                  <td>{l.product.code} · {l.product.name}{l.pack === 'conflict' ? <><br /><small>SIZE DIFFERS</small></> : null}</td>
+                  <td><b>{l.productRaw}</b></td>
+                  <td>{l.product.name}{l.pack === 'conflict' ? <><br /><small>SIZE DIFFERS</small></> : null}</td>
                   <td>{l.qty}{l.free ? <small> / {l.free} free</small> : null}</td>
                   <td>{money(l.value, currency)}</td>
                   <td>{l.priceDiffPct === null ? <small>can’t check</small> : <span className={`chip ${l.priceBand === 'strong' ? 'green' : l.priceBand === 'ok' ? 'amber' : 'red'}`}>{l.priceBand === 'strong' ? 'agrees' : `${l.priceDiffPct}% off`}</span>}</td>

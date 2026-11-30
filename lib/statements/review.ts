@@ -106,7 +106,7 @@ export function analyse(o: {
   const num = (s: string) => { const t = s.replace(/[,\s]/g, ''); const n = Number(t); return t !== '' && Number.isFinite(n) ? n : 0 }
 
   // products
-  const known = (code: string, name: string, pack: string) => !!((code ? pidx.find(code) : null) ?? pidx.find(name, pack || null))
+  const known = (_code: string, name: string, pack: string) => !!pidx.find(name, pack || null)
   const unknown = collectUnknown({ rows, headerIdx, map, known })
   const seen = new Set<string>()
   const rec = new Map<string, RecognisedRow>()
@@ -114,16 +114,15 @@ export function analyse(o: {
   for (let i = headerIdx + 1; i < rows.length; i++) {
     const r = rows[i]; if (!r) continue
     const name = cell(r, map.product); if (!name || /^(grand\s+total|sub\s*-?\s*total|total)s?\s*:?$/i.test(name)) continue
-    const k = `${cell(r, map.product_code)}|${name}`.toLowerCase(); if (seen.has(k)) continue
+    const k = `|${name}`.toLowerCase(); if (seen.has(k)) continue
     if (num(cell(r, map.sale_qty)) === 0) continue
     seen.add(k); total++
-    const code = cell(r, map.product_code)
-    const byCode = code ? pidx.find(code) : null
-    const pid = byCode ?? pidx.find(name, cell(r, map.pack) || null)
+    const code = ''
+    const pid = pidx.find(name, cell(r, map.pack) || null)
     if (pid) {
       const prod = o.products.find(x => x.id === pid)
       if (prod) {
-        const x = rec.get(k) ?? { code, name, qty: 0, value: 0, unit: null, product: { id: prod.id, code: prod.code, name: prod.name, pack: prod.pack }, by: byCode ? 'code' : 'name or alias', ptr: null, priceDiffPct: null, priceBand: 'none', pack: 'none', score: 0 } as RecognisedRow
+        const x = rec.get(k) ?? { code, name, qty: 0, value: 0, unit: null, product: { id: prod.id, code: prod.code, name: prod.name, pack: prod.pack }, by: 'name or alias', ptr: null, priceDiffPct: null, priceBand: 'none', pack: 'none', score: 0 } as RecognisedRow
         x.qty += num(cell(r, map.sale_qty)); x.value += num(cell(r, map.value)); rec.set(k, x)
       }
     }
@@ -176,7 +175,7 @@ export function analyse(o: {
     const qty = num(cell(r, map.sale_qty)), free = num(cell(r, map.free_qty))
     if (qty === 0 && free === 0) continue
     const ch = chemOf.get(cname); if (!ch) continue
-    const pcode = cell(r, map.product_code)
+    const pcode = ''
     const x = rec.get(`${pcode}|${pname}`.toLowerCase()); if (!x) continue
     all.push({ row: i + 1, chemistRaw: cname, chemist: phName.get(ch.matchedId ?? '') ?? cname, chemistBy: ch.method, productRaw: pname, productCode: pcode, product: { code: x.product.code, name: x.product.name }, qty, free, value: num(cell(r, map.value)), ptr: x.ptr, priceDiffPct: x.priceDiffPct, priceBand: x.priceBand, pack: x.pack, score: x.score })
   }

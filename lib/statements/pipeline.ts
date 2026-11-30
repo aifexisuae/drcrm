@@ -233,7 +233,7 @@ export async function extractFile(o: {
     if (r.problem.unknown.length) {
       // Distributors print their own item codes and short names. Tie them to our products by name AND unit price; apply only the clear-cut ones.
       const pidx = buildProductIndex(products)
-      const unknownItems = collectUnknown({ rows, headerIdx, map: ssMap, known: (code, name, pack) => !!((code ? pidx.find(code) : null) ?? pidx.find(name, pack || null)) })
+      const unknownItems = collectUnknown({ rows, headerIdx, map: ssMap, known: (_code, name, pack) => !!pidx.find(name, pack || null) })
       const proposals = proposeAll(unknownItems, products, priceRows, file.period_end)
       if (o.learnProducts === 'apply') {
         for (const pr of proposals.filter(x => x.confidence === 'confident')) {
@@ -245,12 +245,12 @@ export async function extractFile(o: {
             if (error) continue
           }
           target.aliases = [...target.aliases, ...add]
-          learned.push(`${pr.item.code ? pr.item.code + ' ' : ''}${pr.item.name} → ${pr.product.code}`)
+          learned.push(`${pr.item.name} → ${pr.product.name}`)
         }
         if (learned.length) { products = [...products]; r = run() }
       }
       const left = new Set(r.problem.unknown)
-      suggestions = proposals.filter(x => left.has(x.item.code ? `${x.item.code} ${x.item.name}` : x.item.name)).slice(0, 8).map(describe)
+      suggestions = proposals.filter(x => left.has(x.item.name)).slice(0, 8).map(describe)
     }
     if ((r.problem.unknown.length && !o.skipUnknown) || r.problem.noPrice.length) {
       const parts = [

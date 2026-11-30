@@ -11,23 +11,14 @@ describe('chemist code matching', () => {
     expect(trailingCode('No code here')).toBeNull()
     expect(trailingCode('Shop 12 Main Road 560041 104522')).toBe('104522')
   })
-  it('matches by code first, even when the name differs', () => {
+  it('ignores the distributor code: a different name is not matched by the code alone', () => {
     const idx = buildIndex([ph('a', 'Sri Ram Medicals'), ph('b', 'Other')], [], [{ distributor_id: D, pharmacy_id: 'a', distributor_code: '104522' }])
-    const m = matchPharmacy(idx, 'S R MEDICAL STORE 104522', null, 85, null, D)
-    expect(m).toMatchObject({ status: 'matched', pharmacyId: 'a', method: 'code' })
+    expect(matchPharmacy(idx, 'S R MEDICAL STORE 104522', null, 85, null, D)).not.toMatchObject({ method: 'code' })
   })
-  it('does not use another distributor’s code', () => {
-    const idx = buildIndex([ph('a', 'Sri Ram Medicals')], [], [{ distributor_id: 'dist-2', pharmacy_id: 'a', distributor_code: '104522' }])
-    expect(matchPharmacy(idx, 'Unknown shop 104522', null, 85, null, D).status).toBe('exception')
-  })
-  it('falls back to the name when the code is unknown', () => {
+  it('compares the name only: the code printed after it is dropped', () => {
     const idx = buildIndex([ph('a', 'Sri Ram Medicals')], [], [])
-    expect(matchPharmacy(idx, 'Sri Ram Medicals 999999', null, 85, null, D)).not.toMatchObject({ method: 'code' })
+    expect(matchPharmacy(idx, 'Sri Ram Medicals 104522', null, 85, null, D)).toMatchObject({ status: 'matched', pharmacyId: 'a', method: 'alias' })
     expect(matchPharmacy(idx, 'Sri Ram Medicals', null, 85, null, D)).toMatchObject({ status: 'matched', method: 'alias' })
-  })
-  it('flags a code shared by two pharmacies', () => {
-    const idx = buildIndex([ph('a', 'A'), ph('b', 'B')], [], [{ distributor_id: D, pharmacy_id: 'a', distributor_code: '1234' }, { distributor_id: D, pharmacy_id: 'b', distributor_code: '1234' }])
-    expect(matchPharmacy(idx, 'X 1234', null, 85, null, D)).toMatchObject({ status: 'exception', kind: 'conflict' })
   })
 })
 

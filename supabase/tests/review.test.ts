@@ -26,10 +26,10 @@ describe('chemist scoring', () => {
 })
 
 describe('exact matching', () => {
-  it('matches by the distributor code without any fuzzy search', () => {
-    const idx = buildIndex(master, [], [{ distributor_id: 'D', pharmacy_id: 'c', distributor_code: '104522' }])
-    expect(matchExact(idx, 'WHATEVER 104522', null, null, 'D')).toMatchObject({ status: 'matched', pharmacyId: 'c', method: 'code' })
-    expect(matchExact(idx, 'Something else 999999', null, null, 'D')).toBeNull()
+  it('matches by name or alias without any fuzzy search, and never by the distributor code', () => {
+    const idx = buildIndex(master, [{ pharmacy_id: 'c', normalized: 'sri ram medicals jayanagar' }], [{ distributor_id: 'D', pharmacy_id: 'c', distributor_code: '104522' }])
+    expect(matchExact(idx, 'SRI RAM MEDICALS JAYANAGAR 104522', null, null, 'D')).toMatchObject({ status: 'matched', pharmacyId: 'c', method: 'alias' })
+    expect(matchExact(idx, 'Something else 104522', null, null, 'D')).toBeNull()
   })
 })
 
@@ -52,26 +52,26 @@ describe('chemist ranking', () => {
 describe('analyse', () => {
   const rows = [['Chemist', 'Code', 'Product', 'Qty', 'Value'], ['SRI RAM MEDICALS JAYANAGAR 104522', 'X1', 'MYSTERY', '2', '100'], ['GANESH MEDICALS RAJAJINAGAR 004056', 'X1', 'MYSTERY', '1', '50']]
   const map = { pharmacy_name: 0, product_code: 1, product: 2, sale_qty: 3, value: 4 }
-  const base = { rows, headerIdx: 0, map, products: [{ id: 'p1', code: 'F1', name: 'MYSTERY ITEM', pack: null, aliases: [] }], prices: [{ product_id: 'p1', valid_from: '2026-04-01', nrv: 40, ptr: 50 }], periodEnd: '2026-10-31', pharmacies: master, aliases: [], distributorId: 'D', threshold: 85 }
+  const base = { rows, headerIdx: 0, map, products: [{ id: 'p1', code: 'F1', name: 'MYSTERY ITEM', pack: null, aliases: [] }], prices: [{ product_id: 'p1', valid_from: '2026-04-01', nrv: 40, ptr: 50 }], periodEnd: '2026-10-31', pharmacies: master, aliases: [{ pharmacy_id: 'c', normalized: 'sri ram medicals jayanagar' }], distributorId: 'D', threshold: 85 }
   it('counts chemists and products and proposes matches', () => {
-    const a = analyse({ ...base, codes: [{ distributor_id: 'D', pharmacy_id: 'c', distributor_code: '104522' }] })
+    const a = analyse({ ...base, codes: [] })
     expect(a.chemists).toMatchObject({ total: 2, matched: 1, review: 1 })
     expect(a.products.proposals).toHaveLength(1)
     expect(a.products.proposals[0].product?.code).toBe('F1')
   })
   it('lists as matched records only the lines where the chemist AND the product are both matched', () => {
-    const a = analyse({ ...base, products: [{ id: 'p9', code: 'F9', name: 'SLC ACNE GEL 30GM', pack: '30g', aliases: ['X1'] }], prices: [{ product_id: 'p9', valid_from: '2026-04-01', nrv: 1, ptr: 50 }], codes: [{ distributor_id: 'D', pharmacy_id: 'c', distributor_code: '104522' }] })
+    const a = analyse({ ...base, products: [{ id: 'p9', code: 'F9', name: 'SLC ACNE GEL 30GM', pack: '30g', aliases: ['MYSTERY'] }], prices: [{ product_id: 'p9', valid_from: '2026-04-01', nrv: 1, ptr: 50 }], codes: [] })
     expect(a.matchedLineCount).toBe(1)                         // the second chemist is not matched, so its line is not a matched record
     expect(a.matchedLines[0]).toMatchObject({ chemistRaw: 'SRI RAM MEDICALS JAYANAGAR 104522', productRaw: 'MYSTERY', qty: 2, value: 100 })
     expect(a.matchedLines[0].product.code).toBe('F9')
-    const none = analyse({ ...base, codes: [{ distributor_id: 'D', pharmacy_id: 'c', distributor_code: '104522' }] })   // product unknown: no record is complete
+    const none = analyse({ ...base, codes: [] })   // product unknown: no record is complete
     expect(none.matchedLineCount).toBe(0)
   })
   it('lists products it already recognised, with how, price and size', () => {
-    const a = analyse({ ...base, products: [{ id: 'p9', code: 'F9', name: 'SLC ACNE GEL 30GM', pack: '30g', aliases: ['X1'] }], prices: [{ product_id: 'p9', valid_from: '2026-04-01', nrv: 1, ptr: 50 }], codes: [] })
+    const a = analyse({ ...base, products: [{ id: 'p9', code: 'F9', name: 'SLC ACNE GEL 30GM', pack: '30g', aliases: ['MYSTERY'] }], prices: [{ product_id: 'p9', valid_from: '2026-04-01', nrv: 1, ptr: 50 }], codes: [] })
     expect(a.products.known).toBe(1)
     expect(a.products.recognised).toHaveLength(1)
-    expect(a.products.recognised[0]).toMatchObject({ by: 'code', priceBand: 'strong', pack: 'none' })
+    expect(a.products.recognised[0]).toMatchObject({ by: 'name or alias', priceBand: 'strong', pack: 'none' })
     expect(a.products.recognised[0].product.code).toBe('F9')
   })
   it('puts chemists that need a decision first', () => {
@@ -82,20 +82,15 @@ describe('analyse', () => {
 
 describe('saving what a person chose', () => {
   const products = [{ id: 'p1', code: 'F1', name: 'SLC ACNE BAR 100g', pack: '100g', aliases: [] as string[] }, { id: 'p2', code: 'F2', name: 'OTHER', pack: null, aliases: ['350032'] }]
-  it('adds the printed name and code as aliases, except text another product uses', () => {
+  it('adds the printed name as an alias, never the distributor’s code, and skips a name another product uses', () => {
     const plan = planSave({ products, productPicks: [{ productId: 'p1', name: 'SLC ACNE BAR', code: '350032' }], chemistPicks: [], codeRows: [], otherCodeOwners: new Map(), aliasOwners: new Map() })
     expect(plan.productAliases).toEqual([{ productId: 'p1', aliases: ['SLC ACNE BAR'] }])
-    expect(plan.skipped.join()).toContain('350032')
+    const taken = planSave({ products, productPicks: [{ productId: 'p1', name: 'OTHER', code: '' }], chemistPicks: [], codeRows: [], otherCodeOwners: new Map(), aliasOwners: new Map() })
+    expect(taken.skipped.join()).toContain('OTHER')
   })
-  it('ties the distributor code and name to the chosen chemist', () => {
+  it('saves the chosen chemist’s printed name as an alias and no distributor code', () => {
     const plan = planSave({ products: [], productPicks: [], chemistPicks: [{ pharmacyId: 'a', raw: 'GANESH MEDICALS RAJAJINAGAR 004056' }], codeRows: [], otherCodeOwners: new Map(), aliasOwners: new Map() })
-    expect(plan.codeUpserts).toEqual([{ pharmacyId: 'a', code: '004056' }])
+    expect(plan.codeUpserts).toEqual([])
     expect(plan.pharmacyAliases[0].normalized).toBe('ganesh medicals rajajinagar')
-  })
-  it('never moves a code that belongs to another chemist, nor overwrites a different code', () => {
-    const p1 = planSave({ products: [], productPicks: [], chemistPicks: [{ pharmacyId: 'b', raw: 'X 004056' }], codeRows: [], otherCodeOwners: new Map([['004056', 'a']]), aliasOwners: new Map() })
-    expect(p1.codeUpserts).toHaveLength(0); expect(p1.skipped[0]).toContain('already belongs')
-    const p2 = planSave({ products: [], productPicks: [], chemistPicks: [{ pharmacyId: 'a', raw: 'X 777777' }], codeRows: [{ pharmacy_id: 'a', distributor_code: '004056' }], otherCodeOwners: new Map(), aliasOwners: new Map() })
-    expect(p2.codeUpserts).toHaveLength(0)
   })
 })
