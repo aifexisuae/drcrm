@@ -489,3 +489,5 @@ tr.cm-on td{background:#eef2ff}
 .rnote p{margin:0 0 8px}
 .rnote table.mini{width:auto;min-width:60%;margin:4px 0 10px;font-size:13px}
 .rnote table.mini th,.rnote table.mini td{padding:6px 12px}
+
+.review-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}.review-head>div{flex:1 1 420px;min-width:0}

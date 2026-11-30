@@ -1,5 +1,6 @@
 import { Submit } from '@/components/Submit'
 import { Tabs } from '@/components/Tabs'
+import { ApplyMatches } from '@/components/ApplyMatches'
 import { reviewAction } from '../actions'
 import { money } from '@/lib/format'
 import type { Analysis } from '@/lib/statements/review'
@@ -33,12 +34,23 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
   const pDone = count('product', 'accepted') + count('product', 'rejected') + count('product', 'applied')
   const cDone = count('chemist', 'accepted') + count('chemist', 'rejected') + count('chemist', 'applied')
   const acceptedTotal = count('product', 'accepted') + count('chemist', 'accepted')
-  const act = (mode: 'save' | 'accept_all' | 'reject_all' | 'reset' | 'apply') => reviewAction.bind(null, slug, fileId, mode)
+  const act = (mode: 'save' | 'accept_all' | 'reject_all' | 'reset' | 'apply', scope: 'product' | 'chemist' | 'all' = 'all') => reviewAction.bind(null, slug, fileId, mode, scope)
+
+  const Bar = ({ scope, noun }: { scope: 'product' | 'chemist'; noun: string }) => canSave ? (
+    <div className="savebar">
+      <Submit className="btn pri" title="Saves your choices and decisions as a draft. Nothing in your master data changes, and you can come back later.">Save progress</Submit>
+      <Submit className="btn" formAction={act('accept_all', scope)} title={`Marks Accept on every ${noun} in this tab that has a match chosen, including ones you rejected earlier. The other tab is not touched. Nothing in your master data changes until you press Apply.`}>Accept all suggested</Submit>
+      <Submit className="btn" formAction={act('reject_all', scope)} title={`Marks Reject on every ${noun} in this tab that you have not decided yet. Ones you already accepted are left alone, and the other tab is not touched.`}>Reject all pending</Submit>
+      <Submit className="btn" formAction={act('reset', scope)} title={`Clears the ${noun} choices and decisions in this tab back to Pending. The other tab and rows already applied to your master data are not touched.`}>Reset</Submit>
+      <span className="sub">These buttons act on this tab only. Saved drafts are kept: come back any time.</span>
+    </div>
+  ) : null
   const nothing = !toConfirm.length && !chemTodo.length && !a.matchedLineCount
   return (
     <form className="card review" action={act('save')}>
       <div className="review-head">
-        <div><h2>Match review</h2><p className="sub">How the app understood this statement. Percentages show how sure it is. Your choices are kept as a draft: nothing in your master data changes until you press “Apply accepted matches”.</p></div>
+        <div><h2>Match review</h2><p className="sub">How the app understood this statement. Percentages show how sure it is. Your choices are kept as a draft: nothing in your master data changes until you press “Apply accepted matches”, which becomes active when every product and chemist is Accepted or Rejected.</p></div>
+        {canSave && !nothing && <ApplyMatches action={act('apply')}>Apply accepted matches</ApplyMatches>}
       </div>
       <p className="sub" style={{ margin: '0 0 10px' }}><b>Distributor:</b> {distributor || '—'} · <b>Chemists:</b> {c.matched} matched, {c.review} to confirm, {c.none} not in master · <b>Products:</b> {p.known} of {p.total} recognised, {toConfirm.length} to confirm</p>
       <div className="mtiles">
@@ -86,7 +98,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                     )
                   })}
                 </tbody>
-              </table></div></>}</div>) },
+              </table></div></>}<Bar scope="product" noun="product" /></div>) },
           { label: <>Chemists to confirm <span className="chip amber">{cDone}/{chemTodo.length}</span></>, content: (<div>
             {chemTodo.length === 0 ? <p className="sub">No chemists need confirming.</p> : <>
               <p className="sub">Accepting a chemist saves the distributor’s own code for it, so the same shop matches by itself next month. “No match” rows are probably not Nemus chemists: leave them, they wait in Exceptions.</p>
@@ -112,7 +124,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                     )
                   })}
                 </tbody>
-              </table></div></>}</div>) },
+              </table></div></>}<Bar scope="chemist" noun="chemist" /></div>) },
           { label: <>Matched <span className="chip green">{a.matchedLineCount}</span></>, content: (<div>
             <p className="sub"><b>Matched records ({a.matchedLineCount}).</b> Only lines where both the chemist and the product are matched, so these are the records that will be imported. Lowest product score first: check those. Anything with an unmatched chemist or product is in the other tabs.{a.matchedLineCount > a.matchedLines.length ? ` Showing the first ${a.matchedLines.length}; the rest follow the same chemists and products.` : ''}</p>
             {a.matchedLines.length === 0 ? <p className="sub">No line has both its chemist and its product matched yet.</p> : (
@@ -131,16 +143,6 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
         ]} />
       )}
 
-      {canSave && !nothing && (
-        <div className="savebar">
-          <Submit className="btn pri">Save progress</Submit>
-          <Submit className="btn" formAction={act('accept_all')} title="Accepts every row that has a match chosen, including rows you rejected earlier">Accept all suggested</Submit>
-          <Submit className="btn" formAction={act('reject_all')} title="Marks every pending row as rejected">Reject all pending</Submit>
-          <Submit className="btn" formAction={act('reset')}>Reset</Submit>
-          <Submit className="btn ok" formAction={act('apply')} disabled={!acceptedTotal && !toConfirm.length && !chemTodo.length}>Apply accepted matches</Submit>
-          <span className="sub">Saved drafts are kept: come back any time. “Apply” is the only step that changes your master data.</span>
-        </div>
-      )}
     </form>
   )
 }

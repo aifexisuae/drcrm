@@ -125,7 +125,7 @@ type Mode = 'save' | 'accept_all' | 'reject_all' | 'reset' | 'apply'
 const UUID = /^[0-9a-f-]{36}$/i
 
 /** The match review screen. Decisions are kept as a draft (nothing in the master data changes) until "apply": then every accepted row writes its alias / distributor code. */
-export async function reviewAction(slug: string, fileId: string, mode: Mode, fd: FormData) {
+export async function reviewAction(slug: string, fileId: string, mode: Mode, scope: 'product' | 'chemist' | 'all', fd: FormData) {
   const path = `/o/${slug}/statements/${fileId}`
   const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
@@ -150,10 +150,12 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, fd:
   const { data: existing } = await sb.from('statement_match_decisions').select('kind,key,decision').eq('file_id', fileId).eq('org_id', org.id)
   const locked = new Set((existing ?? []).filter(e => e.decision === 'applied').map(e => `${e.kind}|${e.key}`))
   const todo = rows.filter(r => !locked.has(`${r.kind}|${r.key}`))
+  // The bulk buttons act only on the tab they sit in (products or chemists); rows of the other tab keep what the person set.
   for (const r of todo) {
+    if (scope !== 'all' && r.kind !== scope) continue
     if (mode === 'accept_all' && r.target) r.decision = 'accepted'   // also turns an earlier Reject back into Accept
     else if (mode === 'reject_all' && r.decision === 'pending') r.decision = 'rejected'
-    else if (mode === 'reset') r.decision = 'pending'
+    else if (mode === 'reset') { r.decision = 'pending'; r.target = null }
   }
   // Only rows that carry a decision or a chosen target are stored: an untouched row needs no record.
   const keep = todo.filter(r => r.decision !== 'pending' || r.target)
@@ -164,11 +166,13 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, fd:
     if (error) back(path, 'error', 'Could not save your decisions: ' + error.message)
   }
   if (mode === 'reset') {
-    await sb.from('statement_match_decisions').update({ decision: 'pending', target_id: null }).eq('org_id', org.id).eq('file_id', fileId).neq('decision', 'applied')
+    let q = sb.from('statement_match_decisions').update({ decision: 'pending', target_id: null }).eq('org_id', org.id).eq('file_id', fileId).neq('decision', 'applied')
+    if (scope !== 'all') q = q.eq('kind', scope)
+    await q
   }
   if (mode !== 'apply') {
     const n = { accepted: keep.filter(r => r.decision === 'accepted').length, rejected: keep.filter(r => r.decision === 'rejected').length }
-    back(path, 'ok', mode === 'reset' ? 'All decisions were reset. Nothing in your master data changed.' : `Saved as a draft: ${n.accepted} accepted, ${n.rejected} rejected. Nothing in your master data has changed yet. Come back any time, then press “Apply accepted matches”.`)
+    back(path, 'ok', mode === 'reset' ? `${scope === 'product' ? 'The product' : scope === 'chemist' ? 'The chemist' : 'All'} decisions were reset. Nothing in your master data changed.` : `Saved as a draft: ${n.accepted} accepted, ${n.rejected} rejected. Nothing in your master data has changed yet. Come back any time, then press “Apply accepted matches”.`)
   }
 
   // ---- apply the accepted rows
