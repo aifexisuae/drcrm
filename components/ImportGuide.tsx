@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { AgentLive } from '@/components/AgentLive'
+import { ReasonNote } from '@/components/ReasonNote'
+import { parseNote } from '@/lib/reasonNote'
 
 type Dist = { id: string; name: string }
 type Result = { status: string; reason: string | null; fileId: string | null }
@@ -78,7 +80,7 @@ export function ImportGuide({ slug, dists, sourceId, canUpload, canManage, hasMa
       say(<>I could not tell which distributor this file is from. Which one is it? I will remember the name printed on the statement only if you add it as an alias of the distributor.</>)
       setPicks(<><select className="fld" style={{ maxWidth: 320 }} value={dist} onChange={e => setDist(e.target.value)} aria-label="Distributor"><option value="">Choose the distributor…</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select><button type="button" className="btn sm pri" disabled={!dist} onClick={() => { say(`It is ${dists.find(d => d.id === dist)?.name ?? 'that one'}`, 'me'); run(dist) }}>Run again with this distributor</button></>)
     } else if (r.status === 'needs_review') {
-      say(<>I stopped because it needs a person to look at it: {r.reason ?? 'something was not clear.'} Nothing wrong was imported.</>)
+      say(parseNote(r.reason) ? <>I stopped because a person needs to look at this one.<div style={{ marginTop: 10 }}><ReasonNote reason={r.reason} /></div></> : <>I stopped because it needs a person to look at it: {r.reason ?? 'something was not clear.'} Nothing wrong was imported.</>)
       setPicks(<>{open}<Btn label="Choose a different file" go={chooseFile} /></>)
     } else if (r.status === 'failed') {
       say(<>I could not finish: {r.reason ?? 'unknown problem.'} Nothing was imported.</>)
