@@ -30,16 +30,27 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
         <div className="flash error" role="status">No backup: only one model is active. If it runs out of quota, imports stop. Add a second model below.</div>
       )}
 
+      <div className="kpis">
+        <div className="kpi"><span>Active models</span><b>{list.filter(m => m.enabled).length}</b></div>
+        <div className="kpi"><span>Free tokens this month</span><b>{Number(u('free')?.tokens ?? 0).toLocaleString()}</b></div>
+        <div className="kpi"><span>Paid spend this month</span><b>${Number(u('paid')?.cost_usd ?? 0).toFixed(2)}</b></div>
+      </div>
+
       <div className="card listcard">
+        <div className="toolbar"><b>Order of use</b><span className="sub" style={{ margin: 0 }}>Top to bottom. If one is busy or out of quota, the next takes over.</span></div>
         {list.length === 0 && <div className="empty">No models yet. Add one below. Without an organisation key, the platform key for the provider is used if configured.</div>}
         <table>
           <tbody>
             {list.map((m, i) => (
               <tr key={m.id} style={{ opacity: m.enabled ? 1 : 0.55 }}>
-                <td style={{ width: 36, fontWeight: 700 }}>{i + 1}</td>
+                <td style={{ width: 56 }}><span className={`av av-md tone-${i % 6}`}>{i + 1}</span></td>
                 <td>
-                  <b>{m.label}</b> <span className={`chip ${m.tier}`}>{m.tier}</span>{!m.enabled && <span className="chip"> off</span>}
-                  <br /><small>{hasKey.has(m.id) ? 'Your key' : 'Platform key'}</small>
+                  <div className="ent-n">{m.label}</div>
+                  <div className="ent-s">
+                    <span className={`chip ${m.tier === 'free' ? 'green' : 'blue'}`}>{m.tier === 'free' ? 'Free' : 'Paid'}</span>
+                    <span className={`chip ${m.enabled ? (i === 0 ? 'green' : '') : 'red'}`}>{!m.enabled ? 'Off' : i === 0 ? 'Primary' : 'Backup'}</span>
+                    <span>{m.provider} · {hasKey.has(m.id) ? 'your key' : 'platform key'}</span>
+                  </div>
                 </td>
                 <td className="act">
                   {manage ? (
@@ -104,7 +115,7 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
 
       <details className="card">
         <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Limits</summary>
-        <p className="sub" style={{ margin: '8px 0 12px' }}>This month: {Number(u('free')?.tokens ?? 0).toLocaleString()} free tokens · {Number(u('paid')?.tokens ?? 0).toLocaleString()} paid tokens · ${Number(u('paid')?.cost_usd ?? 0).toFixed(2)} paid spend</p>
+        <p className="sub" style={{ margin: '8px 0 12px' }}>Paid tokens used this month: {Number(u('paid')?.tokens ?? 0).toLocaleString()}</p>
         <form className="stack" action={saveSettings.bind(null, slug)}>
           <div className="row">
             <label className="lbl">Order of use<select className="fld" name="strategy" defaultValue={s?.strategy ?? 'free_first'} disabled={!manage}>
