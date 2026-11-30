@@ -99,13 +99,13 @@ async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string
   const phIds = [...new Set(list.map(r => r.pharmacy_id).filter(Boolean))] as string[]
   const prIds = [...new Set(list.map(r => r.product_id).filter(Boolean))] as string[]
   const [{ data: phs }, { data: prs }, { data: maps }] = await Promise.all([
-    phIds.length ? ctx.sb.from('pharmacies').select('id,name').eq('org_id', f.org).in('id', phIds) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    phIds.length ? ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', f.org).in('id', phIds) : Promise.resolve({ data: [] as { id: string; registered_name: string }[] }),
     prIds.length ? ctx.sb.from('products').select('id,code,name').eq('org_id', f.org).in('id', prIds) : Promise.resolve({ data: [] as { id: string; code: string; name: string }[] }),
     phIds.length ? ctx.sb.from('doctor_pharmacy_map').select('pharmacy_id,doctor_id').eq('org_id', f.org).eq('status', 'approved').in('pharmacy_id', phIds) : Promise.resolve({ data: [] as { pharmacy_id: string; doctor_id: string }[] }),
   ])
   const docIds = [...new Set((maps ?? []).map(m => m.doctor_id))]
   const { data: docs } = docIds.length ? await ctx.sb.from('doctors').select('id,name').eq('org_id', f.org).in('id', docIds) : { data: [] as { id: string; name: string }[] }
-  const phName = new Map((phs ?? []).map(p => [p.id, p.name]))
+  const phName = new Map((phs ?? []).map(p => [p.id, p.registered_name]))
   const prName = new Map((prs ?? []).map(p => [p.id, `${p.code} · ${p.name}`]))
   const dn = (id: string) => dists.find(d => d.id === id)?.name ?? ''
   const docOf = (ph: string | null) => ph ? (maps ?? []).filter(m => m.pharmacy_id === ph).map(m => (docs ?? []).find(d => d.id === m.doctor_id)?.name).filter(Boolean).join(', ') : ''
