@@ -53,7 +53,7 @@ function RuleForm({ slug, sourceId, dists, rule }: { slug: string; sourceId: str
           </select>
         </label>
         <label className="lbl">Statement type
-          <select className="fld" name="kind" defaultValue={rule?.kind ?? 'invoice'}>
+          <select className="fld" name="kind" defaultValue={rule?.kind ?? 'stock_sale'}>
             <option value="invoice">Invoices and credit notes</option>
             <option value="stock_sale">Stock and sale (product-wise)</option>
           </select>

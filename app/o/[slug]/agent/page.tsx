@@ -152,7 +152,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
                   </select>
                 </label>
                 <label className="lbl">Statement type
-                  <select className="fld" name="kind" defaultValue="invoice">
+                  <select className="fld" name="kind" defaultValue="stock_sale">
                     <option value="invoice">Invoices and credit notes</option>
                     <option value="stock_sale">Stock and sale (product-wise, with free quantity)</option>
                   </select>

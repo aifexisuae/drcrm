@@ -15,7 +15,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
   const fileRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [hit, setHit] = useState<UploadDefault | null>(null)
-  const [f, setF] = useState({ distributor_id: '', kind: 'invoice', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: false })
+  const [f, setF] = useState({ distributor_id: '', kind: 'stock_sale', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: true })
   const [save, setSave] = useState(false)
   const [pattern, setPattern] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,7 +30,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
     const d = pickDefault(defaults, file.name)
     setHit(d)
     if (d) setF({ distributor_id: d.distributor_id ?? '', kind: d.kind, value_basis: d.value_basis, period_mode: d.period_mode, autonomy: d.autonomy, allow_ai: d.allow_ai })
-    else setF({ distributor_id: '', kind: 'invoice', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: false })
+    else setF({ distributor_id: '', kind: 'stock_sale', value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'extract', allow_ai: true })
     setSave(!d); setPattern(d ? d.pattern : suggestPattern(file.name))
   }
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(x => ({ ...x, [k]: v }))
@@ -126,7 +126,7 @@ export function AgentUpload({ slug, dists, defaults, sourceId, canAi, from = 'st
           <div className="row">
             <label className="lbl">File name pattern<input className="fld" name="pattern" required maxLength={120} placeholder="ABC*" /></label>
             <label className="lbl">Distributor<select className="fld" name="distributor_id" defaultValue=""><option value="">Read from the file (recommended)</option>{dists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-            <label className="lbl">Statement type<select className="fld" name="kind" defaultValue="invoice"><option value="invoice">Invoices and credit notes</option><option value="stock_sale">Stock and sale</option></select></label>
+            <label className="lbl">Statement type<select className="fld" name="kind" defaultValue="stock_sale"><option value="invoice">Invoices and credit notes</option><option value="stock_sale">Stock and sale</option></select></label>
             <label className="lbl">Value basis (stock and sale)<select className="fld" name="value_basis" defaultValue="ptr"><option value="ptr">PTR</option><option value="nrv">NRV</option><option value="statement">Value on the statement</option></select></label>
             <label className="lbl">Period<select className="fld" name="period_mode" defaultValue="from_filename">{PERIOD.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             <label className="lbl">Agent goes as far as<select className="fld" name="autonomy" defaultValue="extract">{GO.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
