@@ -195,6 +195,8 @@ export type ExtractResult = {
   ok: boolean; message: string
   /** Product names the app tied to the product list on its own (confident matches only), as "printed → Nemus code". */
   learned?: string[]
+  /** Products left out because they are not in the product list (kept as category D), counted by product. */
+  leftOutProducts?: number
   /** Set when nothing was saved because something must be fixed first (unknown product, no price, no usable rows…). */
   blocked?: string
   counts: { lines: number; matched: number; exception: number; floating: number; skipped: number; repeated: number; alreadyImported: number }
@@ -324,5 +326,5 @@ export async function extractFile(o: {
     const m = 'No usable rows were found. ' + (summary || 'Check the column mapping.')
     return { ok: false, message: m, blocked: m, counts: tally, dry }
   }
-  return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions, ${counts.floating} floating (chemist not in master).`, counts: tally, dry, learned }
+  return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions, ${counts.floating} floating (chemist not in master).`, counts: tally, dry, learned, leftOutProducts: leftOut.length }
 }

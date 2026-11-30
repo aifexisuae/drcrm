@@ -26,13 +26,17 @@ function Decide({ name, value, disabled }: { name: string; value: string; disabl
 export function MatchReview({ slug, fileId, distributor, a, products, saved, currency, canSave }: { slug: string; fileId: string; distributor: string; a: Analysis; products: Prod[]; saved: Saved; currency: string; canSave: boolean }) {
   const p = a.products, c = a.chemists
   const toConfirm = p.proposals
-  const chemTodo = c.rows.filter(r => r.status !== 'matched')
+  // Biggest value first, so the few rows that carry the money come first.
+  const chemTodo = c.rows.filter(r => r.status !== 'matched').sort((x, y) => y.value - x.value)
   const auto = c.rows.filter(r => r.status === 'matched')
   const pKey = (x: (typeof toConfirm)[number]) => `${x.item.code}|${x.item.name}`
   const sv = (kind: string, key: string) => saved[`${kind}|${key}`]
   const count = (kind: 'product' | 'chemist', d: string) => Object.entries(saved).filter(([k, v]) => k.startsWith(kind + '|') && v.decision === d).length
   const pDone = count('product', 'accepted') + count('product', 'rejected') + count('product', 'applied')
-  const cDone = count('chemist', 'accepted') + count('chemist', 'rejected') + count('chemist', 'applied')
+  // Decisions are pre-filled: a clear best match is Accepted, a row with no candidate at all is Rejected (not a Nemus chemist). Only the rest need a person.
+  const dflt = (r: (typeof chemTodo)[number]): string => (r.candidates[0]?.strong ? 'accepted' : r.candidates.length ? 'pending' : 'rejected')
+  const cDec = (r: (typeof chemTodo)[number]) => sv('chemist', r.raw)?.decision ?? dflt(r)
+  const cDone = chemTodo.filter(r => cDec(r) !== 'pending').length
   const acceptedTotal = count('product', 'accepted') + count('chemist', 'accepted')
   const act = (mode: 'save' | 'accept_all' | 'reject_all' | 'reset' | 'apply', scope: 'product' | 'chemist' | 'all' = 'all') => reviewAction.bind(null, slug, fileId, mode, scope)
 
@@ -101,7 +105,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
               </table></div></>}<Bar scope="product" noun="product" /></div>) },
           { id: 'chemists', label: <>Chemists to confirm <span className="chip amber">{cDone}/{chemTodo.length}</span></>, content: (<div>
             {chemTodo.length === 0 ? <p className="sub">No chemists need confirming.</p> : <>
-              <p className="sub">Accepting a chemist saves the printed name as an alias of it, so the same shop matches by itself next month. “No match” rows are probably not Nemus chemists: leave them, they wait in Exceptions.</p>
+              <p className="sub">Biggest value first. A clear best match is already Accepted and a row with no candidate is already Rejected (probably not a Nemus chemist), so only the rows left on Pending need you. Accepting a chemist saves the printed name as an alias of it, so the same shop matches by itself next month. Nothing changes in your master data until you press Apply accepted matches.</p>
               <div className="scroll"><table className="mt">
                 <thead><tr><th>On the statement</th><th>Lines / value</th><th>Best match</th><th>Chemist</th><th>Decision</th></tr></thead>
                 <tbody>
@@ -119,7 +123,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                             <option value="">{r.candidates.length ? '— leave for Exceptions —' : '— not a Nemus chemist —'}</option>
                             {r.candidates.map(k => <option key={k.id} value={k.id}>{Math.round(k.score)}% · {k.name}{k.address ? ` · ${k.address.slice(0, 40)}` : ''}</option>)}
                           </select>}</td>
-                        <td>{applied ? '' : <Decide name={`cd_${i}`} value={s?.decision ?? 'pending'} disabled={!canSave} />}</td>
+                        <td>{applied ? '' : <Decide name={`cd_${i}`} value={s?.decision ?? dflt(r)} disabled={!canSave} />}</td>
                       </tr>
                     )
                   })}

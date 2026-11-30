@@ -170,7 +170,8 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
     const dist = ctx.distributors.find(d => d.id === file.distributor_id)
     const m = buildMapping({ stock: file.kind === 'stock_sale', basis: file.value_basis as SsBasis, rows: str, statementMap: dist?.statement_map })
     if (m.missing.length) return done('needs_review', `Columns not recognised: ${m.missing.join(', ')}. Confirm the columns on the statement screen.`)
-    const args = { admin, db: admin, org, file, rows, headerIdx: m.headerIdx, map: m.map, ssMap: m.ssMap, order: m.order }
+    // Extract first, review after: a product that is not in the list is left out (kept as D), never a reason to refuse the file.
+    const args = { admin, db: admin, org, file, rows, headerIdx: m.headerIdx, map: m.map, ssMap: m.ssMap, order: m.order, skipUnknown: rule.autonomy === 'extract' }
     const learn = rule.autonomy === 'extract' ? ('apply' as const) : ('suggest' as const)
     const dry = await extractFile({ ...args, dry: true, learnProducts: learn })
     if (dry.blocked) return done('needs_review', dry.blocked)
@@ -182,7 +183,7 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
     await trace.emit('extract', 'ok', `${real.counts.lines} line(s)`, { lines: real.counts.lines })
     await trace.emit('match', real.counts.exception ? 'warn' : 'ok', `${real.counts.matched} matched, ${real.counts.exception} exception(s), ${real.counts.floating} floating`, { matched: real.counts.matched, exception: real.counts.exception, floating: real.counts.floating })
     const lrn = real.learned?.length ? `Learned ${real.learned.length} product name(s): ${real.learned.slice(0, 6).join(', ')}${real.learned.length > 6 ? ', …' : ''}.` : ''
-    return done('extracted', [lrn, real.counts.exception ? `${real.counts.exception} line(s) need review in Exceptions.` : '', real.counts.floating ? `${real.counts.floating} line(s) are floating sales (chemist not in master).` : ''].filter(Boolean).join(' ') || undefined, { counts: real.counts, method: isPdf ? 'direct' : 'table', learned: real.learned ?? [] })
+    return done('extracted', [lrn, real.counts.exception ? `${real.counts.exception} line(s) need review in Exceptions.` : '', real.counts.floating ? `${real.counts.floating} line(s) are floating sales (chemist not in master).` : '', real.leftOutProducts ? `${real.leftOutProducts} product(s) are not in your product list: their lines are kept as “Product not in list” and are not counted in any settlement. Add the products and extract again to include them.` : ''].filter(Boolean).join(' ') || undefined, { counts: real.counts, method: isPdf ? 'direct' : 'table', learned: real.learned ?? [] })
   }
   if (!steps.includes('extract')) await trace.emit('extract', 'skip', 'Staged for a person')
   return done(status)
