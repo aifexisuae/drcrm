@@ -140,7 +140,7 @@ th{background:linear-gradient(#fafbff,#f5f7fd)}
 .t-audit{--t:#94a3b8}
 .t-products{--t:#fbbf24}
 .t-sales{--t:#34d399}
-.t-reporting{--t:#fbbf24}
+.t-reporting{--t:#fbbf24}.t-insights{--t:#a78bfa}
 .t-agent{--t:#a78bfa}
 .t-workflow{--t:#818cf8}
 
@@ -502,3 +502,13 @@ tr.cm-on td{background:#eef2ff}
 .gmsg.bot{align-self:flex-start;background:#eef2ff;border:1px solid #dfe5ff;border-bottom-left-radius:5px}
 .gmsg.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px}
 .gpicks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:2px 0 6px}
+
+.trend{display:flex;align-items:flex-end;gap:6px;height:150px;padding:4px 0 0}
+.trend .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+.trend .plot{flex:1;width:100%;position:relative;display:flex;align-items:flex-end;justify-content:center}
+.trend .bar{width:100%;max-width:38px;background:#6366f1;border-radius:6px 6px 0 0;min-height:2px}
+.trend .bar.cur{background:#4338ca}
+.trend .tgt{position:absolute;left:0;right:0;height:2px;background:#f59e0b}
+.trend small{font-size:10.5px;color:var(--muted);margin-top:4px;white-space:nowrap}
+.delta.up{color:#15803d}.delta.down{color:#b91c1c}
+.share{display:inline-block;height:8px;border-radius:4px;background:#6366f1;vertical-align:middle;margin-right:6px}
