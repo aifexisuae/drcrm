@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseServer } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { aalOf } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,6 +50,9 @@ export async function GET(req: Request) {
   if (src?.type === 'local') {
     const { data: ok } = await sb.rpc('has_permission', { p_org: src.org_id, p_perm: 'statements.upload' })
     if (ok !== true) return NextResponse.json({ items: [], item: null, events: [] })
+    // Same rule as the upload endpoint: when the organisation requires a second factor, a first-factor session sees nothing.
+    const { data: o } = await admin.from('organizations').select('require_mfa').eq('id', src.org_id).maybeSingle()
+    if (o?.require_mfa && (await aalOf(sb)).current !== 'aal2') return NextResponse.json({ error: 'Confirm your second factor first.' }, { status: 403 })
     const { data: mine } = await admin.from('agent_items').select('id,filename,status,updated_at').eq('source_id', source).eq('sender', `user:${u.user.id}`).order('updated_at', { ascending: false }).limit(8)
     const chosen = (mine ?? []).find(i => i.id === wanted) ?? (mine ?? [])[0]
     if (!chosen) return NextResponse.json({ items: [], item: null, events: [] })
