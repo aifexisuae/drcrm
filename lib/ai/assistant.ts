@@ -3,13 +3,13 @@ import type { OrgCtx, Row } from '@/lib/auth'
 import { can } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { people, nameOf, type Person } from '@/lib/members'
-import { day, money } from '@/lib/format'
+import { chemistName, day, money } from '@/lib/format'
 import { loadReport, defaultRange } from '@/lib/reports'
 import { runAI } from './router'
 import type { ChatMessage } from './providers'
 import {
   SYSTEM_PROMPT, PROCESS_HELP, clip, topics, mentionedDoctors, rankCandidates, monthRange, explainSettlementText, reminderFallback, statusText,
-  type Card, type Candidate, type SettlementFacts,
+  questionMonth, salesFactsText, type Card, type Candidate, type SettlementFacts, type SalesFacts,
 } from './assistant-core'
 
 export type Mode = 'chat' | 'explain' | 'match' | 'reminder' | 'summary'
@@ -76,6 +76,44 @@ export async function waitingFor(ctx: OrgCtx): Promise<Card[]> {
   return cards.slice(0, 12)
 }
 
+/* ------------------------------------------------------------------ sales facts (governed measures from migration 35) */
+
+/** Reads the sales measures through the person's own session, so row level security decides what they can see. */
+async function salesFacts(ctx: OrgCtx, question: string): Promise<{ text: string; link: Card } | null> {
+  const { sb, org } = ctx
+  const slug = org.slug as string
+  const today = new Date()
+  const asked = questionMonth(question, today)
+  const trendRes = await sb.rpc('kpi_trend', { p_org: org.id, p_months: 12, p_dist: null, p_end: today.toISOString().slice(0, 10) })
+  const trend = ((trendRes.data ?? []) as { month: string; net: string; target: string | null }[]).map(t => ({ ym: String(t.month).slice(0, 7), net: n(t.net), target: t.target == null ? null : n(t.target) }))
+  const latest = [...trend].reverse().find(t => t.net !== 0)
+  const ym = asked ?? latest?.ym
+  if (!ym) return { text: 'SALES: no sales are saved yet, so there is nothing to report.', link: { title: 'Sales insights', detail: 'Growth, targets, chemists and products', href: `/o/${slug}/insights`, action: 'Open sales insights' } }
+  const m = monthRange(ym)
+  const [ov, ch, bd, bp, bc, ex] = await Promise.all([
+    sb.rpc('kpi_overview', { p_org: org.id, p_month: m.from, p_dist: null }),
+    sb.rpc('kpi_chemists', { p_org: org.id, p_from: `${m.from.slice(0, 4)}-01-01`, p_to: m.to, p_dist: null, p_limit: 10 }),
+    sb.rpc('kpi_split', { p_org: org.id, p_from: m.from, p_to: m.to, p_by: 'distributor', p_dist: null }),
+    sb.rpc('kpi_split', { p_org: org.id, p_from: m.from, p_to: m.to, p_by: 'product', p_dist: null }),
+    sb.rpc('kpi_split', { p_org: org.id, p_from: m.from, p_to: m.to, p_by: 'category', p_dist: null }),
+    sb.from('expected_statement_status').select('state').eq('org_id', org.id).lte('period_start', m.to).gte('period_end', m.from).limit(2000),
+  ])
+  const o = ((ov.data ?? [])[0] ?? {}) as Record<string, unknown>
+  if (!(ov.data ?? []).length) return null
+  const state = (k: string) => (ex.data ?? []).filter((r: Row) => r.state === k).length
+  const sp = (r: { data: unknown }) => ((r.data ?? []) as { label: string; value: string; share: string }[]).map(x => ({ label: x.label, value: n(x.value), share: n(x.share) }))
+  const cs = (ch.data ?? []) as { rank: number; name: string; value: string; share: string; abc: string; chemists_total: number }[]
+  const f: SalesFacts = {
+    monthLabel: m.label, usedLatest: !asked,
+    o: { net: n(o.net), returns: n(o.returns), lines: n(o.lines), prev_month: n(o.prev_month), prev_year: n(o.prev_year), ytd: n(o.ytd), prev_ytd: n(o.prev_ytd), active_chemists: n(o.active_chemists), new_chemists: n(o.new_chemists), lapsed_chemists: n(o.lapsed_chemists), top10_share: n(o.top10_share), target: o.target == null ? null : n(o.target) },
+    trend: trend.map(t => ({ label: monthRange(t.ym).label, net: t.net, target: t.target })),
+    chemists: cs.map(c => ({ rank: n(c.rank), name: chemistName(c.name), value: n(c.value), share: n(c.share), abc: c.abc })), chemistsTotal: n(cs[0]?.chemists_total),
+    splits: [{ title: `By distributor, ${m.label}`, rows: sp(bd) }, { title: `By product, ${m.label}`, rows: sp(bp) }, { title: `By sales category, ${m.label}`, rows: sp(bc) }],
+    statements: { overdue: state('overdue'), awaiting: state('awaiting'), failed: state('failed'), received: state('received') + state('processing') },
+  }
+  return { text: salesFactsText(f, v => money(v, ctx.org.reporting_currency as string)), link: { title: `Sales insights, ${m.label}`, detail: 'Growth, targets, chemists, products and distributors', href: `/o/${slug}/insights?month=${m.ym}`, action: 'Open sales insights' } }
+}
+
 /* ------------------------------------------------------------------ facts for chat */
 
 async function chatFacts(ctx: OrgCtx, question: string, waiting: Card[]): Promise<{ facts: string; links: Card[] }> {
@@ -107,6 +145,11 @@ async function chatFacts(ctx: OrgCtx, question: string, waiting: Card[]): Promis
     }
   }
 
+  if (t.sales && can(ctx, 'statements.view')) {
+    const sf = await salesFacts(ctx, question)
+    if (sf) { parts.push(sf.text); links.push(sf.link) }
+  }
+
   const named = mentionedDoctors<Row & { name: string }>(question, (docs ?? []) as (Row & { name: string })[])
   if (named.length) {
     team = await people(ctx)
@@ -134,7 +177,7 @@ Advances: ${(advs ?? []).map(a => `${fmt(a.amount)} on ${a.paid_on} ref ${a.refe
     }).join('\n') || '- None open.'))
     links.push({ title: 'Matching exceptions', detail: 'Resolve them one by one; use "Suggest a match" on each', href: `/o/${slug}/exceptions`, action: 'Open exceptions' })
   }
-  return { facts: clip(parts.join('\n\n'), 9000), links }
+  return { facts: clip(parts.join('\n\n'), 12000), links }
 }
 
 /* ------------------------------------------------------------------ helpers shared by the modes */

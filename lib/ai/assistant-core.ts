@@ -13,7 +13,8 @@ Rules you must follow:
 - If the answer is not in FACTS, say you cannot see it. The signed-in person may simply not have access to it. Do not guess.
 - You are read-only. You cannot approve, pay, edit or delete anything. When an action is needed, say which page and which button, and that a person must click it.
 - Keep answers short: plain sentences, or a few lines starting with "- ". No markdown headings, no tables, no bold.
-- Quote amounts exactly as they appear in FACTS, with the currency.
+- Quote amounts exactly as they appear in FACTS, with the currency. For sales questions use the percentages and rankings already given in FACTS; do not work out growth or shares yourself.
+- A month's sales are complete only when its statements have arrived. When FACTS say statements are missing or late, say so next to any total for that month.
 - When asked to draft a message, write it ready to send: a greeting, two to four short sentences, a thank-you. Use the names from FACTS.`
 
 /** The settlement process in plain words. Shipped with every question so "how do I..." needs no database lookup. */
@@ -31,7 +32,7 @@ Statuses: draft, awaiting ASM/MR verification, verified, approved, paid. Also on
 
 export const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-export type Topics = { waiting: boolean; advances: boolean; exceptions: boolean; money: boolean; distributors: boolean }
+export type Topics = { waiting: boolean; advances: boolean; exceptions: boolean; money: boolean; distributors: boolean; sales: boolean }
 export function topics(q: string): Topics {
   const t = q.toLowerCase()
   return {
@@ -40,6 +41,7 @@ export function topics(q: string): Topics {
     exceptions: /exception|unmatched|not matched|match|duplicate|conflict/.test(t),
     money: /total|how much|business|eligible|payable|entitle|top |highest|lowest|biggest|settled|paid|paying|payment/.test(t),
     distributors: /distributor|statement|invoice|stockist/.test(t),
+    sales: /\b(sales?|sold|revenue|growth|grew|growing|target|targets|achiev\w*|trend|ytd|year to date|abc|pareto|concentrat\w*|active chemists?|inactive|lapsed|new chemists?|(top|best|worst|biggest) (chemists?|pharmac\w+|products?|distributors?)|declin\w+|dropped|fell|rose)\b/.test(t),
   }
 }
 
@@ -127,4 +129,58 @@ export function explainSettlementText(f: SettlementFacts, fmt: (n: number) => st
 export function reminderFallback(who: string[], doctor: string, period: string, stage: string): string {
   const to = who.length ? who.join(' and ') : 'team'
   return `Hello ${to},\n\nA gentle reminder that the settlement for ${doctor} (${period}) is ${stage}. Could you please take a look today so we can keep the payment on schedule? The link is in the Settlements page.\n\nThank you.`
+}
+
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+/** The month a sales question is about, as 'YYYY-MM', or null when it names none. Understands "2026-10", "october", "oct 2025", "this month", "last month". */
+export function questionMonth(q: string, now = new Date()): string | null {
+  const t = q.toLowerCase()
+  const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`
+  const iso = /\b(\d{4})-(0[1-9]|1[0-2])\b/.exec(t)
+  if (iso) return ym(Number(iso[1]), Number(iso[2]))
+  const y = now.getUTCFullYear(), m = now.getUTCMonth() + 1
+  if (/\blast month\b|\bprevious month\b/.test(t)) return m === 1 ? ym(y - 1, 12) : ym(y, m - 1)
+  if (/\bthis month\b|\bcurrent month\b/.test(t)) return ym(y, m)
+  // whole month names or the usual short forms only, so "decline", "market" or "novel" are never read as December, March or November
+  const FULL = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+  const named = new RegExp(`\\b(${FULL.join('|')}|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\b(?:\\s+(\\d{4}))?`).exec(t)
+  if (named) {
+    const idx = MONTHS.findIndex(x => named[1].startsWith(x))
+    // "may" is also a verb: only treat it as a month when a year follows or the question is about sales
+    if (idx >= 0 && !(named[1] === 'may' && !named[2] && !/sales?|target|month/.test(t))) {
+      const year = named[2] ? Number(named[2]) : (idx + 1 > m ? y - 1 : y)
+      return ym(year, idx + 1)
+    }
+  }
+  return null
+}
+
+export type SalesFacts = {
+  monthLabel: string; usedLatest: boolean
+  o: { net: number; returns: number; lines: number; prev_month: number; prev_year: number; ytd: number; prev_ytd: number; active_chemists: number; new_chemists: number; lapsed_chemists: number; top10_share: number; target: number | null }
+  trend: { label: string; net: number; target: number | null }[]
+  chemists: { rank: number; name: string; value: number; share: number; abc: string }[]; chemistsTotal: number
+  splits: { title: string; rows: { label: string; value: number; share: number }[] }[]
+  statements: { overdue: number; awaiting: number; failed: number; received: number }
+}
+const pct = (now: number, before: number) => (before ? `${((now - before) / Math.abs(before) * 100).toFixed(1)}%` : 'no earlier figure')
+
+/** Sales figures as plain lines for the model. All growth and share figures are worked out here, so the model only has to quote them. */
+export function salesFactsText(f: SalesFacts, fmt: (n: number) => string): string {
+  const o = f.o
+  const L: string[] = [`SALES FOR ${f.monthLabel.toUpperCase()}${f.usedLatest ? ' (the latest month with sales; the question named no month)' : ''}. Net sales means invoices minus returns and credit notes. A chemist is active in a month when it has at least one sale.`]
+  L.push(`- Net sales ${fmt(o.net)} from ${o.lines} lines; returns and credit notes ${fmt(o.returns)}.`)
+  L.push(`- Last month ${fmt(o.prev_month)} (change ${pct(o.net, o.prev_month)}). Same month last year ${fmt(o.prev_year)} (change ${pct(o.net, o.prev_year)}).`)
+  L.push(`- Year to date ${fmt(o.ytd)} against ${fmt(o.prev_ytd)} for the same period last year (change ${pct(o.ytd, o.prev_ytd)}).`)
+  L.push(o.target === null ? '- No sales target is set for this month.' : `- Target ${fmt(o.target)}; achieved ${o.target > 0 ? ((o.net / o.target) * 100).toFixed(1) : '0'}%.`)
+  L.push(`- Active chemists ${o.active_chemists}; new this month ${o.new_chemists}; lapsed (bought in the previous three months, nothing this month) ${o.lapsed_chemists}. The top 10 chemists made ${o.top10_share}% of the month.`)
+  const s = f.statements
+  L.push(s.overdue + s.awaiting + s.failed > 0
+    ? `- COMPLETENESS: statements for this month are not all in: ${s.overdue} overdue, ${s.awaiting} awaited, ${s.failed} failed to read; ${s.received} received. Totals may rise.`
+    : `- COMPLETENESS: every expected statement for this month has arrived (${s.received}) or no schedule is set up.`)
+  if (f.trend.length) L.push('LAST 12 MONTHS (net sales, target): ' + f.trend.map(t => `${t.label} ${fmt(t.net)}${t.target === null ? '' : ` / ${fmt(t.target)}`}`).join('; '))
+  if (f.chemists.length) L.push(`TOP CHEMISTS, YEAR TO DATE (of ${f.chemistsTotal}; class A = first 80% of sales, B = next 15%, C = last 5%): ` + f.chemists.map(c => `${c.rank}. ${c.name} ${fmt(c.value)} (${c.share}%, class ${c.abc})`).join('; '))
+  for (const sp of f.splits) if (sp.rows.length) L.push(`${sp.title.toUpperCase()}: ` + sp.rows.slice(0, 8).map(r => `${r.label} ${fmt(r.value)} (${r.share}%)`).join('; '))
+  return L.join('\n')
 }

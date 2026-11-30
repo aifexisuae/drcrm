@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { topics, mentionedDoctors, rankCandidates, monthRange, explainSettlementText, reminderFallback, clip } from '../../lib/ai/assistant-core'
+import { questionMonth, salesFactsText, topics, mentionedDoctors, rankCandidates, monthRange, explainSettlementText, reminderFallback, clip } from '../../lib/ai/assistant-core'
 
 describe('question topics', () => {
   it('spots what the question is about', () => {
@@ -73,4 +73,44 @@ describe('fallback text uses only the given numbers', () => {
     expect(reminderFallback(['Asha', 'Ravi'], 'Dr Layla Hassan', 'Oct 2026', 'waiting for approval')).toContain('Asha and Ravi')
   })
   it('clips long text', () => { expect(clip('abcdef', 4)).toBe('abc…') })
+})
+
+
+describe('sales questions', () => {
+  it('recognises sales topics', () => {
+    for (const q of ['How are sales this month?', 'Did we hit target in October?', 'Who are the top chemists?', 'show me growth vs last year', 'which chemists lapsed', 'sales trend'])
+      expect(topics(q).sales).toBe(true)
+    for (const q of ['hello', "What's waiting for me?", 'explain this settlement'])
+      expect(topics(q).sales).toBe(false)
+  })
+  it('finds the month a question names', () => {
+    const now = new Date('2026-11-30T10:00:00Z')
+    expect(questionMonth('sales in 2026-09', now)).toBe('2026-09')
+    expect(questionMonth('how was last month', now)).toBe('2026-10')
+    expect(questionMonth('this month so far', now)).toBe('2026-11')
+    expect(questionMonth('October sales', now)).toBe('2026-10')
+    expect(questionMonth('sales in december', now)).toBe('2025-12')          // not in the future
+    expect(questionMonth('sales in Mar 2025', now)).toBe('2025-03')
+    expect(questionMonth('top chemists', now)).toBeNull()
+    for (const q of ['are sales declining?', 'market share by chemist', 'novel products sold', 'decide on the sales plan']) expect(questionMonth(q, now)).toBeNull()
+    expect(questionMonth('sales in sept', now)).toBe('2026-09')
+    expect(questionMonth('I may ask later', now)).toBeNull()
+    expect(questionMonth('last month', new Date('2026-01-15T00:00:00Z'))).toBe('2025-12')
+  })
+  it('hands the model finished figures, with completeness', () => {
+    const fmt = (v: number) => `INR ${v}`
+    const t = salesFactsText({
+      monthLabel: 'November 2026', usedLatest: false,
+      o: { net: 330, returns: 50, lines: 3, prev_month: 300, prev_year: 100, ytd: 710, prev_ytd: 100, active_chemists: 2, new_chemists: 1, lapsed_chemists: 2, top10_share: 100, target: 400 },
+      trend: [{ label: 'October 2026', net: 300, target: null }, { label: 'November 2026', net: 330, target: 400 }],
+      chemists: [{ rank: 1, name: 'Chemist One', value: 500, share: 70.4, abc: 'A' }], chemistsTotal: 4,
+      splits: [{ title: 'By distributor, November 2026', rows: [{ label: 'Gulf Med', value: 250, share: 75.8 }] }, { title: 'By product', rows: [] }],
+      statements: { overdue: 1, awaiting: 0, failed: 0, received: 2 },
+    }, fmt)
+    expect(t).toMatch(/Net sales INR 330/); expect(t).toMatch(/change 10\.0%/); expect(t).toMatch(/change 230\.0%/); expect(t).toMatch(/achieved 82\.5%/)
+    expect(t).toMatch(/not all in: 1 overdue/); expect(t).toMatch(/1\. Chemist One INR 500 \(70\.4%, class A\)/); expect(t).toMatch(/BY DISTRIBUTOR, NOVEMBER 2026: Gulf Med/)
+    expect(t).not.toMatch(/BY PRODUCT/)                                          // empty splits are left out
+    const none = salesFactsText({ monthLabel: 'May 2026', usedLatest: true, o: { net: 0, returns: 0, lines: 0, prev_month: 0, prev_year: 0, ytd: 0, prev_ytd: 0, active_chemists: 0, new_chemists: 0, lapsed_chemists: 0, top10_share: 0, target: null }, trend: [], chemists: [], chemistsTotal: 0, splits: [], statements: { overdue: 0, awaiting: 0, failed: 0, received: 0 } }, fmt)
+    expect(none).toMatch(/no earlier figure/); expect(none).toMatch(/No sales target/); expect(none).toMatch(/latest month with sales/)
+  })
 })
