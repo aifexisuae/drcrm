@@ -77,7 +77,7 @@ describe('statement upload → extract → match → resolve', () => {
       { id: ph2, registered_name: 'Corniche Chemist', trading_name: null, tax_id: null, active: true })
     built = buildRows({ lines: ex.lines, idx: buildIndex(pharmacies, []), threshold: 85, orgId: org, currency: 'INR', file: { id: fileId, distributor_id: dist }, newId: randomUUID })
     expect(built.counts).toEqual({ matched: 3, exception: 0, floating: 1 })
-    expect(built.lineRows.find(r => r.invoice_ref === 'INV-1')).toMatchObject({ match_method: 'tax_id', pharmacy_id: ph1 })
+    expect(built.lineRows.find(r => r.invoice_ref === 'INV-1')).toMatchObject({ match_method: 'fuzzy', pharmacy_id: ph1 })   // by name: the printed tax ID is not used
     expect(built.lineRows.find(r => r.invoice_ref === 'INV-2')).toMatchObject({ match_method: 'fuzzy' })
     // A chemist nothing resembles is a floating sale: no exception is raised and no doctor can be linked to it.
     expect(built.exceptions).toEqual([])

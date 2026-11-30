@@ -107,8 +107,8 @@ describe('pharmacy matching', () => {
     { id: 'D', registered_name: 'Old Closed Shop', trading_name: null, tax_id: null, active: false },
   ]
   const idx = buildIndex(ph, [{ pharmacy_id: 'B', normalized: 'corniche med' }])
-  it('matches on tax ID first, even when the name differs', () => {
-    expect(matchPharmacy(idx, 'AL-NOOR PHARM.', '29 abcde 1234 f1z5', 85)).toMatchObject({ status: 'matched', pharmacyId: 'A', method: 'tax_id' })
+  it('does not use a tax ID: a different name is not matched by it', () => {
+    expect(matchPharmacy(idx, 'AL-NOOR PHARM.', '29 abcde 1234 f1z5', 85)).not.toMatchObject({ method: 'tax_id' })
   })
   it('matches on exact name or alias, ignoring case and punctuation', () => {
     expect(matchPharmacy(idx, 'CORNICHE  CHEMIST.', null, 85)).toMatchObject({ status: 'matched', pharmacyId: 'B', method: 'alias' })
@@ -124,8 +124,8 @@ describe('pharmacy matching', () => {
     expect(matchPharmacy(idx, 'Zed Wholesale Traders', null, 85)).toMatchObject({ status: 'exception', kind: 'unmatched' })
     expect(matchPharmacy(idx, 'Old Closed Shop', null, 85).status).toBe('exception')
   })
-  it('flags a tax ID that contradicts the name', () => {
-    expect(matchPharmacy(idx, 'Corniche Chemist', '29ABCDE1234F1Z5', 85)).toMatchObject({ status: 'exception', kind: 'conflict' })
+  it('decides by the name even when a tax ID is printed', () => {
+    expect(matchPharmacy(idx, 'Corniche Chemist', '29ABCDE1234F1Z5', 85)).toMatchObject({ status: 'matched', pharmacyId: 'B' })
   })
   it('scores shared distinctive words highly and generic words not at all', () => {
     expect(similarity('Al Noor Pharmacy', 'Al Noor Medical Store')).toBeGreaterThan(85)

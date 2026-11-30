@@ -1,6 +1,6 @@
 // Pharmacy identity matching. Pure functions. Order follows the process spec:
-//   1) exact identifier (tax ID)   2) exact name / alias   3) fuzzy name with a confidence score.
-// 4) address, used only to separate pharmacies the name cannot tell apart (same name, or a near tie).
+//   1) exact name / alias   2) fuzzy name with a confidence score (the address breaks ties).
+// The address is used only to separate pharmacies the name cannot tell apart (same name, or a near tie).
 // Fuzzy results at or above the organisation's threshold are accepted and labelled "fuzzy"; below it a person decides.
 
 export type Pharmacy = { id: string; registered_name: string; trading_name: string | null; tax_id: string | null; active: boolean; address?: string | null }
@@ -111,20 +111,11 @@ function pickByAddress(idx: Index, cands: { id: string; nameScore: number }[], r
   return confidence >= threshold ? { pharmacyId: top.id, confidence } : null
 }
 
-/** The exact steps only (tax ID, name or alias). No fuzzy search, so it is cheap enough to run for every chemist on a page. Null when nothing matches exactly. */
+/** The exact steps only (name or alias). No fuzzy search, so it is cheap enough to run for every chemist on a page. Null when nothing matches exactly. */
 export function matchExact(idx: Index, rawName: string, rawTax: string | null, rawAddress?: string | null, distributorId?: string | null, threshold = 85): MatchResult | null {
-  // Chemists are matched by tax ID, name or alias. The distributor's own customer code is not used: it means nothing outside that distributor.
-  const tax = normTax(rawTax)
+  // Chemists are matched by name or alias only (then fuzzy name). Neither the tax ID nor the distributor's own customer code is used.
   const name = normName(withoutCode(rawName))
-  const taxHits = tax ? idx.byTax.get(tax) ?? [] : []
   const nameHits = [...(idx.byName.get(name) ?? [])]
-
-  if (taxHits.length > 1) return { status: 'exception', kind: 'conflict', suggestedPharmacyId: taxHits[0], confidence: null, detail: `Tax ID ${tax} belongs to more than one pharmacy` }
-  if (taxHits.length === 1) {
-    if (nameHits.length === 1 && nameHits[0] !== taxHits[0])
-      return { status: 'exception', kind: 'conflict', suggestedPharmacyId: taxHits[0], confidence: null, detail: 'Tax ID and name point to different pharmacies' }
-    return { status: 'matched', pharmacyId: taxHits[0], method: 'tax_id', confidence: 100 }
-  }
   if (nameHits.length === 1) return { status: 'matched', pharmacyId: nameHits[0], method: 'alias', confidence: 100 }
   if (nameHits.length > 1) {
     const byAddr = pickByAddress(idx, nameHits.map(id => ({ id, nameScore: 100 })), rawAddress, threshold)
@@ -135,18 +126,9 @@ export function matchExact(idx: Index, rawName: string, rawTax: string | null, r
 }
 
 export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null, threshold: number, rawAddress?: string | null, distributorId?: string | null): MatchResult {
-  // Chemists are matched by tax ID, name or alias. The distributor's own customer code is not used: it means nothing outside that distributor.
-  const tax = normTax(rawTax)
+  // Chemists are matched by name or alias only (then fuzzy name). Neither the tax ID nor the distributor's own customer code is used.
   const name = normName(withoutCode(rawName))
-  const taxHits = tax ? idx.byTax.get(tax) ?? [] : []
   const nameHits = [...(idx.byName.get(name) ?? [])]
-
-  if (taxHits.length > 1) return { status: 'exception', kind: 'conflict', suggestedPharmacyId: taxHits[0], confidence: null, detail: `Tax ID ${tax} belongs to more than one pharmacy` }
-  if (taxHits.length === 1) {
-    if (nameHits.length === 1 && nameHits[0] !== taxHits[0])
-      return { status: 'exception', kind: 'conflict', suggestedPharmacyId: taxHits[0], confidence: null, detail: 'Tax ID and name point to different pharmacies' }
-    return { status: 'matched', pharmacyId: taxHits[0], method: 'tax_id', confidence: 100 }
-  }
   if (nameHits.length === 1) return { status: 'matched', pharmacyId: nameHits[0], method: 'alias', confidence: 100 }
   if (nameHits.length > 1) {
     const byAddr = pickByAddress(idx, nameHits.map(id => ({ id, nameScore: 100 })), rawAddress, threshold)
