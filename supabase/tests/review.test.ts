@@ -59,6 +59,14 @@ describe('analyse', () => {
     expect(a.products.proposals).toHaveLength(1)
     expect(a.products.proposals[0].product?.code).toBe('F1')
   })
+  it('lists as matched records only the lines where the chemist AND the product are both matched', () => {
+    const a = analyse({ ...base, products: [{ id: 'p9', code: 'F9', name: 'SLC ACNE GEL 30GM', pack: '30g', aliases: ['X1'] }], prices: [{ product_id: 'p9', valid_from: '2026-04-01', nrv: 1, ptr: 50 }], codes: [{ distributor_id: 'D', pharmacy_id: 'c', distributor_code: '104522' }] })
+    expect(a.matchedLineCount).toBe(1)                         // the second chemist is not matched, so its line is not a matched record
+    expect(a.matchedLines[0]).toMatchObject({ chemistRaw: 'SRI RAM MEDICALS JAYANAGAR 104522', productRaw: 'MYSTERY', qty: 2, value: 100 })
+    expect(a.matchedLines[0].product.code).toBe('F9')
+    const none = analyse({ ...base, codes: [{ distributor_id: 'D', pharmacy_id: 'c', distributor_code: '104522' }] })   // product unknown: no record is complete
+    expect(none.matchedLineCount).toBe(0)
+  })
   it('lists products it already recognised, with how, price and size', () => {
     const a = analyse({ ...base, products: [{ id: 'p9', code: 'F9', name: 'SLC ACNE GEL 30GM', pack: '30g', aliases: ['X1'] }], prices: [{ product_id: 'p9', valid_from: '2026-04-01', nrv: 1, ptr: 50 }], codes: [] })
     expect(a.products.known).toBe(1)

@@ -34,7 +34,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
   const cDone = count('chemist', 'accepted') + count('chemist', 'rejected') + count('chemist', 'applied')
   const acceptedTotal = count('product', 'accepted') + count('chemist', 'accepted')
   const act = (mode: 'save' | 'accept_all' | 'reject_all' | 'reset' | 'apply') => reviewAction.bind(null, slug, fileId, mode)
-  const nothing = !toConfirm.length && !chemTodo.length && !p.recognised.length
+  const nothing = !toConfirm.length && !chemTodo.length && !a.matchedLineCount
   return (
     <form className="card review" action={act('save')}>
       <div className="review-head">
@@ -113,17 +113,21 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                   })}
                 </tbody>
               </table></div></>}</div>) },
-          { label: <>Matched <span className="chip green">{auto.length + p.recognised.length}</span></>, content: (<div>
-            <p className="sub"><b>Products ({p.recognised.length}).</b> Printed product → our product, how it was recognised, and whether unit price and size agree. Lowest score first: check those.</p>
-            <div className="scroll"><table className="mt"><thead><tr><th>On the statement</th><th>Our product</th><th>Recognised by</th><th>Unit price vs PTR</th><th>Size</th><th>Score</th></tr></thead><tbody>{p.recognised.map((r, i) => (
-              <tr key={i}><td><b>{r.name}</b><br /><small className="mono">{r.code || 'no code'}</small></td>
-                <td>{r.product.code} · {r.product.name}</td>
-                <td><span className="chip green">{r.by}</span></td>
-                <td>{r.priceDiffPct === null ? <small>can’t check</small> : <><span className={`chip ${r.priceBand === 'strong' ? 'green' : r.priceBand === 'ok' ? 'amber' : 'red'}`}>{r.priceBand === 'strong' ? 'agrees' : `${r.priceDiffPct}% off`}</span> <small>{r.unit !== null ? money(r.unit, currency) : ''} vs {r.ptr !== null ? money(r.ptr, currency) : '—'}</small></>}</td>
-                <td><small>{r.pack === 'match' ? 'matches' : r.pack === 'conflict' ? 'DIFFERS' : 'not printed'}</small></td>
-                <td><b>{r.score}</b><small>/100</small></td></tr>))}</tbody></table></div>
-            <p className="sub" style={{ marginTop: 16 }}><b>Chemists ({auto.length}).</b> Already matched automatically. Nothing to do here.</p>
-            <div className="scroll"><table className="mt"><tbody>{auto.slice(0, 300).map((r, i) => <tr key={i}><td>{r.raw}</td><td><span className="chip green">{r.method}</span></td></tr>)}</tbody></table></div></div>) },
+          { label: <>Matched <span className="chip green">{a.matchedLineCount}</span></>, content: (<div>
+            <p className="sub"><b>Matched records ({a.matchedLineCount}).</b> Only lines where both the chemist and the product are matched, so these are the records that will be imported. Lowest product score first: check those. Anything with an unmatched chemist or product is in the other tabs.{a.matchedLineCount > a.matchedLines.length ? ` Showing the first ${a.matchedLines.length}; the rest follow the same chemists and products.` : ''}</p>
+            {a.matchedLines.length === 0 ? <p className="sub">No line has both its chemist and its product matched yet.</p> : (
+              <div className="scroll"><table className="mt"><thead><tr><th>Chemist on the statement</th><th>Our chemist</th><th>Product on the statement</th><th>Our product</th><th>Qty / free</th><th>Value</th><th>Unit price vs PTR</th><th>Score</th></tr></thead><tbody>{a.matchedLines.map(l => (
+                <tr key={l.row}>
+                  <td>{l.chemistRaw.replace(/(?:^|\s)[A-Za-z]{0,3}\d{3,9}\s*$/, '')}<br /><small>row {l.row}</small></td>
+                  <td>{l.chemist}<br /><span className="chip green">{l.chemistBy ?? 'matched'}</span></td>
+                  <td><b>{l.productRaw}</b><br /><small className="mono">{l.productCode || 'no code'}</small></td>
+                  <td>{l.product.code} · {l.product.name}{l.pack === 'conflict' ? <><br /><small>SIZE DIFFERS</small></> : null}</td>
+                  <td>{l.qty}{l.free ? <small> / {l.free} free</small> : null}</td>
+                  <td>{money(l.value, currency)}</td>
+                  <td>{l.priceDiffPct === null ? <small>can’t check</small> : <span className={`chip ${l.priceBand === 'strong' ? 'green' : l.priceBand === 'ok' ? 'amber' : 'red'}`}>{l.priceBand === 'strong' ? 'agrees' : `${l.priceDiffPct}% off`}</span>}</td>
+                  <td><b>{l.score}</b><small>/100</small></td>
+                </tr>))}</tbody></table></div>)}
+          </div>) },
         ]} />
       )}
 

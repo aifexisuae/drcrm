@@ -18,7 +18,16 @@ export type RecognisedRow = {
   product: { id: string; code: string; name: string; pack: string | null }; by: 'code' | 'name or alias'
   ptr: number | null; priceDiffPct: number | null; priceBand: 'strong' | 'ok' | 'review' | 'exception' | 'none'; pack: 'none' | 'match' | 'conflict'; score: number
 }
+/** One statement line whose chemist AND product are both matched: the full record that will be imported. */
+export type MatchedLine = {
+  row: number; chemistRaw: string; chemist: string; chemistBy: string | null
+  productRaw: string; productCode: string; product: { code: string; name: string }
+  qty: number; free: number; value: number
+  ptr: number | null; priceDiffPct: number | null; priceBand: RecognisedRow['priceBand']; pack: RecognisedRow['pack']; score: number
+}
 export type Analysis = {
+  /** Lines with both sides matched. Only the first `matchedLines.length` of `matchedLineCount` are listed (worst product score first). */
+  matchedLines: MatchedLine[]; matchedLineCount: number
   products: { known: number; total: number; proposals: Proposal[]; recognised: RecognisedRow[] }
   chemists: { total: number; matched: number; review: number; none: number; rows: ChemistRow[] }
 }
@@ -156,5 +165,21 @@ export function analyse(o: {
   for (const r of out) if (r.candidates[0]?.strong && (strongBy.get(r.candidates[0].id) ?? 0) > 1) r.candidates[0].strong = false
   const order = { review: 0, none: 1, matched: 2 }
   out.sort((x, y) => order[x.status] - order[y.status] || (y.candidates[0]?.score ?? 0) - (x.candidates[0]?.score ?? 0) || x.raw.localeCompare(y.raw))
-  return { products: { known: total - unknown.length, total, proposals, recognised: [...rec.values()].sort((a, b) => a.score - b.score) }, chemists: { total: agg.size, matched, review, none, rows: out } }
+  // Full records: a line is listed only when its chemist and its product are both matched.
+  const chemOf = new Map(out.filter(r => r.status === 'matched').map(r => [r.raw, r]))
+  const phName = new Map(o.pharmacies.map(x => [x.id, x.registered_name]))
+  const all: MatchedLine[] = []
+  for (let i = headerIdx + 1; i < rows.length; i++) {
+    const r = rows[i]; if (!r) continue
+    const cname = cell(r, map.pharmacy_name), pname = cell(r, map.product)
+    if (!cname || !pname || /^(grand\s+total|sub\s*-?\s*total|total)s?\s*:?$/i.test(cname)) continue
+    const qty = num(cell(r, map.sale_qty)), free = num(cell(r, map.free_qty))
+    if (qty === 0 && free === 0) continue
+    const ch = chemOf.get(cname); if (!ch) continue
+    const pcode = cell(r, map.product_code)
+    const x = rec.get(`${pcode}|${pname}`.toLowerCase()); if (!x) continue
+    all.push({ row: i + 1, chemistRaw: cname, chemist: phName.get(ch.matchedId ?? '') ?? cname, chemistBy: ch.method, productRaw: pname, productCode: pcode, product: { code: x.product.code, name: x.product.name }, qty, free, value: num(cell(r, map.value)), ptr: x.ptr, priceDiffPct: x.priceDiffPct, priceBand: x.priceBand, pack: x.pack, score: x.score })
+  }
+  all.sort((a, b) => a.score - b.score || a.row - b.row)
+  return { matchedLines: all.slice(0, 300), matchedLineCount: all.length, products: { known: total - unknown.length, total, proposals, recognised: [...rec.values()].sort((a, b) => a.score - b.score) }, chemists: { total: agg.size, matched, review, none, rows: out } }
 }
