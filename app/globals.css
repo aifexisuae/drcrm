@@ -137,6 +137,10 @@ th{background:linear-gradient(#fafbff,#f5f7fd)}
 .t-roles{--t:#e879f9}
 .t-ai{--t:#a78bfa}
 .t-audit{--t:#94a3b8}
+.t-products{--t:#fbbf24}
+.t-sales{--t:#34d399}
+.t-agent{--t:#a78bfa}
+.t-workflow{--t:#818cf8}
 
 .kpis.sm{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
 .kpis.sm .kpi{padding:14px 18px 14px 22px}
