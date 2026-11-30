@@ -14,14 +14,14 @@ import { Submit } from '@/components/Submit'
 import { MatchReview } from './MatchReview'
 import { SalesTiles } from '@/components/SalesTiles'
 import { salesTotals } from '@/lib/sales'
-const CATEGORIES_VALUE = (t: Awaited<ReturnType<typeof salesTotals>>) => t.commissionable.value + t.no_doctor.value + t.floating.value
+const CATEGORIES_VALUE = (t: Awaited<ReturnType<typeof salesTotals>>) => t.commissionable.value + t.no_doctor.value + t.floating.value + t.no_product.value
 import { analyse, type Analysis } from '@/lib/statements/review'
 
 export const maxDuration = 300
 
 const FIELDS = Object.keys(FIELD_LABEL) as Field[]
 const SS_FIELDS = Object.keys(SS_LABEL) as SsField[]
-const mchip = (s: string) => s === 'matched' ? 'chip green' : s === 'exception' ? 'chip amber' : s === 'excluded' ? 'chip' : s === 'floating' ? 'chip blue' : 'chip blue'
+const mchip = (s: string) => s === 'matched' ? 'chip green' : s === 'exception' ? 'chip amber' : s === 'excluded' ? 'chip' : s === 'no_product' ? 'chip amber' : 'chip blue'
 
 export default async function StatementDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
@@ -46,7 +46,7 @@ export default async function StatementDetail({ params, searchParams }: { params
     const [{ data: l }, led, { data: open }] = await Promise.all([
       ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value').eq('file_id', id).order('line_no').limit(300),
       salesTotals(ctx.sb, { org: ctx.org.id, file: id }),
-      ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).not('match_status', 'in', '(matched,floating)').limit(50000),
+      ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).not('match_status', 'in', '(matched,floating,no_product)').limit(50000),
     ])
     ledger = led
     lines = l ?? []
@@ -227,7 +227,14 @@ async function PreExtract({ ctx, file, dist, slug, id, cur, stock }: { ctx: Awai
               </select>
             </label>
           </div>
-          {stock && <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 14 }}><input type="checkbox" name="skip_unknown" /> <span>Leave out products that are not in my product list (they are listed on this page afterwards; everything else is imported)</span></label>}
+          {stock && (
+            <div style={{ marginTop: 14 }}>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" name="skip_unknown" defaultChecked /> <span><b>Leave out products that are not in my product list</b></span></label>
+              <p className="sub" style={{ margin: '6px 0 0 26px' }}>
+                How it works: every row is matched to your product list by code or name. When this is ticked, a row whose product is not in the list is left out of the import and everything else is imported, so one new product never blocks the whole statement. Nothing is lost: the left-out products are listed on this page after extraction, with their rows and value, so you can add each one under Products (or as an alias of an existing product) and extract again. Left-out rows are not counted in the sales ledger or in any settlement until then. When it is not ticked, nothing is imported until every product is in the list.
+              </p>
+            </div>
+          )}
           {missing.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missing.map(m => FIELD_LABEL[m]).join(', ')}.</p>}
           {missingSsF.length > 0 && <p className="sub" style={{ marginTop: 12 }}>Still needed: {missingSsF.map(m => SS_LABEL[m]).join(', ')}.</p>}
           {stock && <p className="sub" style={{ marginTop: 12 }}>Stock and sale file: {file.value_basis === 'statement' ? 'the value counted is the sale value printed by the distributor. Each product must still be in the product list, so it appears in the product-wise view; PTR and NRV are shown beside it when a price is in force. If a product is missing, nothing is imported and you are told which.' : `each product is valued from the product list (${file.value_basis === 'nrv' ? 'NRV' : 'PTR'} × sale quantity). If a product or price is missing, nothing is imported and you are told which.`}</p>}

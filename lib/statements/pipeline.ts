@@ -216,6 +216,7 @@ export async function extractFile(o: {
   const stock = file.kind === 'stock_sale'
   const learned: string[] = []
   let leftOut: string[] = []
+  let leftLines: ReturnType<typeof extractStockSale>['leftOut'] = []
   let ex: { lines: ReturnType<typeof extractLines>['lines'] | ReturnType<typeof extractStockSale>['lines']; issues: { row: number; reason: string }[]; duplicates: { row: number; key: string; same: boolean }[] }
   if (stock) {
     // Values come from the product master (or, for the "statement" basis, from the distributor's printed value). If any product or price is missing, nothing is saved, so no business is silently left out.
@@ -261,19 +262,21 @@ export async function extractFile(o: {
       return { ok: false, message: m, blocked: m, counts: none, dry, learned }
     }
     ex = { lines: r.lines, issues: r.issues, duplicates: [] }
+    if (o.skipUnknown) leftLines = r.leftOut
     if (o.skipUnknown && r.problem.unknown.length) leftOut = r.problem.unknown.map(k => `${k} (${r.problem.unknownDetail[k]?.rows ?? 0} row${(r.problem.unknownDetail[k]?.rows ?? 0) === 1 ? '' : 's'}, value ${Math.round((r.problem.unknownDetail[k]?.value ?? 0) * 100) / 100})`)
   } else {
     ex = extractLines({ rows, headerIdx, map, dateOrder: order, distributorId: file.distributor_id, periodStart: file.period_start, periodEnd: file.period_end })
   }
 
   // Lines already imported from another file (overlapping periods) are duplicates, never counted twice.
-  const keys = ex.lines.map(l => l.dedupe_key)
+  const keys = [...ex.lines, ...leftLines].map(l => l.dedupe_key)
   const existing = new Set<string>()
   await mapPool(chunk(keys, 100), 6, async part => {
     const { data } = await admin.from('statement_lines').select('dedupe_key').eq('org_id', org.id).in('dedupe_key', part)
     for (const r of data ?? []) existing.add(r.dedupe_key)
   })
   const fresh = ex.lines.filter(l => !existing.has(l.dedupe_key))
+  const freshLeft = leftLines.filter(l => !existing.has(l.dedupe_key))
   const crossDup = ex.lines.length - fresh.length
 
   // Hosted Supabase returns at most 1000 rows per request, so master lists are read page by page.
@@ -287,6 +290,9 @@ export async function extractFile(o: {
   const idx = buildIndex(phs, als, dcs)
   const threshold = Number(rule?.match_threshold ?? 85)
   const { lineRows, exceptions, counts } = buildRows({ lines: fresh, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })
+  // Rows of products that are not in the list: kept for reporting as category D (never counted in a settlement). The chemist is matched when it can be, but no exception is raised for it.
+  const left = buildRows({ lines: freshLeft, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })
+  for (const r of left.lineRows) { r.match_status = 'no_product'; lineRows.push(r) }
   const skipped = ex.issues.length
   const tally = { lines: lineRows.length, matched: counts.matched, exception: counts.exception, floating: counts.floating, skipped, repeated: ex.duplicates.length, alreadyImported: crossDup }
   if (dry) return { ok: true, message: `Would extract ${lineRows.length} line(s): ${counts.matched} matched, ${counts.exception} to review, ${counts.floating} floating.`, counts: tally, dry, learned }
@@ -307,7 +313,7 @@ export async function extractFile(o: {
   if (lineRows.length) await mapPool(chunk(exceptions, 500), 4, async part => { await admin.from('match_exceptions').insert(part) })
 
   const summary = [
-    leftOut.length ? `Left out, product not in the product list: ${leftOut.slice(0, 12).join('; ')}${leftOut.length > 12 ? '; …' : ''}` : '',
+    leftOut.length ? `Product not in the product list (kept as D in the sales ledger, not counted in any settlement): ${leftOut.slice(0, 12).join('; ')}${leftOut.length > 12 ? '; …' : ''}` : '',
     skipped ? `${skipped} row(s) skipped: ${ex.issues.slice(0, 8).map(i => `row ${i.row} ${i.reason}`).join('; ')}${skipped > 8 ? '; …' : ''}` : '',
     ex.duplicates.length ? `${ex.duplicates.length} repeated row(s) inside the file` : '',
     crossDup ? `${crossDup} line(s) already imported before` : '',

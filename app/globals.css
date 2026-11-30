@@ -455,7 +455,8 @@ input.bulk-pick{width:18px;height:18px;vertical-align:middle;cursor:pointer}
 .cat.a{background:#ecfdf5;border-color:#a7f3d0}.cat.a .tag{color:#047857}.cat.a .tag i{background:#047857}
 .cat.b{background:#fffbeb;border-color:#fde68a}.cat.b .tag{color:#b45309}.cat.b .tag i{background:#b45309}
 .cat.c{background:#f1f5f9;border-color:#cbd5e1}.cat.c .tag{color:#475569}.cat.c .tag i{background:#475569}
-.cat-pill{font-weight:600;white-space:nowrap}.cat-pill.a{color:#047857}.cat-pill.b{color:#b45309}.cat-pill.c{color:#475569}
+.cat.d{background:#faf5ff;border-color:#e9d5ff}.cat.d .tag{color:#7e22ce}.cat.d .tag i{background:#7e22ce}
+.cat-pill{font-weight:600;white-space:nowrap}.cat-pill.a{color:#047857}.cat-pill.b{color:#b45309}.cat-pill.c{color:#475569}.cat-pill.d{color:#7e22ce}
 .cat-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #e2e8f0;margin:14px 0 0}
 .cat-tabs a{padding:10px 16px;border-bottom:3px solid transparent;color:#334155;text-decoration:none;font-weight:500}
 .cat-tabs a.on{border-bottom-color:#4338ca;font-weight:600;color:#0f172a}

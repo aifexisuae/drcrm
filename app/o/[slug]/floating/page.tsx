@@ -10,11 +10,58 @@ type L = { id: string; distributor_id: string; file_id: string; pharmacy_name_ra
 
 export default async function Floating({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
-  const f = flash(await searchParams)
+  const sp = await searchParams
+  const f = flash(sp)
+  const tab = sp.tab === 'products' ? 'products' : 'chemists'
   const ctx = await loadOrg(slug, `/o/${slug}/floating`)
   requirePerm(ctx, 'statements.view')
   const resolve = can(ctx, 'exceptions.resolve')
   const cur = ctx.org.reporting_currency as string
+  const tabs = (
+    <div className="cat-tabs" role="tablist">
+      <Link className={tab === 'chemists' ? 'on' : ''} href={`/o/${slug}/floating`}>Chemist not in master</Link>
+      <Link className={tab === 'products' ? 'on' : ''} href={`/o/${slug}/floating?tab=products`}>Product not in list</Link>
+    </div>
+  )
+  if (tab === 'products') {
+    type P = { id: string; distributor_id: string; file_id: string; pharmacy_name_raw: string; sku: string | null; quantity: string | null; value: string }
+    const [pl, { data: pd }] = await Promise.all([
+      pageAllWaves<P>((a, b) => ctx.sb.from('statement_lines').select('id,distributor_id,file_id,pharmacy_name_raw,sku,quantity,value').eq('org_id', ctx.org.id).eq('match_status', 'no_product').order('id').range(a, b)),
+      ctx.sb.from('distributors').select('id,name').eq('org_id', ctx.org.id),
+    ])
+    const pg = new Map<string, { product: string; lines: number; chemists: Set<string>; qty: number; value: number; file: string; distributor: string }>()
+    for (const l of pl) {
+      const k = `${l.distributor_id}|${(l.sku ?? '').toLowerCase()}`
+      const g = pg.get(k) ?? { product: l.sku ?? '—', lines: 0, chemists: new Set<string>(), qty: 0, value: 0, file: l.file_id, distributor: pd?.find(d => d.id === l.distributor_id)?.name ?? '' }
+      g.lines++; g.qty += Number(l.quantity ?? 0); g.value += Number(l.value); g.chemists.add(l.pharmacy_name_raw.trim().toLowerCase()); pg.set(k, g)
+    }
+    const prow = [...pg.values()].sort((a, b) => b.value - a.value)
+    return (
+      <main>
+        <h1>Floating sales</h1>
+        <p className="sub">Sales of products that are not in your product list. They were left out of the calculation when the statement was extracted, and are kept here (and in the sales ledger as D) for reporting only. Add the product under Products, or as an alias of an existing product, then extract the statement again: the lines become normal sales and leave this list.</p>
+        {tabs}
+        <div className="kpis">
+          <div className="kpi"><span>Lines</span><b>{pl.length.toLocaleString()}</b></div>
+          <div className="kpi"><span>Different products</span><b>{prow.length.toLocaleString()}</b></div>
+          <div className="kpi"><span>Value printed on the statements</span><b>{money(prow.reduce((n, r) => n + r.value, 0), cur)}</b></div>
+        </div>
+        <div className="card listcard scroll">
+          {prow.length === 0 ? <div className="empty">Nothing here. Every product on your statements is in the product list.</div> : (
+            <table>
+              <thead><tr><th>Product as printed</th><th>Distributor</th><th>Chemists</th><th>Lines</th><th>Quantity</th><th>Value</th><th></th></tr></thead>
+              <tbody>{prow.map(r => (
+                <tr key={r.distributor + r.product}>
+                  <td><b>{r.product}</b></td><td>{r.distributor}</td><td>{r.chemists.size}</td><td>{r.lines}</td><td>{r.qty}</td><td>{money(r.value, cur)}</td>
+                  <td><Link href={`/o/${slug}/statements/${r.file}`}>statement</Link> · <Link href={`/o/${slug}/products`}>Products</Link></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </main>
+    )
+  }
   const [lines, { data: dist }, { count: oldUnmatched }] = await Promise.all([
     pageAllWaves<L>((a, b) => ctx.sb.from('statement_lines').select('id,distributor_id,file_id,pharmacy_name_raw,txn_date,value').eq('org_id', ctx.org.id).eq('match_status', 'floating').order('id').range(a, b)),
     ctx.sb.from('distributors').select('id,name').eq('org_id', ctx.org.id),
@@ -36,6 +83,7 @@ export default async function Floating({ params, searchParams }: { params: Promi
     <main>
       <h1>Floating sales</h1>
       <p className="sub">Sales from chemists that are not in your master, so no doctor is linked to them (for example a buyer travelling and buying from a pharmacy you do not know). They are kept here, apart from matching exceptions, and never count towards any doctor’s settlement. If a chemist is added later, press Re-check to bring their lines in.</p>
+      {tabs}
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       <div className="kpis">

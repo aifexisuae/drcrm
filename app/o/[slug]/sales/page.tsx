@@ -40,7 +40,7 @@ export default async function SalesLedger({ params, searchParams }: { params: Pr
   return (
     <main>
       <h1>Sales ledger</h1>
-      <p className="sub">Every sale from your saved distributor statements. Only <b>A</b> earns doctor commission; <b>B</b> and <b>C</b> are kept for sales reporting. A line moves between categories by itself when you link a doctor or add the chemist. Lines waiting in Exceptions join once they are decided.</p>
+      <p className="sub">Every sale from your saved distributor statements. Only <b>A</b> earns doctor commission; <b>B</b>, <b>C</b> and <b>D</b> are kept for sales reporting. A line moves between categories by itself when you link a doctor or add the chemist. Lines waiting in Exceptions join once they are decided.</p>
 
       <form className="filters" method="get">
         {f.file && <input type="hidden" name="file" value={f.file} />}
@@ -129,7 +129,7 @@ async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string
                   <td>{r.quantity === null ? '—' : Number(r.quantity)}</td>
                   <td>{money(r.value, f.cur)}{r.doc_type !== 'invoice' ? <><br /><small>{r.doc_type.replace('_', ' ')}</small></> : null}</td>
                   <td><span className={`cat-pill ${c?.cls}`}>{c?.letter} · {c?.label}</span></td>
-                  <td>{r.category === 'commissionable' ? (doc || 'doctor linked') : r.category === 'no_doctor' ? <small>Link a doctor to this chemist</small> : <small>Add this chemist to the chemist master</small>}</td>
+                  <td>{r.category === 'commissionable' ? (doc || 'doctor linked') : r.category === 'no_doctor' ? <small>Link a doctor to this chemist</small> : r.category === 'no_product' ? <small>Add this product to the product list, then extract the statement again</small> : <small>Add this chemist to the chemist master</small>}</td>
                 </tr>
               )
             })}

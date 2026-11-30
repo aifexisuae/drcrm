@@ -85,6 +85,7 @@ export type SsLine = {
   value: number; collected_value: null; dedupe_key: string
   product_id: string; free_quantity: number; ptr_value: number | null; nrv_value: number | null
 }
+export type SsLeftOut = Omit<SsLine, 'product_id'> & { product_id: null }
 export type SsProblem = { unknown: string[]; noPrice: string[]; unknownDetail: Record<string, { rows: number; value: number }> }
 
 const FOOTER = /^(grand\s+total|sub\s*-?\s*total|total)s?\s*:?$/i
@@ -94,7 +95,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 export function extractStockSale(o: {
   rows: unknown[][]; headerIdx: number; map: SsMap; distributorId: string; periodStart: string; periodEnd: string
   products: ProductRef[]; prices: PriceRow[]; basis: SsBasis
-}): { lines: SsLine[]; issues: { row: number; reason: string }[]; problem: SsProblem } {
+}): { lines: SsLine[]; leftOut: SsLeftOut[]; issues: { row: number; reason: string }[]; problem: SsProblem } {
   const { rows, headerIdx, map, distributorId, periodEnd, products, prices, basis } = o
   const idx = buildProductIndex(products)
   const byId = new Map(products.map(p => [p.id, p]))
@@ -103,6 +104,8 @@ export function extractStockSale(o: {
   const unknown = new Set<string>(), noPrice = new Set<string>(), unknownDetail: Record<string, { rows: number; value: number }> = {}
   type Acc = { first: number; name: string; tax: string | null; addr: string | null; pid: string; sale: number; free: number; val: number }
   const acc = new Map<string, Acc>()
+  type Lo = { first: number; name: string; tax: string | null; addr: string | null; label: string; sale: number; free: number; val: number }
+  const lo = new Map<string, Lo>()
   const period = periodEnd.slice(0, 7)
   for (let i = headerIdx + 1; i < rows.length; i++) {
     const r = rows[i]
@@ -116,7 +119,9 @@ export function extractStockSale(o: {
     if (cell(r, 'sale_qty') !== undefined && clean(cell(r, 'sale_qty')) !== '' && parseNumber(cell(r, 'sale_qty')) === null) { issues.push({ row: i + 1, reason: `unreadable quantity "${clean(cell(r, 'sale_qty'))}"` }); continue }
     const pcode = clean(cell(r, 'product_code'))
     const pid = (pcode ? idx.find(pcode) : null) ?? idx.find(prod, clean(cell(r, 'pack')) || null)
-    if (!pid) { const k = pcode ? `${pcode} ${prod}` : prod; unknown.add(k); const u = (unknownDetail[k] ??= { rows: 0, value: 0 }); u.rows++; u.value += parseNumber(cell(r, 'value')) ?? 0; continue }
+    if (!pid) { const k = pcode ? `${pcode} ${prod}` : prod; unknown.add(k); const u = (unknownDetail[k] ??= { rows: 0, value: 0 }); u.rows++; const pv = parseNumber(cell(r, 'value')) ?? 0; u.value += pv
+      const lk = `${norm(name)}|${norm(k)}`; const l = lo.get(lk) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, label: k, sale: 0, free: 0, val: 0 }; l.sale += sale; l.free += free; l.val += pv; lo.set(lk, l)
+      continue }
     // "statement" basis counts the distributor's printed value, so a price in the product list is not needed (it is still kept for the PTR / NRV columns when there is one)
     if (basis !== 'statement' && !priceOn(prices, pid, periodEnd)) { noPrice.add(byId.get(pid)?.code ?? prod); continue }
     let printed = 0
@@ -144,7 +149,13 @@ export function extractStockSale(o: {
       product_id: a.pid, free_quantity: a.free, ptr_value: ptr, nrv_value: nrv,
     })
   }
-  return { lines, issues, problem: { unknown: [...unknown], noPrice: [...noPrice], unknownDetail } }
+  const leftOut: SsLeftOut[] = [...lo].map(([k, a]) => ({
+    line_no: a.first, doc_type: a.val < 0 ? 'return' : 'invoice', invoice_ref: `SS-${period}`, line_ref: a.label.slice(0, 60), txn_date: periodEnd,
+    pharmacy_name_raw: a.name, pharmacy_tax_id_raw: a.tax, pharmacy_address_raw: a.addr, sku: a.label.slice(0, 120), quantity: a.sale,
+    value: r2(a.val), collected_value: null, dedupe_key: `${distributorId}|SS-${period}|${k.split('|')[0]}|NP:${k.split('|')[1]}`,
+    product_id: null, free_quantity: a.free, ptr_value: null, nrv_value: null,
+  }))
+  return { lines, leftOut, issues, problem: { unknown: [...unknown], noPrice: [...noPrice], unknownDetail } }
 }
 
 // ---------- price list import rows ----------

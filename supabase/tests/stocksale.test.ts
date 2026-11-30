@@ -48,6 +48,13 @@ describe('stock and sale statements', () => {
     expect(idx.find('Alocerene Bar-100 Gm')).toBe('p1')
     expect(idx.find('Unknown thing')).toBeNull()
   })
+  it('keeps the rows of unknown products as left-out lines (category D) with the chemist, product and quantity, valued 0 when no value is printed', () => {
+    const r = run([header, ['Trust Chemist', 'Mystery Cream', '', 4, 1], ['Trust Chemist', 'Mystery Cream', '', 2, 0], ['Other Chemist', 'Alocerene Bar', '100g', 3, 0]])
+    expect(r.lines).toHaveLength(1)
+    expect(r.leftOut).toHaveLength(1)
+    expect(r.leftOut[0]).toMatchObject({ pharmacy_name_raw: 'Trust Chemist', sku: 'Mystery Cream', quantity: 6, free_quantity: 1, product_id: null, value: 0 })
+    expect(r.leftOut[0].dedupe_key).toContain('NP:')
+  })
   it('reports unknown products and missing prices instead of dropping business', () => {
     const r = run([header, ['A', 'Mystery Cream', '', 5, 0], ['A', 'Glyconem', '30gm', 5, 0]])
     expect(r.problem.unknown).toEqual(['Mystery Cream'])
