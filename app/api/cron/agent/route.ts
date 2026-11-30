@@ -23,5 +23,7 @@ export async function GET(req: Request) {
   const closed = await reapStale(admin as unknown as AttemptDb, null).catch(() => 0)
   // Expected statements for the new period, for every organisation with a reporting calendar.
   const expected = await Promise.resolve(admin.rpc('generate_expected_all')).then(r => Number(r.data ?? 0)).catch(() => 0)
-  return NextResponse.json({ ...(await runDue(admin)), staleAttemptsClosed: closed, expectedStatementsCreated: expected })
+  // Reminders and escalation for statements that have not arrived.
+  const reminders = await Promise.resolve(admin.rpc('run_statement_reminders')).then(r => Number(r.data ?? 0)).catch(() => 0)
+  return NextResponse.json({ ...(await runDue(admin)), staleAttemptsClosed: closed, expectedStatementsCreated: expected, remindersSent: reminders })
 }

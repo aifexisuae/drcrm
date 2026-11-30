@@ -7,7 +7,7 @@ const NOUN: Record<string, string> = {
   statement_attempts: 'import attempt', statement_match_decisions: 'match decision', pharmacies: 'chemist', pharmacy_aliases: 'chemist alias',
   pharmacy_distributors: 'chemist–distributor link', doctors: 'doctor', doctor_pharmacy_map: 'doctor–chemist link', products: 'product', product_prices: 'product price',
   distributors: 'distributor', settlements: 'settlement', settlement_lines: 'settlement line', commitments: 'commitment', advances: 'advance', adjustments: 'adjustment',
-  distributor_reporting: 'reporting calendar', expected_statements: 'expected statement',
+  distributor_reporting: 'statement schedule', expected_statements: 'expected statement', reminder_rules: 'reminder',
   rule_versions: 'business rule', org_members: 'team member', roles: 'role', agent_source: 'agent source', agent_item: 'agent file', organizations: 'organisation',
 }
 const noun = (entity: string) => NOUN[entity] ?? entity.replace(/_/g, ' ').replace(/s$/, '')
