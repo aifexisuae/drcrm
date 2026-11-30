@@ -9,7 +9,7 @@ const STAGES: [string, string][] = [['receive', 'Receive'], ['rule', 'Rule match
 const hhmmss = (ts: string) => new Date(ts).toLocaleTimeString('en-GB', { hour12: false })
 
 /** The live process view: polls the stage log of the latest file of a source and lights each stage as the agent works. */
-export function AgentLive({ sourceId }: { sourceId: string }) {
+export function AgentLive({ sourceId, ignore }: { sourceId: string; ignore?: string[] }) {
   const [p, setP] = useState<Payload | null>(null)
   const [err, setErr] = useState('')
   const pinned = useRef<string>('')
@@ -23,9 +23,15 @@ export function AgentLive({ sourceId }: { sourceId: string }) {
         const r = await fetch(`/api/agent/trace?source=${sourceId}${pinned.current ? `&item=${pinned.current}` : ''}`, { cache: 'no-store' })
         if (!r.ok) throw new Error(r.status === 401 ? 'Sign in again to see the live view.' : 'Could not load the live view.')
         const d = (await r.json()) as Payload
-        if (!stop) { setP(d); setErr('') }
-        const running = d.events.length > 0 && !d.events.some(e => e.stage === 'result')
-        next = running ? 1200 : 6000
+        // With `ignore`, follow only a file that was not there when the person pressed run, so an earlier file is never shown by mistake.
+        const fresh = ignore ? d.items.find(i => !ignore.includes(i.id)) : undefined
+        if (ignore && !fresh) { if (!stop) setErr(''); next = 800 }
+        else if (ignore && fresh && d.item !== fresh.id) { pinned.current = fresh.id; next = 250 }
+        else {
+          if (!stop) { setP(d); setErr('') }
+          const running = d.events.length > 0 && !d.events.some(e => e.stage === 'result')
+          next = running ? 1200 : ignore && !d.events.some(e => e.stage === 'result') ? 800 : 6000
+        }
       } catch (e) { if (!stop) setErr((e as Error).message) }
       if (!stop && !document.hidden) timer = setTimeout(tick, next)
       else if (!stop) timer = setTimeout(tick, 10000)
@@ -37,7 +43,7 @@ export function AgentLive({ sourceId }: { sourceId: string }) {
   const choose = (id: string) => { pinned.current = id; setSel(id) }
   void sel
 
-  if (!p) return <div className="empty">{err || 'Loading…'}</div>
+  if (!p) return <div className="empty">{err || (ignore ? 'Starting… the first step appears in a moment.' : 'Loading…')}</div>
   if (!p.item) return <div className="empty">No file has gone through this source yet. When one does, each stage shows here as it happens.</div>
   const cur = p.items.find(i => i.id === p.item)
   const last = (s: string) => [...p.events].reverse().find(e => e.stage === s)

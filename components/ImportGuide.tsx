@@ -13,8 +13,9 @@ type Msg = { id: number; from: 'bot' | 'me'; body: ReactNode }
  * explained in plain words with the next thing to do.
  */
 export function ImportGuide({ slug, dists, sourceId, canUpload, canManage, hasMailbox, autoOn, closeHref }: { closeHref: string; slug: string; dists: Dist[]; sourceId: string; canUpload: boolean; canManage: boolean; hasMailbox: boolean; autoOn: boolean }) {
-  const fileRef = useRef<HTMLInputElement>(null)
-  const endRef = useRef<HTMLDivElement>(null)
+  // The chosen file is kept here, not read from the input: the input leaves the screen as soon as the conversation moves on.
+  const fileRef = useRef<File | null>(null)
+  const chatRef = useRef<HTMLDivElement>(null)
   const seq = useRef(0)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [picks, setPicks] = useState<ReactNode>(null)   // the choices under the last message
@@ -39,7 +40,7 @@ export function ImportGuide({ slug, dists, sourceId, canUpload, canManage, hasMa
     setPicks(null)
     if (!dists.length) { say(<>Before I can read a statement I need to know your distributors. Add one under <Link href={`${base}/distributors`}>Masters → Distributors</Link>, then come back and press <b>Start over</b>.</>); setPicks(<Btn label="Start over" go={hello} />); return }
     say(<>Good. Choose the file below (CSV, Excel or PDF, up to 4 MB). I will read the distributor and the month from the file myself, so you do not have to type anything.</>)
-    setPicks(<input ref={fileRef} className="fld" style={{ maxWidth: 420 }} type="file" accept=".csv,.xlsx,.xlsm,.pdf,.txt" onChange={e => { const f = e.target.files?.[0]; if (f) picked(f.name) }} aria-label="Choose the statement file" />)
+    setPicks(<input className="fld" style={{ maxWidth: 420 }} type="file" accept=".csv,.xlsx,.xlsm,.pdf,.txt" onChange={e => { const f = e.target.files?.[0]; if (f) { fileRef.current = f; picked(f.name) } }} aria-label="Choose the statement file" />)
   }
   function picked(name: string) {
     say(`I chose ${name}`, 'me')
@@ -47,10 +48,12 @@ export function ImportGuide({ slug, dists, sourceId, canUpload, canManage, hasMa
     setPicks(<><Btn pri label="Yes, run it" go={() => run('')} /><Btn label="Choose a different file" go={chooseFile} /></>)
   }
   async function run(distributorId: string) {
-    const file = fileRef.current?.files?.[0]
+    const file = fileRef.current
     if (!file) { say('I lost the file. Please choose it again.'); chooseFile(); return }
     setPicks(null); setBusy(true)
-    say(<>Working on it. This is what I am doing right now:<div style={{ marginTop: 10 }}><AgentLive sourceId={sourceId} /></div></>)
+    // Note which files the agent already has, so the live view follows only the one about to be uploaded.
+    const before: string[] = await fetch(`/api/agent/trace?source=${sourceId}`, { cache: 'no-store' }).then(r => r.json()).then(j => (j.items ?? []).map((i: { id: string }) => i.id)).catch(() => [])
+    say(<>Working on it. This is what I am doing right now:<div style={{ marginTop: 10 }}><AgentLive sourceId={sourceId} ignore={before} /></div></>)
     const fd = new FormData()
     fd.set('file', file); fd.set('slug', slug); fd.set('distributor_id', distributorId)
     let res: Result | null = null, error = ''
@@ -102,15 +105,15 @@ export function ImportGuide({ slug, dists, sourceId, canUpload, canManage, hasMa
   }
 
   useEffect(() => { hello() }, [])   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [msgs, picks])
+  // Keep the newest message in view by scrolling the chat box itself, never the page.
+  useEffect(() => { const c = chatRef.current; if (c) c.scrollTo({ top: c.scrollHeight, behavior: 'smooth' }) }, [msgs, picks])
 
   return (
     <section className="card guide" aria-label="Guided import">
       <div className="seg-head"><h2>Guided import</h2><span style={{ display: 'flex', gap: 8 }}><button type="button" className="btn sm" onClick={hello} disabled={busy}>Start over</button><Link className="btn sm" href={closeHref}>Hide the guide</Link></span></div>
-      <div className="gchat" aria-live="polite">
+      <div className="gchat" ref={chatRef} aria-live="polite">
         {msgs.map(m => <div key={m.id} className={'gmsg ' + m.from}>{m.body}</div>)}
         {picks && <div className="gpicks">{picks}</div>}
-        <div ref={endRef} />
       </div>
     </section>
   )
