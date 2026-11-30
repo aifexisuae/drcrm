@@ -45,6 +45,11 @@ export function contentProblem(filename: string, buf: Buffer): string | null {
   }
   if (kind === 'csv') {
     const lead = buf.subarray(0, 4)
+    // Excel's "Unicode Text" and some exports save as UTF-16, which is full of zero bytes but is a text file. The reader needs UTF-8.
+    if ((lead[0] === 0xff && lead[1] === 0xfe) || (lead[0] === 0xfe && lead[1] === 0xff)) return 'This text file is saved as UTF-16. In Excel choose Save As, then “CSV UTF-8”, and upload that.'
+    // A real workbook or PDF that only has the wrong extension: say what it is instead of calling it binary.
+    if (lead[0] === 0x50 && lead[1] === 0x4b && lead[2] === 0x03 && lead[3] === 0x04) return 'This is an Excel workbook named .csv. Rename it to .xlsx and upload it again.'
+    if (buf.subarray(0, 5).toString() === '%PDF-') return 'This is a PDF named .csv. Rename it to .pdf and upload it again.'
     const looksBinary = (lead[0] === 0x4d && lead[1] === 0x5a) || (lead[0] === 0x50 && lead[1] === 0x4b) || (lead[0] === 0x7f && lead[1] === 0x45) || buf.subarray(0, 5).toString() === '%PDF-'
     if (looksBinary || buf.subarray(0, 65536).includes(0)) return 'This file is named .csv but is not a text file.'
     return null

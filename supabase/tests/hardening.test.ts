@@ -33,7 +33,9 @@ describe('upload content check', () => {
     expect(contentProblem('s.xlsx', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))).toMatch(/old Excel/)
     expect(contentProblem('s.csv', Buffer.from('MZ\x90\x00\x03'))).toMatch(/not a text file/)
     expect(contentProblem('s.csv', Buffer.from([0x61, 0x2c, 0x00, 0x62]))).toMatch(/not a text file/)
-    expect(contentProblem('s.csv', Buffer.from('PK\x03\x04abc'))).toMatch(/not a text file/)
+    expect(contentProblem('s.csv', Buffer.from('PK\x03\x04abc'))).toMatch(/workbook named \.csv/)
+    expect(contentProblem('s.csv', Buffer.from('%PDF-1.4'))).toMatch(/PDF named \.csv/)
+    expect(contentProblem('s.csv', Buffer.from([0xff, 0xfe, 0x61, 0x00]))).toMatch(/UTF-16/)
     expect(contentProblem('s.exe', Buffer.from('x'))).toMatch(/CSV, XLSX or PDF/)
   })
   it('refuses a workbook that carries macros, and a damaged one', async () => {
