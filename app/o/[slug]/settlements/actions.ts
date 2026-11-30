@@ -257,13 +257,13 @@ export async function recordPayment(slug: string, fd: FormData) {
 
 // ---- manual adjustments (draft only) ----
 /** Re-figures other deductions and payable from the approved adjustments. The caller has already been through the permission checks. */
-async function refigurePayable(settlementId: string) {
+async function refigurePayable(orgId: string, settlementId: string) {
   const admin = supabaseAdmin()
-  const { data: adj } = await admin.from('manual_adjustments').select('amount').eq('settlement_id', settlementId).eq('status', 'approved')
+  const { data: adj } = await admin.from('manual_adjustments').select('amount').eq('org_id', orgId).eq('settlement_id', settlementId).eq('status', 'approved')
   const other = Math.round((adj ?? []).reduce((a, x) => a + Number(x.amount), 0) * 100) / 100
-  const { data: cur } = await admin.from('settlements').select('entitlement,advances_applied').eq('id', settlementId).single()
+  const { data: cur } = await admin.from('settlements').select('entitlement,advances_applied').eq('id', settlementId).eq('org_id', orgId).single()
   const payable = Math.round((Number(cur!.entitlement) - Number(cur!.advances_applied) - other) * 100) / 100
-  return admin.from('settlements').update({ other_deductions: other, payable }).eq('id', settlementId).eq('status', 'draft')
+  return admin.from('settlements').update({ other_deductions: other, payable }).eq('id', settlementId).eq('org_id', orgId).eq('status', 'draft')
 }
 
 const Adj = z.object({ id: Id, amount: z.coerce.number().refine(n => n !== 0 && Math.abs(n) < 1e9), reason: z.string().min(5).max(400) })
@@ -285,7 +285,7 @@ export async function proposeAdjustment(slug: string, fd: FormData) {
   if (!(await needsApproval(sb, org.id, 'adjustment', made.id))) {
     const ok = await sb.from('manual_adjustments').update({ status: 'approved' }).eq('id', made.id).eq('org_id', org.id).eq('status', 'pending')
     if (!ok.error) {
-      const r = await refigurePayable(p.data.id)
+      const r = await refigurePayable(org.id, p.data.id)
       if (r.error) back(path, 'error', friendly(r.error.message))
       back(path, 'ok', 'Adjustment saved. Approval is not required for it, so it is included in the payable amount.')
     }
@@ -308,12 +308,12 @@ export async function decideAdjustment(slug: string, fd: FormData) {
     } catch (e) { back(path, 'error', (e as Error).message) }
   }
   const patch: Record<string, string> = { status: p.data.decision }
-  const { error, count } = await sb.from('manual_adjustments').update(patch, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).eq('status', 'pending')
+  const { error, count } = await sb.from('manual_adjustments').update(patch, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).eq('settlement_id', p.data.settlement_id).eq('status', 'pending')
   if (error) back(path, 'error', friendly(error.message, { 'check constraint': 'You proposed this adjustment, so someone else must approve it.' }))
   if (!count) back(path, 'error', 'Not permitted, already decided, or not found.')
   if (p.data.decision === 'approved') {
     // The approver may not hold the calculate permission, so re-figure with the service role after the permission check above.
-    const { error: e2 } = await refigurePayable(p.data.settlement_id)
+    const { error: e2 } = await refigurePayable(org.id, p.data.settlement_id)
     if (e2) back(path, 'error', friendly(e2.message))
   }
   back(path, 'ok', p.data.decision === 'approved' ? 'Adjustment approved and included in the payable amount.' : 'Adjustment rejected.')

@@ -263,7 +263,7 @@ export async function setUploadAi(slug: string, fd: FormData) {
   const admin = supabaseAdmin()
   const id = await ensureLocalSource(admin, org.id).catch(() => '')
   if (!id) back(path, 'error', 'Could not prepare the upload channel.')
-  const { data: src } = await admin.from('agent_sources').select('config').eq('id', id).single()
+  const { data: src } = await admin.from('agent_sources').select('config').eq('id', id).eq('org_id', org.id).single()
   const { error } = await admin.from('agent_sources').update({ config: { ...((src?.config as object) ?? {}), ai_help: on } }).eq('id', id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))
   await sb.rpc('log_event', { p_org: org.id, p_action: 'agent.upload_ai_changed', p_entity: 'organization', p_entity_id: org.id, p_details: { on } })
