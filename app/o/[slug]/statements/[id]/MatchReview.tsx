@@ -62,7 +62,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
 
       {nothing ? <p className="sub">Everything on this statement was recognised. You can extract now.</p> : (
         <Tabs initial={toConfirm.length ? 0 : chemTodo.length ? 1 : 2} tabs={[
-          { label: <>Products to confirm <span className="chip amber">{pDone}/{toConfirm.length}</span></>, content: (<div>
+          { id: 'products', label: <>Products to confirm <span className="chip amber">{pDone}/{toConfirm.length}</span></>, content: (<div>
             {toConfirm.length === 0 ? <p className="sub">All products recognised.</p> : <>
               <p className="sub">The distributor uses its own short names. Each suggestion is based on the name and on the unit price (value ÷ quantity).</p>
               <div className="scroll"><table className="mt">
@@ -99,7 +99,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                   })}
                 </tbody>
               </table></div></>}<Bar scope="product" noun="product" /></div>) },
-          { label: <>Chemists to confirm <span className="chip amber">{cDone}/{chemTodo.length}</span></>, content: (<div>
+          { id: 'chemists', label: <>Chemists to confirm <span className="chip amber">{cDone}/{chemTodo.length}</span></>, content: (<div>
             {chemTodo.length === 0 ? <p className="sub">No chemists need confirming.</p> : <>
               <p className="sub">Accepting a chemist saves the printed name as an alias of it, so the same shop matches by itself next month. “No match” rows are probably not Nemus chemists: leave them, they wait in Exceptions.</p>
               <div className="scroll"><table className="mt">
@@ -125,7 +125,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                   })}
                 </tbody>
               </table></div></>}<Bar scope="chemist" noun="chemist" /></div>) },
-          { label: <>Matched <span className="chip green">{a.matchedLineCount}</span></>, content: (<div>
+          { id: 'matched', label: <>Matched <span className="chip green">{a.matchedLineCount}</span></>, content: (<div>
             <p className="sub"><b>Matched records ({a.matchedLineCount}).</b> Only lines where both the chemist and the product are matched, so these are the records that will be imported. Lowest product score first: check those. Anything with an unmatched chemist or product is in the other tabs.{a.matchedLineCount > a.matchedLines.length ? ` Showing the first ${a.matchedLines.length}; the rest follow the same chemists and products.` : ''}</p>
             {a.matchedLines.length === 0 ? <p className="sub">No line has both its chemist and its product matched yet.</p> : (
               <div className="scroll"><table className="mt"><thead><tr><th>Chemist on the statement</th><th>Our chemist</th><th>Product on the statement</th><th>Our product</th><th>Qty / free</th><th>Value</th><th>Unit price vs PTR</th><th>Score</th></tr></thead><tbody>{a.matchedLines.map(l => (

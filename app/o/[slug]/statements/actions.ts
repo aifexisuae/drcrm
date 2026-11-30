@@ -127,10 +127,12 @@ const UUID = /^[0-9a-f-]{36}$/i
 /** The match review screen. Decisions are kept as a draft (nothing in the master data changes) until "apply": then every accepted row writes its alias / distributor code. */
 export async function reviewAction(slug: string, fileId: string, mode: Mode, scope: 'product' | 'chemist' | 'all', fd: FormData) {
   const path = `/o/${slug}/statements/${fileId}`
+  // A button that acts on one tab comes back to that tab, not to the first one.
+  const here = scope === 'all' ? path : `${path}?tab=${scope === 'product' ? 'products' : 'chemists'}`
   const { sb, org, user } = await loadOrg(slug, path)
-  try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
+  try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(here, 'error', (e as Error).message) }
   const { data: file } = await sb.from('statement_files').select('id,distributor_id').eq('id', fileId).eq('org_id', org.id).maybeSingle()
-  if (!file) back(path, 'error', 'File not found.')
+  if (!file) back(here, 'error', 'File not found.')
   const raw = fields(fd)
 
   type Row = { kind: 'product' | 'chemist'; key: string; label: string; target: string | null; decision: 'pending' | 'accepted' | 'rejected' }
@@ -163,7 +165,7 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, sco
     const { error } = await sb.from('statement_match_decisions').upsert(
       keep.map(r => ({ org_id: org.id, file_id: fileId, kind: r.kind, key: r.key, label: r.label, target_id: r.target, decision: r.decision, decided_by: user.id, updated_at: new Date().toISOString() })),
       { onConflict: 'org_id,file_id,kind,key' })
-    if (error) back(path, 'error', 'Could not save your decisions: ' + error.message)
+    if (error) back(here, 'error', 'Could not save your decisions: ' + error.message)
   }
   if (mode === 'reset') {
     let q = sb.from('statement_match_decisions').update({ decision: 'pending', target_id: null }).eq('org_id', org.id).eq('file_id', fileId).neq('decision', 'applied')
@@ -172,13 +174,13 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, sco
   }
   if (mode !== 'apply') {
     const n = { accepted: keep.filter(r => r.decision === 'accepted').length, rejected: keep.filter(r => r.decision === 'rejected').length }
-    back(path, 'ok', mode === 'reset' ? `${scope === 'product' ? 'The product' : scope === 'chemist' ? 'The chemist' : 'All'} decisions were reset. Nothing in your master data changed.` : `Saved as a draft: ${n.accepted} accepted, ${n.rejected} rejected. Nothing in your master data has changed yet. Come back any time, then press “Apply accepted matches”.`)
+    back(here, 'ok', mode === 'reset' ? `${scope === 'product' ? 'The product' : scope === 'chemist' ? 'The chemist' : 'All'} decisions were reset. Nothing in your master data changed.` : `Saved as a draft: ${n.accepted} accepted, ${n.rejected} rejected. Nothing in your master data has changed yet. Come back any time, then press “Apply accepted matches”.`)
   }
 
   // ---- apply the accepted rows
   const accepted = keep.filter(r => r.decision === 'accepted' && r.target)
-  if (!accepted.length) back(path, 'error', 'Nothing is accepted yet. Accept some rows first.')
-  if (accepted.some(r => r.kind === 'chemist')) { try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path, 'error', (e as Error).message) } }
+  if (!accepted.length) back(here, 'error', 'Nothing is accepted yet. Accept some rows first.')
+  if (accepted.some(r => r.kind === 'chemist')) { try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(here, 'error', (e as Error).message) } }
   const admin = supabaseAdmin()
   const [{ data: prods }, { data: codes }, { data: als }] = await Promise.all([
     admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id).limit(5000),
@@ -225,7 +227,7 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, sco
     plan.pharmacyAliases.length ? `${plan.pharmacyAliases.length} chemist name(s) saved` : '',
   ].filter(Boolean).join(', ')
   const note = [plan.skipped.length ? ` Not applied: ${plan.skipped.slice(0, 3).join('; ')}${plan.skipped.length > 3 ? '…' : ''}.` : '', failed ? ` ${failed} change(s) failed.` : ''].join('')
-  back(path, failed ? 'error' : 'ok', `${bits || 'Nothing new to apply'}.${note}`)
+  back(here, failed ? 'error' : 'ok', `${bits || 'Nothing new to apply'}.${note}`)
 }
 
 /** Clears the extracted lines, exceptions and review draft of one file so it can be extracted again (the upload stays). */
