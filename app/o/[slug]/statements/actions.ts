@@ -247,12 +247,14 @@ export async function deleteStatement(slug: string, fileId: string) {
   const list = `/o/${slug}/statements`
   const { sb, org } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { data: file } = await sb.from('statement_files').select('id,filename').eq('id', fileId).eq('org_id', org.id).maybeSingle()
+  const { data: file } = await sb.from('statement_files').select('id,filename,sha256').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file) back(list, 'error', 'Statement not found.')
   const admin = supabaseAdmin()
   const r = await resetFiles(admin, org.id, [fileId], false)
   if (!r.ok) back(path, 'error', r.message)
+  // The agent's log goes with the statement: the item that brought it in, and every other entry for the very same file ("already had", "nothing was imported", dismissed). Their step-by-step events go with them.
   await admin.from('agent_items').delete().eq('org_id', org.id).eq('statement_file_id', fileId)
+  if (file.sha256) await admin.from('agent_items').delete().eq('org_id', org.id).eq('sha256', file.sha256)
   await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.deleted', p_entity: 'statement_file', p_entity_id: fileId, p_details: { filename: file.filename, lines: r.lines } })
   back(list, 'ok', `Deleted “${file.filename}” and its ${r.lines} extracted line(s). Your master data was not touched.`)
 }
