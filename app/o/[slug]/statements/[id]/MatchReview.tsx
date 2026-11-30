@@ -4,6 +4,7 @@ import { ApplyMatches } from '@/components/ApplyMatches'
 import { reviewAction } from '../actions'
 import { money } from '@/lib/format'
 import type { Analysis } from '@/lib/statements/review'
+import { triage } from '@/lib/statements/triage'
 
 type Prod = { id: string; code: string; name: string; pack: string | null }
 type Saved = Record<string, { target: string | null; decision: string }>
@@ -33,8 +34,9 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
   const sv = (kind: string, key: string) => saved[`${kind}|${key}`]
   const count = (kind: 'product' | 'chemist', d: string) => Object.entries(saved).filter(([k, v]) => k.startsWith(kind + '|') && v.decision === d).length
   const pDone = count('product', 'accepted') + count('product', 'rejected') + count('product', 'applied')
-  // Decisions are pre-filled: a clear best match is Accepted, a row with no candidate at all is Rejected (not a Nemus chemist). Only the rest need a person.
-  const dflt = (r: (typeof chemTodo)[number]): string => (r.candidates[0]?.strong ? 'accepted' : r.candidates.length ? 'pending' : 'rejected')
+  // Decisions are pre-filled (see lib/statements/triage.ts): clear matches accepted, no-candidate chemists rejected, the small low-value tail parked. Only the rest need a person.
+  const tri = triage(chemTodo.map(r => ({ raw: r.raw, value: r.value, candidates: r.candidates })))
+  const dflt = (r: (typeof chemTodo)[number]): string => tri.decision.get(r.raw) ?? 'pending'
   const cDec = (r: (typeof chemTodo)[number]) => sv('chemist', r.raw)?.decision ?? dflt(r)
   const cDone = chemTodo.filter(r => cDec(r) !== 'pending').length
   const acceptedTotal = count('product', 'accepted') + count('chemist', 'accepted')
@@ -57,6 +59,8 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
         {canSave && !nothing && <ApplyMatches action={act('apply')}>Apply accepted matches</ApplyMatches>}
       </div>
       <p className="sub" style={{ margin: '0 0 10px' }}><b>Distributor:</b> {distributor || '—'} · <b>Chemists:</b> {c.matched} matched, {c.review} to confirm, {c.none} not in master · <b>Products:</b> {p.known} of {p.total} recognised, {toConfirm.length} to confirm</p>
+      {chemTodo.length > 0 && (() => { const t = tri.stats; const pct = t.valueTotal ? Math.round(100 * t.valueHandled / t.valueTotal) : 100; return (
+        <p style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 10, background: 'var(--accent-l)', color: 'var(--accent-d)', fontSize: 13.5 }}><b>{t.total - t.needYou} of {t.total}</b> chemists to confirm are decided for you ({t.accepted} clear matches accepted, {t.noCandidate} with no candidate rejected, {t.tail} low-value ones parked), which is <b>{pct}% of their value</b>. <b>{t.needYou}</b> need a look, biggest first.</p>) })()}
       <div className="mtiles">
         <div className="mtile"><span>Products</span><b>{p.known}<small> of {p.total} recognised</small></b><div className="bar"><i style={{ width: `${share(p.known, p.total)}%` }} /></div><em>{toConfirm.length ? `${toConfirm.length} to confirm` : 'all recognised'}</em></div>
         <div className="mtile"><span>Chemists matched</span><b>{c.matched}<small> of {c.total}</small></b><div className="bar"><i style={{ width: `${share(c.matched, c.total)}%` }} /></div><em>by tax ID, name or alias</em></div>
@@ -123,7 +127,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                             <option value="">{r.candidates.length ? '— leave for Exceptions —' : '— not a Nemus chemist —'}</option>
                             {r.candidates.map(k => <option key={k.id} value={k.id}>{Math.round(k.score)}% · {k.name}{k.address ? ` · ${k.address.slice(0, 40)}` : ''}</option>)}
                           </select>}</td>
-                        <td>{applied ? '' : <Decide name={`cd_${i}`} value={s?.decision ?? dflt(r)} disabled={!canSave} />}</td>
+                        <td>{applied ? '' : <><Decide name={`cd_${i}`} value={s?.decision ?? dflt(r)} disabled={!canSave} />{!s && tri.tail.has(r.raw) ? <small className="muted">small: parked, lines stay in Exceptions</small> : null}</>}</td>
                       </tr>
                     )
                   })}
