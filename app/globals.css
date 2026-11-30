@@ -491,3 +491,8 @@ tr.cm-on td{background:#eef2ff}
 .rnote table.mini th,.rnote table.mini td{padding:6px 12px}
 
 .review-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}.review-head>div{flex:1 1 420px;min-width:0}
+.guide .gchat{display:flex;flex-direction:column;gap:10px;max-height:560px;overflow:auto;padding:4px 2px}
+.gmsg{max-width:84%;padding:11px 15px;border-radius:16px;line-height:1.5;font-size:14.5px}
+.gmsg.bot{align-self:flex-start;background:#eef2ff;border:1px solid #dfe5ff;border-bottom-left-radius:5px}
+.gmsg.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px}
+.gpicks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:2px 0 6px}

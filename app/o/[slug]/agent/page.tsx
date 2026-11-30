@@ -6,6 +6,7 @@ import { SOURCE_LABEL, type SourceType } from '@/lib/agent/rules'
 import { createSource, runNow, runAllNow, setSourceEnabled, setAutoRun, itemAction, setUploadAi } from './actions'
 import { Submit } from '@/components/Submit'
 import { AgentUpload } from '@/components/AgentUpload'
+import { ImportGuide } from '@/components/ImportGuide'
 import { uploadStatement } from '../statements/actions'
 import { ensureLocalSource } from '@/lib/agent/run'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -46,6 +47,7 @@ export default async function Agent({ params, searchParams }: { params: Promise<
   const last = [...polled].filter(x => x.last_run_at).sort((a, b) => Date.parse(b.last_run_at as string) - Date.parse(a.last_run_at as string))[0]
   const needs = attention?.length ?? 0
   const startUpload = canUpload && sp.start === 'upload'
+  const showGuide = sp.guide !== '0' && (sp.guide === '1' || !(recent ?? []).length)
   const setup = ['sources', 'defaults', 'manual', 'uploads'].includes(sp.setup) ? sp.setup : ''
   const show = sp.show === 'needs' ? 'needs' : 'all'
   const rows = show === 'needs' ? attention : recent
@@ -75,6 +77,9 @@ export default async function Agent({ params, searchParams }: { params: Promise<
     <main>
       <h1>Import agent</h1>
       <p className="sub">One agent reads distributor statements. You can start it three ways. The results below are the same each time.</p>
+      {showGuide
+        ? <ImportGuide slug={slug} dists={(dists ?? []) as { id: string; name: string }[]} sourceId={localSource} canUpload={canUpload && !!localSource} canManage={manage} hasMailbox={(sources ?? []).length > 0} autoOn={auto} closeHref={`/o/${slug}/agent?guide=0`} />
+        : <p><Link className="btn sm" href={`/o/${slug}/agent?guide=1`}>Guide me through it</Link></p>}
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
