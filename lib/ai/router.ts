@@ -4,6 +4,7 @@ import { decryptSecret } from '@/lib/crypto'
 import { PROVIDERS, type Provider, type Tier } from './catalog'
 import { callProvider, ProviderError, type ChatMessage } from './providers'
 import { redact, redactLight } from './redact'
+import { defer } from '@/lib/defer'
 
 export type AIResult = {
   ok: boolean
@@ -24,6 +25,8 @@ export async function runAI(opts: {
   orgId: string; userId: string | null; purpose: string; messages: ChatMessage[]; light?: boolean
   /** Epoch ms. After this no further model is tried, so a caller with a hard time limit gets an answer instead of a crash. */
   deadline?: number
+  /** A person is waiting for the answer: no waiting-and-retrying on a busy model (the next model is tried at once), a shorter time limit per model, and a cap on the length of the reply. */
+  interactive?: { timeoutMs: number; maxTokens: number }
 }): Promise<AIResult> {
   const admin = supabaseAdmin()
   const { orgId, userId, purpose } = opts
@@ -81,13 +84,13 @@ export async function runAI(opts: {
       // A busy model (HTTP 503 / 429 / 5xx) is usually back within seconds: retry it twice before moving to the next model.
       let r: Awaited<ReturnType<typeof callProvider>> | undefined
       for (let attempt = 0; ; attempt++) {
-        try { r = await callProvider(c.provider as Provider, c.model, key, messages, c.max_output_tokens ?? 1024); break }
+        try { r = await callProvider(c.provider as Provider, c.model, key, messages, Math.min(c.max_output_tokens ?? 1024, opts.interactive?.maxTokens ?? 1e9), opts.interactive?.timeoutMs); break }
         catch (err) {
           const st = err instanceof ProviderError ? err.status : undefined
           const spent = err instanceof ProviderError && /exceeded your current quota|billing details|quota/i.test(err.message)  // out of quota: retrying only burns more of it
           const busy = !spent && (st === 408 || st === 429 || st === 503 || st === 502 || st === 504 || st === 500)
           const wait = [3000, 8000][attempt] + Math.floor(Math.random() * 1000)
-          if (!busy || attempt >= (st === 408 ? 1 : 2) || (opts.deadline && Date.now() + wait + 90_000 > opts.deadline)) throw err
+          if (!busy || opts.interactive || attempt >= (st === 408 ? 1 : 2) || (opts.deadline && Date.now() + wait + 90_000 > opts.deadline)) throw err
           await new Promise(res => setTimeout(res, wait))
         }
       }
@@ -95,7 +98,8 @@ export async function runAI(opts: {
       const cost = c.tier === 'paid'
         ? (r.promptTokens * Number(c.input_cost_per_mtok ?? 0) + r.completionTokens * Number(c.output_cost_per_mtok ?? 0)) / 1e6
         : 0
-      await log(c, 'ok', { prompt_tokens: r.promptTokens, completion_tokens: r.completionTokens, cost_usd: cost })
+      const done = r
+      await defer(() => log(c, 'ok', { prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost }))
       trail.push({ label: c.label, tier: c.tier, outcome: 'used' })
       return { ok: true, text: r.text, model: `${c.provider}/${c.model}`, tier: c.tier, trail }
     } catch (e) {

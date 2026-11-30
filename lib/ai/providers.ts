@@ -16,10 +16,10 @@ function classify(status: number, body: string): ProviderError {
 
 export const CALL_TIMEOUT_MS = 90_000  // free models can take over a minute on a long statement
 
-async function post(url: string, headers: Record<string, string>, body: unknown) {
+async function post(url: string, headers: Record<string, string>, body: unknown, timeoutMs = CALL_TIMEOUT_MS) {
   let res: Response
   try {
-    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(CALL_TIMEOUT_MS) })
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
   } catch (e) {
     throw new ProviderError('error', `Network error: ${(e as Error).message}`, /timeout|aborted/i.test((e as Error).message) ? 408 : undefined)
   }
@@ -29,11 +29,11 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
 }
 
 export async function callProvider(
-  provider: Provider, model: string, apiKey: string, messages: ChatMessage[], maxTokens: number,
+  provider: Provider, model: string, apiKey: string, messages: ChatMessage[], maxTokens: number, timeoutMs = CALL_TIMEOUT_MS,
 ): Promise<ProviderResult> {
   if (provider === 'openrouter' || provider === 'openai') {
     const url = provider === 'openrouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions'
-    const j = await post(url, { Authorization: `Bearer ${apiKey}` }, { model, messages, max_tokens: maxTokens })
+    const j = await post(url, { Authorization: `Bearer ${apiKey}` }, { model, messages, max_tokens: maxTokens }, timeoutMs)
     const text = j?.choices?.[0]?.message?.content
     if (typeof text !== 'string') throw new ProviderError('error', `No content in response${j?.error ? ': ' + JSON.stringify(j.error).slice(0, 200) : ''}`)
     return { text, promptTokens: j.usage?.prompt_tokens ?? 0, completionTokens: j.usage?.completion_tokens ?? 0 }
@@ -41,7 +41,7 @@ export async function callProvider(
   if (provider === 'anthropic') {
     const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') || undefined
     const j = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      { model, max_tokens: maxTokens, system, messages: messages.filter(m => m.role !== 'system') })
+      { model, max_tokens: maxTokens, system, messages: messages.filter(m => m.role !== 'system') }, timeoutMs)
     const text = j?.content?.filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('')
     if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
     return { text, promptTokens: j.usage?.input_tokens ?? 0, completionTokens: j.usage?.output_tokens ?? 0 }
@@ -52,7 +52,7 @@ export async function callProvider(
     systemInstruction: system ? { parts: [{ text: system }] } : undefined,
     contents: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
     generationConfig: { maxOutputTokens: maxTokens },
-  })
+  }, timeoutMs)
   const text = j?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
   if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
   return { text, promptTokens: j.usageMetadata?.promptTokenCount ?? 0, completionTokens: j.usageMetadata?.candidatesTokenCount ?? 0 }

@@ -6,6 +6,7 @@ import { people, nameOf, type Person } from '@/lib/members'
 import { chemistName, day, money } from '@/lib/format'
 import { loadReport, defaultRange } from '@/lib/reports'
 import { runAI } from './router'
+import { defer } from '@/lib/defer'
 import type { ChatMessage } from './providers'
 import {
   SYSTEM_PROMPT, PROCESS_HELP, clip, topics, mentionedDoctors, rankCandidates, monthRange, explainSettlementText, reminderFallback, statusText,
@@ -14,7 +15,7 @@ import {
 
 export type Mode = 'chat' | 'explain' | 'match' | 'reminder' | 'summary'
 export type AssistInput = { mode: Mode; question?: string; history?: { role: 'user' | 'assistant'; content: string }[]; id?: string; month?: string }
-export type AssistResult = { ok: boolean; text: string; cards: Card[]; candidates?: Candidate[]; model?: string; degraded?: boolean; error?: string }
+export type AssistResult = { ok: boolean; text: string; cards: Card[]; candidates?: Candidate[]; model?: string; degraded?: boolean; error?: string; ms?: { facts: number; model: number; total: number } }
 
 const n = (v: unknown) => Number(v ?? 0)
 const NO_AI = 'The AI models are not reachable right now (an administrator can check AI models). Here is what the system itself can tell you.'
@@ -116,23 +117,30 @@ async function salesFacts(ctx: OrgCtx, question: string): Promise<{ text: string
 
 /* ------------------------------------------------------------------ facts for chat */
 
-async function chatFacts(ctx: OrgCtx, question: string, waiting: Card[]): Promise<{ facts: string; links: Card[] }> {
+async function chatFacts(ctx: OrgCtx, question: string, waitingP: Promise<Card[]>): Promise<{ facts: string; links: Card[]; waiting: Card[] }> {
   const { sb, org } = ctx
   const slug = org.slug as string
   const t = topics(question)
   const cur = org.reporting_currency as string
   const fmt = (v: unknown) => money(v as number, cur)
-  const parts: string[] = [`TODAY: ${new Date().toISOString().slice(0, 10)}\nORGANISATION: ${org.name}. Reporting currency ${cur}.\nSIGNED-IN ROLE: ${ctx.roleName}`]
+  const head: string[] = [`TODAY: ${new Date().toISOString().slice(0, 10)}\nORGANISATION: ${org.name}. Reporting currency ${cur}.\nSIGNED-IN ROLE: ${ctx.roleName}`]
   const links: Card[] = []
-
+  // Only gather what the question can need. Everything that is needed is fetched at the same time, not one after another.
+  const overview = t.money || t.distributors || t.advances || /overview|how (are|is) (we|things|it|business)|summary|status|doing|year/i.test(question)
+  const wantDocs = /\b(dr\.?|doctor|doctors)\b/i.test(question) || t.money || t.advances || overview
+  const docsP = wantDocs && can(ctx, 'doctors.view') ? Promise.resolve(sb.from('doctors').select('id,code,name,specialty,territory,active,mr_user_id,asm_user_id').eq('org_id', org.id).limit(3000)).then(r => r.data ?? []) : Promise.resolve([] as Row[])
+  const yr = defaultRange()
+  const repP = overview && can(ctx, 'settlements.view') ? loadReport(ctx, yr.from, yr.to, t.distributors) : Promise.resolve(null)
+  const salesP = t.sales && can(ctx, 'statements.view') ? salesFacts(ctx, question) : Promise.resolve(null)
+  const exP = t.exceptions && can(ctx, 'exceptions.view')
+    ? Promise.resolve(sb.from('match_exceptions').select('line_id,kind,confidence,detail').eq('org_id', org.id).eq('status', 'open').order('created_at').limit(15)).then(r => r.data ?? [])
+    : Promise.resolve(null)
+  const [waiting, docs, rep, sales, exs] = await Promise.all([waitingP, docsP, repP, salesP, exP])
+  const parts = [...head]
   parts.push('WAITING FOR THIS PERSON (computed by the system, in priority order):\n' + (waiting.length ? waiting.map(c => `- ${c.title} (${c.detail})`).join('\n') : '- Nothing is waiting for them.'))
-
-  const { data: docs } = can(ctx, 'doctors.view') ? await sb.from('doctors').select('id,code,name,specialty,territory,active,mr_user_id,asm_user_id').eq('org_id', org.id).limit(3000) : { data: [] as Row[] }
   let team: Person[] = []
 
-  if (can(ctx, 'settlements.view')) {
-    const yr = defaultRange()
-    const rep = await loadReport(ctx, yr.from, yr.to, t.distributors)
+  if (rep) {
     parts.push(`BUSINESS THIS YEAR (${yr.from.slice(0, 4)}, settlements not void, as visible to this person):
 - Counts: draft ${rep.counts.draft}, awaiting ASM/MR ${rep.counts.pendingVerification}, awaiting approval ${rep.counts.pendingApproval}, awaiting payment ${rep.counts.pendingPayment}, on hold ${rep.counts.onHold}, paid ${rep.counts.paid}
 - Totals: eligible business ${fmt(rep.totals.eligible)}, entitlement ${fmt(rep.totals.entitlement)}, advances deducted ${fmt(rep.totals.advancesDeducted)}, payable ${fmt(rep.totals.payable)}, paid ${fmt(rep.totals.paid)}`)
@@ -144,21 +152,20 @@ async function chatFacts(ctx: OrgCtx, question: string, waiting: Card[]): Promis
       parts.push('DISTRIBUTOR BUSINESS THIS YEAR:\n' + [...m].map(([k, v]) => `- ${k}: net ${fmt(v.net)}, not yet matched ${fmt(v.un)}, floating (chemist not in master) ${fmt(v.fl)}`).join('\n'))
     }
   }
-
-  if (t.sales && can(ctx, 'statements.view')) {
-    const sf = await salesFacts(ctx, question)
-    if (sf) { parts.push(sf.text); links.push(sf.link) }
-  }
+  if (sales) { parts.push(sales.text); links.push(sales.link) }
 
   const named = mentionedDoctors<Row & { name: string }>(question, (docs ?? []) as (Row & { name: string })[])
   if (named.length) {
     team = await people(ctx)
-    for (const d of named) {
+    const per = await Promise.all(named.map(async d => {
       const [{ data: coms }, { data: sets }, { data: advs }] = await Promise.all([
         sb.from('commitments').select('version,percentage,status,start_date,end_date').eq('doctor_id', d.id).order('version'),
         sb.from('settlements').select('period_start,period_end,status,eligible_business,percentage,entitlement,advances_applied,other_deductions,payable,paid_on,payment_mode,payment_reference').eq('doctor_id', d.id).neq('status', 'void').order('period_start', { ascending: false }).limit(8),
         can(ctx, 'advances.view') ? sb.from('advances').select('amount,currency,paid_on,reference,status').eq('doctor_id', d.id).order('paid_on') : Promise.resolve({ data: [] as Row[] }),
       ])
+      return { d, coms, sets, advs }
+    }))
+    for (const { d, coms, sets, advs } of per) {
       parts.push(`DOCTOR ${d.name} (${d.code})${d.specialty ? `, ${d.specialty}` : ''}${d.territory ? `, territory ${d.territory}` : ''}. MR: ${nameOf(team, d.mr_user_id)}. ASM: ${nameOf(team, d.asm_user_id)}.
 Commitments: ${(coms ?? []).map(c => `v${c.version} ${n(c.percentage)}% ${c.status} from ${c.start_date}${c.end_date ? ` to ${c.end_date}` : ''}`).join('; ') || 'none visible'}
 Settlements (latest first): ${(sets ?? []).map(s => `${s.period_start} to ${s.period_end} ${s.status}: eligible ${fmt(s.eligible_business)}, ${n(s.percentage)}% = ${fmt(s.entitlement)}, advances ${fmt(s.advances_applied)}, other ${fmt(s.other_deductions)}, payable ${fmt(s.payable)}${s.paid_on ? `, paid ${s.paid_on} by ${s.payment_mode} ref ${s.payment_reference}` : ''}`).join(' | ') || 'none visible'}
@@ -167,17 +174,16 @@ Advances: ${(advs ?? []).map(a => `${fmt(a.amount)} on ${a.paid_on} ref ${a.refe
     }
   }
 
-  if (t.exceptions && can(ctx, 'exceptions.view')) {
-    const { data: exs } = await sb.from('match_exceptions').select('line_id,kind,confidence,detail').eq('org_id', org.id).eq('status', 'open').order('created_at').limit(15)
-    const ids = (exs ?? []).map(e => e.line_id).filter(Boolean) as string[]
+  if (exs) {
+    const ids = exs.map(e => e.line_id).filter(Boolean) as string[]
     const { data: lines } = ids.length ? await sb.from('statement_lines').select('id,invoice_ref,pharmacy_name_raw,value').in('id', ids) : { data: [] as Row[] }
-    parts.push(`OPEN MATCHING EXCEPTIONS (${exs?.length ?? 0} shown, oldest first):\n` + ((exs ?? []).map(e => {
+    parts.push(`OPEN MATCHING EXCEPTIONS (${exs.length} shown, oldest first):\n` + (exs.map(e => {
       const l = lines?.find(x => x.id === e.line_id)
       return `- ${e.kind}${e.confidence ? ` ${n(e.confidence)}%` : ''}: ${l ? `${l.pharmacy_name_raw}, invoice ${l.invoice_ref}, ${fmt(l.value)}` : ''} ${e.detail ?? ''}`.trim()
     }).join('\n') || '- None open.'))
     links.push({ title: 'Matching exceptions', detail: 'Resolve them one by one; use "Suggest a match" on each', href: `/o/${slug}/exceptions`, action: 'Open exceptions' })
   }
-  return { facts: clip(parts.join('\n\n'), 12000), links }
+  return { facts: clip(parts.join('\n\n'), 12000), links, waiting }
 }
 
 /* ------------------------------------------------------------------ helpers shared by the modes */
@@ -189,11 +195,11 @@ async function tooBusy(ctx: OrgCtx): Promise<boolean> {
 }
 
 async function model(ctx: OrgCtx, mode: Mode, system: string, messages: ChatMessage[]) {
-  return runAI({ orgId: ctx.org.id, userId: ctx.user.id, purpose: `assistant.${mode}`, light: true, messages: [{ role: 'system', content: system }, ...messages] })
+  return runAI({ orgId: ctx.org.id, userId: ctx.user.id, purpose: `assistant.${mode}`, light: true, interactive: { timeoutMs: 25_000, maxTokens: 500 }, deadline: Date.now() + 45_000, messages: [{ role: 'system', content: system }, ...messages] })
 }
 
 async function audit(ctx: OrgCtx, mode: Mode, detail: Record<string, unknown>) {
-  await ctx.sb.rpc('log_event', { p_org: ctx.org.id, p_action: `ai.assistant_${mode}`, p_entity: 'assistant', p_entity_id: ctx.org.id, p_details: detail })
+  await defer(() => ctx.sb.rpc('log_event', { p_org: ctx.org.id, p_action: `ai.assistant_${mode}`, p_entity: 'assistant', p_entity_id: ctx.org.id, p_details: detail }))
 }
 
 /* ------------------------------------------------------------------ settlement context (explain + reminder) */
@@ -260,22 +266,28 @@ ${next}`
 
 export async function assist(ctx: OrgCtx, input: AssistInput): Promise<AssistResult> {
   if (!can(ctx, 'ai.use')) return { ok: false, text: '', cards: [], error: 'You do not have permission to use the assistant (ai.use).' }
-  if (await tooBusy(ctx)) return { ok: false, text: '', cards: [], error: 'Too many requests in a minute. Please wait a few seconds.' }
+  const busyP = tooBusy(ctx)   // checked at the same time as the facts are gathered, not before
+  const TOO_MANY = { ok: false, text: '', cards: [], error: 'Too many requests in a minute. Please wait a few seconds.' }
+  if (input.mode !== 'chat' && await busyP) return TOO_MANY
   const cur = ctx.org.reporting_currency as string
 
   /* ---- chat ---- */
   if (input.mode === 'chat') {
     const q = clip((input.question ?? '').trim(), 600)
     if (!q) return { ok: false, text: '', cards: [], error: 'Type a question first.' }
-    const waiting = await waitingFor(ctx)
-    const { facts, links } = await chatFacts(ctx, q, waiting)
+    const t0 = Date.now()
+    const { facts, links, waiting } = await chatFacts(ctx, q, waitingFor(ctx))
+    if (await busyP) return TOO_MANY
+    const t1 = Date.now()
     const t = topics(q)
     const hist = (input.history ?? []).slice(-6).map(m => ({ role: m.role, content: clip(String(m.content ?? ''), 1500) }) as ChatMessage)
     const r = await model(ctx, 'chat', `${SYSTEM_PROMPT}\n\n${PROCESS_HELP}\n\nFACTS\n${facts}`, [...hist, { role: 'user', content: q }])
-    await audit(ctx, 'chat', { question: clip(q, 200), model: r.model ?? null, ok: r.ok })
+    const ms = { facts: t1 - t0, model: Date.now() - t1, total: Date.now() - t0 }
+    console.log(`assistant.chat facts=${ms.facts}ms model=${ms.model}ms model_used=${r.model ?? 'none'} tried=${r.trail.length}`)
+    await audit(ctx, 'chat', { question: clip(q, 200), model: r.model ?? null, ok: r.ok, ms })
     const cards = [...(t.waiting ? waiting : []), ...links]
-    if (!r.ok) return { ok: true, degraded: true, text: NO_AI + (waiting.length ? ' What is waiting for you is listed below.' : ' Nothing is waiting for you.'), cards: waiting.length ? waiting : cards }
-    return { ok: true, text: r.text ?? '', cards, model: r.model }
+    if (!r.ok) return { ok: true, degraded: true, text: NO_AI + (waiting.length ? ' What is waiting for you is listed below.' : ' Nothing is waiting for you.'), cards: waiting.length ? waiting : cards, ms }
+    return { ok: true, text: r.text ?? '', cards, model: r.model, ms }
   }
 
   /* ---- everything below is tied to one record ---- */

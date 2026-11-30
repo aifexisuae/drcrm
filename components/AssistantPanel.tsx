@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { createPortal } from 'react-dom'
 
 type Card = { title: string; detail: string; href: string; action: string; tone?: string }
-type Msg = { role: 'user' | 'assistant'; content: string; cards?: Card[]; degraded?: boolean }
+type Msg = { role: 'user' | 'assistant'; content: string; cards?: Card[]; degraded?: boolean; secs?: string }
 
 const SUGGEST = [
   "What's waiting for me?",
@@ -47,7 +47,7 @@ export function AssistantPanel({ slug, demo = false }: { slug: string; demo?: bo
       if (!(res.headers.get('content-type') ?? '').includes('json')) throw new Error('Your session may have expired. Reload the page and sign in again.')
       const j = await res.json()
       if (!j.ok) throw new Error(j.error ?? 'Something went wrong.')
-      setMsgs(m => [...m, { role: 'assistant', content: j.text, cards: j.cards, degraded: j.degraded }])
+      setMsgs(m => [...m, { role: 'assistant', content: j.text, cards: j.cards, degraded: j.degraded, secs: j.ms ? `${(j.ms.total / 1000).toFixed(1)} s` : undefined }])
     } catch (e) {
       setMsgs(m => [...m, { role: 'assistant', content: (e as Error).message, degraded: true }])
     } finally { setBusy(false) }
@@ -80,6 +80,7 @@ export function AssistantPanel({ slug, demo = false }: { slug: string; demo?: bo
           {msgs.map((m, i) => (
             <div key={i} className={'aim ' + (m.role === 'user' ? 'u' : 'a') + (m.degraded ? ' warn' : '')}>
               <div className="aim-t">{m.content}</div>
+              {m.secs && <small style={{ color: 'var(--muted)', fontSize: 11 }}>answered in {m.secs}</small>}
               {m.cards?.map((c, j) => (
                 <Link key={j} href={c.href} className={'aicard ' + (c.tone ?? '')} onClick={() => setOpen(false)}>
                   <span><b>{c.title}</b><small>{c.detail}</small></span><em>{c.action} →</em>
