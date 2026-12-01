@@ -12,7 +12,8 @@ import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRow
 import { extractLines, type ColumnMap, type DateOrder, type RowDraft } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
-import { looksLikeAvenues, parseAvenues, avenuesToCsv } from '@/lib/statements/avenues'
+import { AVENUES_PROFILE } from '@/lib/statements/avenues'
+import { cellRowsToCsv, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
 import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
 import { collectUnknown, proposeAll, aliasesFor, describe } from '@/lib/statements/product-learn'
 import { buildProductIndex, SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
@@ -130,17 +131,31 @@ export async function readPdfFile(o: {
     }
   }
 
-  // Avenues' "Area Wise Sales Report": read from cell positions and proved against its own subtotals and Grand Total.
+  // Cell layouts: a report whose text sits in fixed columns is read by position and proved against its own subtotals and Grand Total. The distributor's saved layouts come first, then the built-in Avenues one.
   let avWhy = ''
-  if (file.kind !== 'stock_sale' && looksLikeAvenues(text)) {
-    const r = parseAvenues(await pdfToRuns(buf).catch(() => []))
-    if (r.ok) {
-      const note = `Read directly from the Avenues PDF (no AI): ${r.rows.length} invoice line(s) for ${r.chemists} chemist(s), value before tax ${r.total.toFixed(2)} (${r.totalWithTax.toFixed(2)} with tax), which matches the Grand Total printed on the report. Compare the preview with the PDF before extracting.`
-      const bad = await store(avenuesToCsv(r.rows), note)
+  {
+    const { data: saved } = await admin.from('statement_layouts').select('id, distributor_id, profile, times_used').eq('org_id', org.id).eq('status', 'active').eq('profile->>type', 'cells').order('last_used_at', { ascending: false, nullsFirst: false }).limit(20)
+    const mine = (l: { distributor_id: string | null }) => Number(l.distributor_id === file.distributor_id && !!file.distributor_id)
+    const candidates = [...(saved ?? [])].sort((x, y) => mine(y) - mine(x)).map(l => ({ id: l.id as string | null, times: (l.times_used ?? 0) as number, v: validateCellProfile(l.profile) }))
+      .flatMap(c => (c.v.ok ? [{ id: c.id, times: c.times, profile: c.v.profile }] : []))
+    candidates.push({ id: null, times: 0, profile: AVENUES_PROFILE })
+    let runs: Run[][] | null = null
+    for (const c of candidates) {
+      if (!matchesProfile(text, c.profile)) continue
+      if (file.kind !== 'invoice') {  // it is a sales (invoice-line) report, whatever type was chosen
+        const { error: ke } = await db.from('statement_files').update({ kind: 'invoice', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+        if (!ke) { file.kind = 'invoice'; file.value_basis = 'ptr' }
+      }
+      runs ??= await pdfToRuns(buf).catch(() => [])
+      const r = runCellProfile(runs, c.profile)
+      if (!r.ok) { avWhy = avWhy || `${c.profile.name}: ${r.reason}`; continue }
+      const withTax = r.totals.amount !== undefined && r.totals.amount !== r.totals.value ? ` (${r.totals.amount.toFixed(2)} with tax)` : ''
+      const note = `Read directly from the PDF with the layout "${c.profile.name}" (no AI): ${r.rows.length} invoice line(s) for ${r.chemists} chemist(s), value ${r.total.toFixed(2)}${withTax}, which matches the totals printed on the report. Compare the preview with the PDF before extracting.`
+      const bad = await store(cellRowsToCsv(r.rows, c.profile.valueField ?? 'value'), note)
       if (bad) return { ok: false, error: bad }
-      return { ok: true, method: 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, value ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
+      if (c.id) await admin.from('statement_layouts').update({ times_used: c.times + 1, last_used_at: new Date().toISOString(), last_proof: 'both' }).eq('org_id', org.id).eq('id', c.id)
+      return { ok: true, method: c.id ? 'profile' : 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, value ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
     }
-    avWhy = r.reason
   }
 
   let rsmWhy = ''
@@ -191,7 +206,7 @@ export async function readPdfFile(o: {
   const proposed = results.flatMap(r => (r.ok ? parseAiRows(r.text ?? '') : []))
   const stockPdf = file.kind === 'stock_sale'
   const { ok, rejected } = stockPdf ? verifySsRows(proposed as unknown as SsAiRow[], text) : verifyRows(proposed, text)
-  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (avWhy ? ` (The Avenues report layout was recognised but could not be proved: ${avWhy}.)` : '') }
+  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
   const csvBody = stockPdf ? ssRowsToCsv(ok as SsAiRow[]) : rowsToCsv(ok as ReturnType<typeof verifyRows>['ok'])
   const note = [
     `Read from the PDF with AI: ${ok.length} row(s) kept.`,
