@@ -7,6 +7,7 @@ import { supabaseStore } from '@/lib/agents/store'
 import { runDueCases } from '@/lib/agents/runner'
 import { aiDecide } from '@/lib/agents/decide'
 import { listAgents } from '@/lib/agents/registry'
+import { bootAgents } from '@/lib/agents/boot'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -32,6 +33,7 @@ export async function GET(req: Request) {
   await Promise.resolve(admin.rpc('throttle_cleanup')).catch(() => null)
   const imported = await runDue(admin)
   // Autonomous agent cases that are due. Nothing runs unless an agent is registered and switched on for an organisation; any failure here never affects the work above.
+  bootAgents()
   const agentCases = listAgents().length
     ? await runDueCases({ store: supabaseStore(admin), db: admin, decideFor: c => aiDecide(c.org_id, c.opened_by) }, { limit: 3, budgetMs: 100_000 }).catch(() => ({ ran: 0, busy: 0 }))
     : { ran: 0, busy: 0 }

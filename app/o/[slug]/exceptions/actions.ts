@@ -2,6 +2,13 @@
 import { z } from 'zod'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly, normalizeName } from '@/lib/forms'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import { supabaseStore } from '@/lib/agents/store'
+import { runCase } from '@/lib/agents/runner'
+import { aiDecide } from '@/lib/agents/decide'
+import { bootAgents } from '@/lib/agents/boot'
+import { pinFromSource, mappingKey } from '@/lib/agents/chemist/pure'
+import { supabaseData } from '@/lib/agents/chemist/data'
 
 const path = (slug: string) => `/o/${slug}/exceptions`
 const Id = z.string().uuid()
@@ -48,6 +55,18 @@ export async function assignException(slug: string, fd: FormData) {
       for (const s of same) if (!(await apply(s.id, s.ex))) n++
       extra = n ? ` The same name on ${n} other line(s) was assigned too.` : ''
     }
+  }
+  // Remember it for THIS distributor (and PIN, when the source showed one) with the evidence, so the AI agent can reuse it later. Never blocks the assignment.
+  if (raw.save_alias === 'on') {
+    try {
+      const { data: ln } = await sb.from('statement_lines').select('id,distributor_id,file_id,invoice_ref,pharmacy_name_raw').eq('id', line.id).eq('org_id', org.id).maybeSingle()
+      if (ln) {
+        const admin = supabaseAdmin(), d = supabaseData(admin)
+        const texts = await d.sourceTexts(org.id, ln.id)
+        const key = mappingKey(ln.pharmacy_name_raw)
+        if (key.length >= 2) await d.decide(org.id, { distributorId: ln.distributor_id, rawNorm: key, pin: pinFromSource(ln.pharmacy_name_raw, texts), pharmacyId: ph.id, status: 'approved', evidence: { line_id: ln.id, file_id: ln.file_id, invoice: ln.invoice_ref, printed: ln.pharmacy_name_raw, by: 'reviewer' }, caseId: null, userId: user.id })
+      }
+    } catch { /* the assignment already succeeded */ }
   }
   back(path(slug), 'ok', `Assigned to ${ph.registered_name}.${raw.save_alias === 'on' ? ' Name saved as an alias.' : ''}${extra}`)
 }
@@ -101,4 +120,24 @@ export async function bulkExclude(slug: string, fd: FormData) {
   }
   await sb.rpc('log_event', { p_org: org.id, p_action: 'exception.bulk_excluded', p_entity: 'match_exception', p_entity_id: null, p_details: { count: done, reason } })
   back(path(slug), 'ok', `${done} line(s) excluded from calculations.${skipped ? ` ${skipped} were already resolved or had no line, and were left alone.` : ''}`)
+}
+
+
+/** Ask the Chemist Exception agent to look at one line. It proposes, asks or reuses an approved mapping; it never applies a new guess. */
+export async function investigateException(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, path(slug))
+  const p = z.object({ id: Id }).safeParse(fields(fd))
+  if (!p.success) back(path(slug), 'error', 'Invalid input.')
+  try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path(slug), 'error', (e as Error).message) }
+  const { data: ex } = await sb.from('match_exceptions').select('id,line_id,status').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()
+  if (!ex || ex.status !== 'open' || !ex.line_id) back(path(slug), 'error', 'That exception is already resolved or has no line to investigate.')
+  bootAgents()
+  const admin = supabaseAdmin()
+  const { data: opened, error } = await admin.rpc('agent_open_case', { p_org: org.id, p_agent: 'chemist_exception', p_subject_type: 'statement_line', p_subject_id: ex.line_id, p_goal: 'Resolve this sale to the right chemist outlet, or get the one identifier needed to decide.', p_key: `line:${ex.line_id}`, p_user: user.id })
+  if (error) back(path(slug), 'error', friendly(error.message))
+  if (!opened) back(path(slug), 'error', 'The Chemist Exception agent is switched off. An administrator can switch it on under AI agents.')
+  try {
+    await runCase({ store: supabaseStore(admin), db: admin, decideFor: c => aiDecide(c.org_id, c.opened_by), link: () => `/o/${slug}/exceptions` }, (opened as { id: string }).id)
+  } catch { /* the case keeps its state and the scheduler will pick it up */ }
+  back(path(slug), 'ok', 'The agent looked at this line. Its finding is shown on the card.')
 }

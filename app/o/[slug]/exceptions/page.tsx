@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chemistName, day, money, when } from '@/lib/format'
 import { AiButton } from '@/components/AiButton'
-import { assignException, excludeException, acknowledgeException, bulkExclude } from './actions'
+import { assignException, excludeException, acknowledgeException, bulkExclude, investigateException } from './actions'
 import { BulkBar } from '@/components/BulkBar'
 import { Submit } from '@/components/Submit'
 
@@ -27,6 +27,11 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
     lineIds.length ? ctx.sb.from('statement_lines').select('id,file_id,invoice_ref,txn_date,pharmacy_name_raw,pharmacy_tax_id_raw,value').in('id', lineIds) : Promise.resolve({ data: [] as Record<string, any>[] }),   // eslint-disable-line @typescript-eslint/no-explicit-any
     pageAllWaves<any>((a, b) => ctx.sb.from('pharmacies').select('id,code,registered_name').eq('org_id', ctx.org.id).eq('active', true).order('registered_name').order('id').range(a, b)).then(data => ({ data })),
   ])
+  // What the Chemist Exception agent found for these lines (only for people allowed to see agents).
+  const { data: cases } = can(ctx, 'agents.view') && lineIds.length
+    ? await ctx.sb.from('agent_cases').select('subject_id,status,outcome,next_action').eq('org_id', ctx.org.id).eq('agent', 'chemist_exception').in('subject_id', lineIds)
+    : { data: [] as Record<string, any>[] }
+  const caseOf = (lineId: string | null) => (cases ?? []).find(c => c.subject_id === lineId)
   const L = (id: string | null) => (lines ?? []).find(l => l.id === id)
   const P = (id: string | null) => phs?.find(p => p.id === id)
   return (
@@ -54,6 +59,15 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
                 <small>Invoice {l.invoice_ref} · {day(l.txn_date)} · {money(l.value, cur)} · <Link href={`/o/${slug}/statements/${l.file_id}`}>open statement</Link></small></p>
             )}
             {sug && <p className="sub">Closest pharmacy: <b>{sug.registered_name}</b> ({sug.code})</p>}
+            {l && caseOf(l.id) && (() => { const c = caseOf(l.id)!; return (
+              <p className="sub"><span className="chip blue">AI agent: {String(c.status).replace('_', ' ')}</span> {c.outcome}{c.next_action ? <> <small>({c.next_action})</small></> : null}</p>
+            ) })()}
+            {resolve && l && (
+              <form action={investigateException.bind(null, slug)} style={{ marginTop: 6 }}>
+                <input type="hidden" name="id" value={e.id} />
+                <Submit className="btn auto">Investigate with AI agent</Submit>
+              </form>
+            )}
             {ai && l && <AiButton slug={slug} mode="match" id={e.id} label="Suggest a match" />}
             {resolve && l && (
               <div className="row" style={{ marginTop: 10 }}>
