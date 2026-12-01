@@ -31,6 +31,13 @@ export async function resetFiles(admin: SupabaseClient, orgId: string, fileIds: 
     const b = await admin.from('statement_lines').delete().eq('org_id', orgId).in('id', part)
     if (b.error) return { ok: false, message: b.error.message }
   }
+  // File-level duplicate / conflict notices belong to no sales line (they say "Row 64 of <file> repeats ..."), so clearing by line misses them: clear them by the file's name.
+  const { data: named } = await admin.from('statement_files').select('filename').eq('org_id', orgId).in('id', fileIds)
+  for (const n of new Set((named ?? []).map(f => String(f.filename)))) {
+    const like = '%' + n.replace(/[\\%_]/g, m => '\\' + m) + '%'
+    const c = await admin.from('match_exceptions').delete().eq('org_id', orgId).is('line_id', null).eq('status', 'open').in('kind', ['duplicate', 'conflict']).like('detail', like)
+    if (c.error) return { ok: false, message: c.error.message }
+  }
   await admin.from('statement_source_rows').delete().eq('org_id', orgId).in('file_id', fileIds)
   await admin.from('statement_match_decisions').delete().eq('org_id', orgId).in('file_id', fileIds)
   if (keepFile) {
