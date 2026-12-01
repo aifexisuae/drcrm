@@ -191,7 +191,7 @@ export async function readPdfFile(o: {
   const proposed = results.flatMap(r => (r.ok ? parseAiRows(r.text ?? '') : []))
   const stockPdf = file.kind === 'stock_sale'
   const { ok, rejected } = stockPdf ? verifySsRows(proposed as unknown as SsAiRow[], text) : verifyRows(proposed, text)
-  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' }
+  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (avWhy ? ` (The Avenues report layout was recognised but could not be proved: ${avWhy}.)` : '') }
   const csvBody = stockPdf ? ssRowsToCsv(ok as SsAiRow[]) : rowsToCsv(ok as ReturnType<typeof verifyRows>['ok'])
   const note = [
     `Read from the PDF with AI: ${ok.length} row(s) kept.`,
