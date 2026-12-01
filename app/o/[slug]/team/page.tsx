@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { inviteUser } from './actions'
+import { inviteUser, resendAccess } from './actions'
 import { Submit } from '@/components/Submit'
 
 export default async function Team({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -28,7 +28,7 @@ export default async function Team({ params, searchParams }: { params: Promise<{
         </form>
       )}
       <div className="card scroll"><table>
-        <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Territory</th></tr></thead>
+        <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Territory</th>{manage && <th />}</tr></thead>
         <tbody>
           {members?.map(m => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,6 +38,7 @@ export default async function Team({ params, searchParams }: { params: Promise<{
                 <td><Link href={`/o/${slug}/team/${m.id}`}>{pr?.full_name ? `${pr.full_name} · ` : ''}{pr?.email ?? m.user_id}</Link></td>
                 <td>{roles?.find(r => r.id === m.role_id)?.name}</td><td><span className={m.status === 'active' ? 'chip green' : 'chip'}>{m.status}</span></td>
                 <td>{m.territory ?? '—'}</td>
+                {manage && <td className="act">{m.status !== 'disabled' && <form action={resendAccess.bind(null, slug, m.id)}><Submit className="btn sm">{m.status === 'invited' ? 'Resend invitation' : 'Send password link'}</Submit></form>}</td>}
               </tr>
             )
           })}

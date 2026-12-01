@@ -22,6 +22,7 @@ export async function connect() {
   const url = ADMIN_URL.replace('/postgres?', `/${DB}?`)
   const c = new Client({ connectionString: url })
   await c.connect()
+  await c.query("set timezone = 'UTC'")   // as on Supabase: current_date must match the UTC dates the tests compute
   return c
 }
 
