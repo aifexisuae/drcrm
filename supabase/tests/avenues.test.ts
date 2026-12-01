@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 import fs from 'node:fs'
 import { parseAvenues, avenuesToCsv, looksLikeAvenues, type Run } from '../../lib/statements/avenues'
+import { autoMap, extractLines, normHeader } from '../../lib/statements/parse'
 
 const line = (y: number, sr: string, code: string, name: string, qty: string, val: string, amt: string, inv: string, d: string): Run[] => [
   { x: 11, y, s: sr }, { x: 33, y, s: code }, { x: 73, y, s: name }, { x: 215, y, s: '30 ML' }, { x: 272, y, s: 'B1' }, { x: 351.6, y, s: qty },
@@ -24,8 +25,22 @@ describe('Avenues Area Wise Sales Report', () => {
   it('writes the standard invoice CSV', () => {
     const r = parseAvenues([good]); if (!r.ok) throw new Error()
     const lines = avenuesToCsv(r.rows).split('\r\n')
-    expect(lines[0]).toBe('Invoice No,Invoice Date,Customer Name,Tax ID,Item Code,Qty,Amount,Voucher Type,Collected Amount')
-    expect(lines[1]).toBe('F-26-602666,2026-10-03,"ALFAONE RETAIL, DHARWAD-580021 CUS2379",,PROD103,1,46.08,,')
+    expect(lines[0].startsWith('Invoice No,Invoice Date,Customer Name,Tax ID,Item Code,Qty,Amount,Voucher Type,Collected Amount')).toBe(true)
+    expect(lines[1].startsWith('F-26-602666,2026-10-03,"ALFAONE RETAIL, DHARWAD-580021 CUS2379",,PROD103,1,46.08,,,')).toBe(true)
+  })
+  it('keeps every other column of the report, and the standard columns still map correctly', () => {
+    const r = parseAvenues([good]); if (!r.ok) throw new Error()
+    const csv = avenuesToCsv(r.rows).split('\r\n')
+    expect(csv[0]).toBe('Invoice No,Invoice Date,Customer Name,Tax ID,Item Code,Qty,Amount,Voucher Type,Collected Amount,Product Name,Packing,Batch No,Free Qty,Scheme %,Rate,Expiry Date,Amount incl. tax')
+    expect(csv[1]).toBe('F-26-602666,2026-10-03,"ALFAONE RETAIL, DHARWAD-580021 CUS2379",,PROD103,1,46.08,,,MINOIL 400 IU DROPS,30 ML,B1,0.00,0.00,48.00,31-10-2027,48.38')
+    const h = csv[0].split(',')
+    const m = autoMap(h)
+    expect(h[m.value!]).toBe('Amount'); expect(h[m.sku!]).toBe('Item Code'); expect(h[m.quantity!]).toBe('Qty'); expect(h[m.invoice_ref!]).toBe('Invoice No')
+    const rows = csv.filter(Boolean).map(l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
+    const ex = extractLines({ rows, headerIdx: 0, map: m, dateOrder: 'ymd', distributorId: 'd', periodStart: '2026-10-01', periodEnd: '2026-10-31' })
+    const d = ex.rowLog[0].detail
+    expect(d['col:Rate']).toBe('48.00'); expect(d['col:Batch No']).toBe('B1'); expect(d['col:Expiry Date']).toBe('31-10-2027'); expect(d['col:Amount incl. tax']).toBe('48.38'); expect(d['col:Product Name']).toBe('MINOIL 400 IU DROPS')
+    expect(normHeader('Rate')).toBe('rate')
   })
   it('refuses when a subtotal does not match', () => {
     const bad = page(base, line(410.2, '1', 'P', 'X', '1.00', '46.08', '48.38', 'F-1', '03-10-2026'), total(380, '50.00', '48.38'))

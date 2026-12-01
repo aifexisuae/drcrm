@@ -60,7 +60,7 @@ export async function SourceRows({ ctx, id, slug, cur, sp }: { ctx: Awaited<Retu
         {OUTCOMES.map(o => <span key={o}> · <Link href={href(o)}>{pick === o ? <b>{LABEL[o]}</b> : LABEL[o]}</Link></span>)}
       </p>
       <div className="scroll"><table>
-        <thead><tr><th className="num">Row</th><th>Outcome</th><th>Reference</th><th>Date</th><th>Chemist</th><th>Item</th><th className="num">Amount</th><th>Why</th></tr></thead>
+        <thead><tr><th className="num">Row</th><th>Outcome</th><th>Reference</th><th>Date</th><th>Chemist</th><th>Item</th><th className="num">Amount</th><th>Other columns</th><th>Why</th></tr></thead>
         <tbody>{(rows ?? []).map(r => {
           const d = (r.detail ?? {}) as Record<string, string | null>
           return (
@@ -69,6 +69,7 @@ export async function SourceRows({ ctx, id, slug, cur, sp }: { ctx: Awaited<Retu
               <td><span className={CHIP[r.outcome as Outcome]}>{LABEL[r.outcome as Outcome]}</span>{r.classification && r.classification !== 'matched' ? <><br /><small>{r.classification}</small></> : null}</td>
               <td>{d.ref ?? ''}</td><td>{d.date ?? ''}</td><td>{chemistName(d.chemist)}</td><td>{d.item ?? ''}</td>
               <td className="num">{r.amount === null ? <i>unknown</i> : money(Number(r.amount), cur)}{r.amount === null && d.raw_amount ? <><br /><small>file says “{d.raw_amount}”</small></> : null}</td>
+              <td><small>{Object.entries(d).filter(([k, v]) => k.startsWith('col:') && v).map(([k, v]) => `${k.slice(4)}: ${v}`).join(' · ')}</small></td>
               <td><small>{r.reason ?? ''}</small></td>
             </tr>)
         })}</tbody>

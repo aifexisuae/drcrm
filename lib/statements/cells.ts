@@ -6,7 +6,7 @@ import { parseAmount, compilePattern } from './layout'
 import { HEADER } from './pdf'
 
 export type Run = { x: number; y: number; s: string }
-export type CellField = 'sr' | 'code' | 'product' | 'batch' | 'qty' | 'value' | 'amount' | 'expiry' | 'invoice' | 'date' | 'customer'
+export type CellField = 'sr' | 'code' | 'product' | 'packing' | 'batch' | 'qty' | 'freeqty' | 'scheme' | 'rate' | 'value' | 'amount' | 'expiry' | 'invoice' | 'date' | 'customer'
 export type CellColumn = { field: CellField; from: number; to: number }
 export type CellProfile = {
   v: 2
@@ -25,10 +25,10 @@ export type CellProfile = {
   /** Which column is the sale value written to the file (before tax = 'value'). */
   valueField?: 'value' | 'amount'
 }
-export type CellRow = { invoice_ref: string; date: string; customer: string; chemist_code: string; code: string; product: string; batch: string; qty: number; value: number; amount: number; expiry: string }
+export type CellRow = { invoice_ref: string; date: string; customer: string; chemist_code: string; code: string; product: string; packing: string; batch: string; qty: number; freeqty: string; scheme: string; rate: string; value: number; amount: number; expiry: string }
 export type CellResult = { ok: true; rows: CellRow[]; chemists: number; total: number; totals: Partial<Record<'value' | 'amount', number>> } | { ok: false; reason: string }
 
-const FIELDS: CellField[] = ['sr', 'code', 'product', 'batch', 'qty', 'value', 'amount', 'expiry', 'invoice', 'date', 'customer']
+const FIELDS: CellField[] = ['sr', 'code', 'product', 'packing', 'batch', 'qty', 'freeqty', 'scheme', 'rate', 'value', 'amount', 'expiry', 'invoice', 'date', 'customer']
 const near = (a: number, b: number) => Math.abs(a - b) < 0.015
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
@@ -126,7 +126,7 @@ export function runCellProfile(pages: Run[][], p: CellProfile): CellResult {
       const amount = parseAmount(col('amount')) ?? value, qty = parseAmount(col('qty')) ?? 0
       const who = col('customer') || customer
       if (!who) return { ok: false, reason: `a line for invoice ${inv} has no chemist above it` }
-      rows.push({ invoice_ref: inv, date, customer: who, chemist_code: code, code: col('code'), product: col('product'), batch: col('batch'), qty, value, amount, expiry: col('expiry') })
+      rows.push({ invoice_ref: inv, date, customer: who, chemist_code: code, code: col('code'), product: col('product'), packing: col('packing'), batch: col('batch'), qty, freeqty: col('freeqty'), scheme: col('scheme'), rate: col('rate'), value, amount, expiry: col('expiry') })
       sum.value += value; sum.amount += amount; block.value += value; block.amount += amount
     }
   }
@@ -138,9 +138,16 @@ export function runCellProfile(pages: Run[][], p: CellProfile): CellResult {
 }
 
 const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
-/** The standard invoice layout the rest of the pipeline reads. The chemist code is appended so look-alike chemists stay apart. */
+/** The standard invoice layout the rest of the pipeline reads, followed by every other column the report prints (only those that have values), so nothing in the PDF is lost.
+ *  The chemist code is appended to the name so look-alike chemists stay apart. */
 export function cellRowsToCsv(rows: CellRow[], field: 'value' | 'amount' = 'value'): string {
-  return [HEADER.join(','), ...rows.map(r => [r.invoice_ref, r.date, `${r.customer}${r.chemist_code ? ' ' + r.chemist_code : ''}`, '', r.code, r.qty, r[field].toFixed(2), '', ''].map(esc).join(','))].join('\r\n') + '\r\n'
+  const other = field === 'value' ? 'amount' : 'value'
+  const extras: [string, (r: CellRow) => string][] = [
+    ['Product Name', r => r.product], ['Packing', r => r.packing], ['Batch No', r => r.batch], ['Free Qty', r => r.freeqty], ['Scheme %', r => r.scheme], ['Rate', r => r.rate],
+    ['Expiry Date', r => r.expiry], [field === 'value' ? 'Amount incl. tax' : 'Value before tax', r => (r[other] !== r[field] ? r[other].toFixed(2) : '')],
+  ]
+  const used = extras.filter(([, f]) => rows.some(r => f(r) !== ''))
+  return [[...HEADER, ...used.map(u => u[0])].join(','), ...rows.map(r => [r.invoice_ref, r.date, `${r.customer}${r.chemist_code ? ' ' + r.chemist_code : ''}`, '', r.code, r.qty, r[field].toFixed(2), '', '', ...used.map(u => u[1](r))].map(esc).join(','))].join('\r\n') + '\r\n'
 }
 
 /** Suggests column bands from the report's column-title row, to pre-fill the mapping screen. Bands run from the title's left edge to the next title's. */

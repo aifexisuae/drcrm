@@ -187,6 +187,8 @@ export function extractLines(opts: {
   const rowLog: RowDraft[] = []
   let outOfPeriod = 0
   const cell = (r: unknown[], f: Field) => (map[f] === undefined ? undefined : r[map[f] as number])
+  const mapped = new Set(Object.values(map))
+  const otherCols: [number, string][] = (rows[headerIdx] ?? []).map((h, ci) => [ci, clean(h).slice(0, 40)] as [number, string]).filter(([ci, h]) => h && !mapped.has(ci)).slice(0, 30)
   for (let i = headerIdx + 1; i < rows.length; i++) {
     const r = rows[i]
     if (!r || r.every(c => clean(c) === '')) continue
@@ -194,7 +196,9 @@ export function extractLines(opts: {
     const inv = clean(cell(r, 'invoice_ref'))
     const name = clean(cell(r, 'pharmacy_name'))
     const rawVal = cell(r, 'value')
-    const detail = { ref: inv || null, date: clean(cell(r, 'txn_date')) || null, chemist: name || null, item: clean(cell(r, 'sku')) || null, qty: clean(cell(r, 'quantity')) || null, raw_amount: clean(rawVal) || null }
+    const detail: Record<string, string | null> = { ref: inv || null, date: clean(cell(r, 'txn_date')) || null, chemist: name || null, item: clean(cell(r, 'sku')) || null, qty: clean(cell(r, 'quantity')) || null, raw_amount: clean(rawVal) || null }
+    // Every column the file has that is not one of the mapped fields is kept with the row (rate, batch, expiry, scheme ...), so nothing the distributor printed is lost.
+    if (otherCols.length) for (const [ci, h] of otherCols) { const v = clean(r[ci]); if (v) detail['col:' + h] = v.slice(0, 120) }
     // Skip total / subtotal footer rows rather than reporting them as problems (they are listed as deliberately excluded).
     if (FOOTER.test(inv) || FOOTER.test(name)) { rowLog.push({ row: rowNo, kind: 'excluded', reason: 'Total row, not a sale', key: null, amount: null, detail }); continue }
     const date = parseDate(cell(r, 'txn_date'), dateOrder)
