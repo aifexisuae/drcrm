@@ -1,6 +1,8 @@
 import 'server-only'
 import { extractText, getDocumentProxy } from 'unpdf'
+import { getResolvedPDFJS } from 'unpdf'
 import { itemsToRows, type PdfItem } from './grid'
+import type { Run } from './avenues'
 
 export async function pdfToText(buf: Buffer): Promise<string> {
   const pdf = await getDocumentProxy(new Uint8Array(buf))
@@ -23,4 +25,28 @@ export async function pdfToGrid(buf: Buffer): Promise<string[]> {
     rows.push(...itemsToRows(items))
   }
   return rows
+}
+
+/** Every printed piece of text with its exact position, page by page. Unlike getTextContent this never merges neighbouring columns. */
+export async function pdfToRuns(buf: Buffer): Promise<Run[][]> {
+  const pdfjs = await getResolvedPDFJS()
+  const OPS = (pdfjs as unknown as { OPS: Record<string, number> }).OPS
+  const pdf = await getDocumentProxy(new Uint8Array(buf))
+  const pages: Run[][] = []
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p)
+    const ol = await page.getOperatorList()
+    const runs: Run[] = []
+    let x = 0, y = 0
+    for (let i = 0; i < ol.fnArray.length; i++) {
+      const f = ol.fnArray[i], a = ol.argsArray[i] as unknown[]
+      if (f === OPS.setTextMatrix) { const m = (a[0] ?? a) as ArrayLike<number>; x = m[4]; y = m[5] }
+      else if (f === OPS.showText) {
+        const s = (a[0] as { unicode?: string }[]).map(g => g?.unicode ?? '').join('')
+        if (s.trim() && isFinite(x) && isFinite(y)) runs.push({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, s })
+      }
+    }
+    pages.push(runs)
+  }
+  return pages
 }

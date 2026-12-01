@@ -5,13 +5,14 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { friendly } from '@/lib/forms'
 import { runAI } from '@/lib/ai/router'
-import { pdfToText, pdfToGrid } from '@/lib/statements/pdf-read'
+import { pdfToText, pdfToGrid, pdfToRuns } from '@/lib/statements/pdf-read'
 import { runProfile, validateProfile } from '@/lib/statements/layout'
 import { learnProfile } from '@/lib/statements/layout-ai'
 import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
 import { extractLines, type ColumnMap, type DateOrder, type RowDraft } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
+import { looksLikeAvenues, parseAvenues, avenuesToCsv } from '@/lib/statements/avenues'
 import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
 import { collectUnknown, proposeAll, aliasesFor, describe } from '@/lib/statements/product-learn'
 import { buildProductIndex, SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
@@ -129,6 +130,19 @@ export async function readPdfFile(o: {
     }
   }
 
+  // Avenues' "Area Wise Sales Report": read from cell positions and proved against its own subtotals and Grand Total.
+  let avWhy = ''
+  if (file.kind !== 'stock_sale' && looksLikeAvenues(text)) {
+    const r = parseAvenues(await pdfToRuns(buf).catch(() => []))
+    if (r.ok) {
+      const note = `Read directly from the Avenues PDF (no AI): ${r.rows.length} invoice line(s) for ${r.chemists} chemist(s), value before tax ${r.total.toFixed(2)} (${r.totalWithTax.toFixed(2)} with tax), which matches the Grand Total printed on the report. Compare the preview with the PDF before extracting.`
+      const bad = await store(avenuesToCsv(r.rows), note)
+      if (bad) return { ok: false, error: bad }
+      return { ok: true, method: 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, value ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
+    }
+    avWhy = r.reason
+  }
+
   let rsmWhy = ''
   if (file.kind === 'stock_sale' && looksLikeRsm(text)) {
     let r = parseRsmStockSale(text)
@@ -142,7 +156,7 @@ export async function readPdfFile(o: {
     rsmWhy = r.reason
   }
   if (!o.ai.allowed) {
-    return { ok: false, error: rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), and the AI reader is not available. ${o.ai.denied ?? ''}`.trim() : (o.ai.denied ?? 'The AI reader is not available.') }
+    return { ok: false, error: (rsmWhy || avWhy) ? `The report layout was recognised but did not add up (${rsmWhy || avWhy}), and the AI reader is not available. ${o.ai.denied ?? ''}`.trim() : (o.ai.denied ?? 'The AI reader is not available.') }
   }
 
   // 3. A layout nobody has taught us yet: the AI describes it from a small masked sample, code reads the whole file and must prove it.

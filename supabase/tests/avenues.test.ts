@@ -1,0 +1,48 @@
+import { describe, it, expect, vi } from 'vitest'
+vi.mock('server-only', () => ({}))
+import fs from 'node:fs'
+import { parseAvenues, avenuesToCsv, looksLikeAvenues, type Run } from '../../lib/statements/avenues'
+
+const line = (y: number, sr: string, code: string, name: string, qty: string, val: string, amt: string, inv: string, d: string): Run[] => [
+  { x: 11, y, s: sr }, { x: 33, y, s: code }, { x: 73, y, s: name }, { x: 215, y, s: '30 ML' }, { x: 272, y, s: 'B1' }, { x: 351.6, y, s: qty },
+  { x: 386.6, y, s: '0.00' }, { x: 413.6, y, s: '0.00' }, { x: 452.5, y, s: '48.00' }, { x: 511.5, y, s: val }, { x: 548.3, y, s: '31-10-2027' }, { x: 672.5, y, s: amt }, { x: 707, y, s: inv }, { x: 769, y, s: d },
+]
+const total = (y: number, v: string, a: string): Run[] => [{ x: 10, y, s: 'Total of NEMUS :' }, { x: 670.5, y, s: a }, { x: 509.5, y: y - 1, s: v }]
+const page = (...p: Run[][]): Run[] => p.flat()
+const base: Run[] = [
+  ...[{ x: 10, y: 441.2, s: 'CUS2379 - ALFAONE RETAIL, DHARWAD-580021' }, { x: 10, y: 425.5, s: 'NEMUS - DERMA' }],
+]
+const good = page(base, line(410.2, '1', 'PROD103', 'MINOIL 400 IU DROPS', '1.00', '46.08', '48.38', 'F-26-602666', '03-10-2026'), line(395.2, '2', 'PROD103', 'MINOIL', '2.00', '92.16', '96.76', 'F-26-602667', '04-10-2026'), total(380, '138.24', '145.14'),
+  [{ x: 10, y: 300, s: 'Grand Total :' }, { x: 635.6, y: 300, s: '145.14' }, { x: 482.8, y: 299, s: '138.24' }])
+
+describe('Avenues Area Wise Sales Report', () => {
+  it('reads cells by position and proves subtotals and the grand total', () => {
+    const r = parseAvenues([good])
+    expect(r.ok).toBe(true)
+    if (r.ok) { expect(r.rows).toHaveLength(2); expect(r.rows[0]).toMatchObject({ invoice_ref: 'F-26-602666', date: '2026-10-03', value: 46.08, qty: 1, code: 'PROD103' }); expect(r.chemists).toBe(1) }
+  })
+  it('writes the standard invoice CSV', () => {
+    const r = parseAvenues([good]); if (!r.ok) throw new Error()
+    const lines = avenuesToCsv(r.rows).split('\r\n')
+    expect(lines[0]).toBe('Invoice No,Invoice Date,Customer Name,Tax ID,Item Code,Qty,Amount,Voucher Type,Collected Amount')
+    expect(lines[1]).toBe('F-26-602666,2026-10-03,"ALFAONE RETAIL, DHARWAD-580021 CUS2379",,PROD103,1,46.08,,')
+  })
+  it('refuses when a subtotal does not match', () => {
+    const bad = page(base, line(410.2, '1', 'P', 'X', '1.00', '46.08', '48.38', 'F-1', '03-10-2026'), total(380, '50.00', '48.38'))
+    const r = parseAvenues([bad]); expect(r.ok).toBe(false)
+  })
+  it('refuses when the grand total does not match', () => {
+    const bad = good.map(c => (c.s === '138.24' && c.y === 299 ? { ...c, s: '140.00' } : c))
+    expect(parseAvenues([bad]).ok).toBe(false)
+  })
+  const f = '/tmp/pdfs/av.pdf'
+  it.skipIf(!fs.existsSync(f))('reads the real 60-page Avenues PDF and matches its Grand Total', async () => {
+    const { pdfToRuns, pdfToText } = await import('../../lib/statements/pdf-read')
+    const buf = fs.readFileSync(f)
+    expect(looksLikeAvenues(await pdfToText(buf))).toBe(true)
+    const r = parseAvenues(await pdfToRuns(buf))
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.rows).toHaveLength(711)
+    expect(r.total).toBeCloseTo(518084.52, 1)
+  }, 120000)
+})
