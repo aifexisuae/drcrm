@@ -146,6 +146,18 @@ export function cellRowsToCsv(rows: CellRow[], field: 'value' | 'amount' = 'valu
     ['Product Name', r => r.product], ['Packing', r => r.packing], ['Batch No', r => r.batch], ['Free Qty', r => r.freeqty], ['Scheme %', r => r.scheme], ['Rate', r => r.rate],
     ['Expiry Date', r => r.expiry], [field === 'value' ? 'Amount incl. tax' : 'Value before tax', r => (r[other] !== r[field] ? r[other].toFixed(2) : '')],
   ]
+  // The same product can sit on one invoice more than once (different batches, or a free-goods line). A line number made from product + batch keeps them apart, and a counter
+  // separates exact repeats, so no printed line is mistaken for a duplicate and dropped.
+  const seen = new Map<string, number>()
+  const lineNo = new Map<CellRow, string>()
+  for (const r of rows) {
+    const base = [r.code, r.batch].filter(Boolean).join('-') || 'L'
+    const k = r.invoice_ref + '|' + base
+    const n = (seen.get(k) ?? 0) + 1
+    seen.set(k, n)
+    lineNo.set(r, n === 1 ? base : `${base}-${n}`)
+  }
+  extras.unshift(['Line No', r => lineNo.get(r) ?? ''])
   const used = extras.filter(([, f]) => rows.some(r => f(r) !== ''))
   return [[...HEADER, ...used.map(u => u[0])].join(','), ...rows.map(r => [r.invoice_ref, r.date, `${r.customer}${r.chemist_code ? ' ' + r.chemist_code : ''}`, '', r.code, r.qty, r[field].toFixed(2), '', '', ...used.map(u => u[1](r))].map(esc).join(','))].join('\r\n') + '\r\n'
 }

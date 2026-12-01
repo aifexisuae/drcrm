@@ -21,7 +21,7 @@ describe('cell layouts', () => {
       expect(r.rows).toHaveLength(3)
       expect(r.rows[0]).toMatchObject({ invoice_ref: 'B-1', date: '2026-10-05', customer: 'CITY MEDICALS', qty: 2, value: 1200.5 })
       expect(r.total).toBe(1600)
-      expect(cellRowsToCsv(r.rows).split('\r\n')[1]).toBe('B-1,2026-10-05,CITY MEDICALS,,,2,1200.50,,')  // no extra columns when the layout has none
+      expect(cellRowsToCsv(r.rows).split('\r\n')[1]).toBe('B-1,2026-10-05,CITY MEDICALS,,,2,1200.50,,,L')
     }
   })
   it('refuses when the lines do not add up to the printed total, saying by how much', () => {

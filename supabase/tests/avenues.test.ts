@@ -31,8 +31,8 @@ describe('Avenues Area Wise Sales Report', () => {
   it('keeps every other column of the report, and the standard columns still map correctly', () => {
     const r = parseAvenues([good]); if (!r.ok) throw new Error()
     const csv = avenuesToCsv(r.rows).split('\r\n')
-    expect(csv[0]).toBe('Invoice No,Invoice Date,Customer Name,Tax ID,Item Code,Qty,Amount,Voucher Type,Collected Amount,Product Name,Packing,Batch No,Free Qty,Scheme %,Rate,Expiry Date,Amount incl. tax')
-    expect(csv[1]).toBe('F-26-602666,2026-10-03,"ALFAONE RETAIL, DHARWAD-580021 CUS2379",,PROD103,1,46.08,,,MINOIL 400 IU DROPS,30 ML,B1,0.00,0.00,48.00,31-10-2027,48.38')
+    expect(csv[0]).toBe('Invoice No,Invoice Date,Customer Name,Tax ID,Item Code,Qty,Amount,Voucher Type,Collected Amount,Line No,Product Name,Packing,Batch No,Free Qty,Scheme %,Rate,Expiry Date,Amount incl. tax')
+    expect(csv[1]).toBe('F-26-602666,2026-10-03,"ALFAONE RETAIL, DHARWAD-580021 CUS2379",,PROD103,1,46.08,,,PROD103-B1,MINOIL 400 IU DROPS,30 ML,B1,0.00,0.00,48.00,31-10-2027,48.38')
     const h = csv[0].split(',')
     const m = autoMap(h)
     expect(h[m.value!]).toBe('Amount'); expect(h[m.sku!]).toBe('Item Code'); expect(h[m.quantity!]).toBe('Qty'); expect(h[m.invoice_ref!]).toBe('Invoice No')
@@ -41,6 +41,17 @@ describe('Avenues Area Wise Sales Report', () => {
     const d = ex.rowLog[0].detail
     expect(d['col:Rate']).toBe('48.00'); expect(d['col:Batch No']).toBe('B1'); expect(d['col:Expiry Date']).toBe('31-10-2027'); expect(d['col:Amount incl. tax']).toBe('48.38'); expect(d['col:Product Name']).toBe('MINOIL 400 IU DROPS')
     expect(normHeader('Rate')).toBe('rate')
+  })
+  it('gives two lines of the same product on one invoice different line numbers, so neither is dropped as a duplicate', () => {
+    const two = page(base, line(410.2, '1', 'P1', 'X', '1.00', '10.00', '11.00', 'F-1', '03-10-2026'), line(395.2, '2', 'P1', 'X', '1.00', '10.00', '11.00', 'F-1', '03-10-2026'), total(380, '20.00', '22.00'),
+      [{ x: 10, y: 300, s: 'Grand Total :' }, { x: 635.6, y: 300, s: '22.00' }, { x: 482.8, y: 299, s: '20.00' }])
+    const r = parseAvenues([two]); if (!r.ok) throw new Error(r.reason)
+    const csv = avenuesToCsv(r.rows).split('\r\n'), h = csv[0].split(','), m = autoMap(h)
+    const rows = csv.filter(Boolean).map(l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
+    const ex = extractLines({ rows, headerIdx: 0, map: m, dateOrder: 'ymd', distributorId: 'd', periodStart: '2026-10-01', periodEnd: '2026-10-31' })
+    expect(h[m.line_ref!]).toBe('Line No')
+    expect(ex.lines).toHaveLength(2); expect(ex.duplicates).toHaveLength(0)
+    expect(ex.lines.reduce((a, l) => a + l.value, 0)).toBe(20)
   })
   it('refuses when a subtotal does not match', () => {
     const bad = page(base, line(410.2, '1', 'P', 'X', '1.00', '46.08', '48.38', 'F-1', '03-10-2026'), total(380, '50.00', '48.38'))
@@ -59,5 +70,11 @@ describe('Avenues Area Wise Sales Report', () => {
     if (!r.ok) throw new Error(r.reason)
     expect(r.rows).toHaveLength(711)
     expect(r.total).toBeCloseTo(518084.52, 1)
+    // nothing may be lost as a "duplicate": every printed line becomes a sales line and they add up to the report
+    const csv = avenuesToCsv(r.rows).split('\r\n').filter(Boolean), m = autoMap(csv[0].split(','))
+    const ex = extractLines({ rows: csv.map(l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)), headerIdx: 0, map: m, dateOrder: 'ymd', distributorId: 'd', periodStart: '2026-10-01', periodEnd: '2026-10-31' })
+    expect(ex.duplicates).toHaveLength(0)
+    expect(ex.lines).toHaveLength(711)
+    expect(ex.lines.reduce((a, l) => a + l.value, 0)).toBeCloseTo(518084.52, 1)
   }, 120000)
 })
