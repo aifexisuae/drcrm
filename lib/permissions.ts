@@ -11,6 +11,7 @@ export const NAV: { label: string; href: string; perm: Perm; group: string }[] =
   { group: 'Commercial', label: 'Commitments', href: '/commitments', perm: 'commitments.view' },
   { group: 'Commercial', label: 'Advances', href: '/advances', perm: 'advances.view' },
   { group: 'Business', label: 'Import agent', href: '/agent', perm: 'agent.view' },
+  { group: 'Business', label: 'AI agents', href: '/agents', perm: 'agents.view' },
   { group: 'Business', label: 'Statements', href: '/statements', perm: 'statements.view' },
   { group: 'Business', label: 'Statement tracker', href: '/reporting', perm: 'statements.view' },
   { group: 'Business', label: 'Exceptions', href: '/exceptions', perm: 'exceptions.view' },
@@ -37,6 +38,7 @@ export const EVENT_TYPES: { type: string; label: string }[] = [
   { type: 'settlement.paid', label: 'Settlement paid' },
   { type: 'exception.opened', label: 'New matching exception' },
   { type: 'statement.reminder', label: 'Missing statement reminder' },
+  { type: 'agent.case', label: 'An AI agent needs a person' },
   { type: 'ai.free_quota_exhausted', label: 'Free AI quota exhausted, switched to paid' },
   { type: 'system', label: 'System messages' },
 ]
