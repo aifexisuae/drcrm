@@ -31,27 +31,41 @@ export default async function Agents({ params, searchParams }: { params: Promise
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
       <h2>Agents</h2>
+      <div className="ag-list">
       {AGENT_CATALOGUE.map(a => {
         const s = set.get(a.key)
+        const state = !a.available ? 'Coming soon' : s?.enabled ? (s.mode === 'live' ? 'On · Live' : 'On · Preview') : 'Off'
         return (
-          <div className="card" key={a.key}>
-            <h3>{a.title} {a.available ? <span className={s?.enabled ? 'chip green' : 'chip'}>{s?.enabled ? (s.mode === 'live' ? 'On, live' : 'On, preview') : 'Off'}</span> : <span className="chip">Coming in a later release</span>}</h3>
-            <p className="sub">{a.goal}</p>
+          <section className={`card ag-card${a.available ? '' : ' ag-soon'}`} key={a.key}>
+            <header className="ag-head">
+              <div>
+                <h3>{a.title}</h3>
+                <p className="sub">{a.goal}</p>
+              </div>
+              <span className={a.available ? (s?.enabled ? 'chip green' : 'chip') : 'chip'}>{state}</span>
+            </header>
             {a.available && manage && (
-              <form action={saveAgentSettings.bind(null, slug, a.key)} className="grid">
-                <label><input type="checkbox" name="enabled" defaultChecked={s?.enabled ?? false} /> Switched on</label>
-                <label>Mode <select name="mode" defaultValue={s?.mode ?? 'preview'}><option value="preview">Preview (propose only)</option><option value="live">Live (may make changes)</option></select></label>
-                <label>Steps per run <input name="max_steps" type="number" min={1} max={25} defaultValue={s?.max_steps ?? 6} /></label>
-                <label>Model tokens per run <input name="max_tokens" type="number" min={1000} max={200000} defaultValue={s?.max_tokens ?? 20000} /></label>
-                <label>Seconds per run <input name="max_seconds" type="number" min={10} max={280} defaultValue={s?.max_seconds ?? 120} /></label>
-                <label>Follow-ups per case <input name="max_followups" type="number" min={0} max={20} defaultValue={s?.max_followups ?? 3} /></label>
-                <label>Owner for stuck cases <select name="owner" defaultValue={s?.owner_user_id ?? ''}><option value="">Everyone who manages agents</option>{team.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
-                <Submit>Save</Submit>
+              <form action={saveAgentSettings.bind(null, slug, a.key)} className="ag-form">
+                <label className="ag-switch"><input type="checkbox" name="enabled" defaultChecked={s?.enabled ?? false} /><span className="ag-track" aria-hidden="true" /><span><b>Switched on</b><small>The agent only works on cases while this is on.</small></span></label>
+                <div className="ag-grid">
+                  <label className="lbl">Mode
+                    <select className="fld" name="mode" defaultValue={s?.mode ?? 'preview'}><option value="preview">Preview — propose only</option><option value="live">Live — may make changes</option></select>
+                  </label>
+                  <label className="lbl">Owner for stuck cases
+                    <select className="fld" name="owner" defaultValue={s?.owner_user_id ?? ''}><option value="">Everyone who manages agents</option>{team.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
+                  </label>
+                  <label className="lbl">Steps per run<input className="fld" name="max_steps" type="number" min={1} max={25} defaultValue={s?.max_steps ?? 6} /></label>
+                  <label className="lbl">Model tokens per run<input className="fld" name="max_tokens" type="number" min={1000} max={200000} defaultValue={s?.max_tokens ?? 20000} /></label>
+                  <label className="lbl">Seconds per run<input className="fld" name="max_seconds" type="number" min={10} max={280} defaultValue={s?.max_seconds ?? 120} /></label>
+                  <label className="lbl">Follow-ups per case<input className="fld" name="max_followups" type="number" min={0} max={20} defaultValue={s?.max_followups ?? 3} /></label>
+                </div>
+                <div className="ag-actions"><Submit className="btn pri">Save settings</Submit></div>
               </form>
             )}
-          </div>
+          </section>
         )
       })}
+      </div>
 
       <h2>Cases</h2>
       {(cases ?? []).length === 0 ? <div className="card empty">No agent cases yet.</div> : (cases ?? []).map(c => {
