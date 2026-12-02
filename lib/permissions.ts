@@ -11,7 +11,6 @@ export const NAV: { label: string; href: string; perm: Perm; group: string }[] =
   { group: 'Commercial', label: 'Commitments', href: '/commitments', perm: 'commitments.view' },
   { group: 'Commercial', label: 'Advances', href: '/advances', perm: 'advances.view' },
   { group: 'Business', label: 'Import agent', href: '/agent', perm: 'agent.view' },
-  { group: 'Business', label: 'AI agents', href: '/agents', perm: 'agents.view' },
   { group: 'Business', label: 'Statements', href: '/statements', perm: 'statements.view' },
   { group: 'Business', label: 'Statement tracker', href: '/reporting', perm: 'statements.view' },
   { group: 'Business', label: 'Exceptions', href: '/exceptions', perm: 'exceptions.view' },
@@ -27,6 +26,7 @@ export const NAV: { label: string; href: string; perm: Perm; group: string }[] =
   { group: 'Administration', label: 'Roles & permissions', href: '/roles', perm: 'roles.view' },
   { group: 'Administration', label: 'Approval workflow', href: '/workflow', perm: 'workflow.view' },
   { group: 'Administration', label: 'AI models', href: '/ai', perm: 'ai.view' },
+  { group: 'Administration', label: 'AI agents', href: '/agents', perm: 'agents.view' },
   { group: 'Administration', label: 'Audit log', href: '/audit', perm: 'audit.view' },
 ]
 export const EVENT_TYPES: { type: string; label: string }[] = [
