@@ -3,6 +3,8 @@ import { Submit } from '@/components/Submit'
 import { people, nameOf } from '@/lib/members'
 import { LocalTime } from '@/components/LocalTime'
 import { AGENT_CATALOGUE } from '@/lib/agents/catalogue'
+import Link from 'next/link'
+import { GUIDES } from '@/lib/agents/guides'
 import { saveAgentSettings, replyToAgent, decideDraft } from './actions'
 
 const CHIP: Record<string, string> = { open: 'chip blue', running: 'chip blue', awaiting_evidence: 'chip amber', awaiting_approval: 'chip amber', escalated: 'chip red', resolved: 'chip green' }
@@ -10,7 +12,9 @@ const LABEL: Record<string, string> = { open: 'Queued', running: 'Working', awai
 
 export default async function Agents({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
-  const f = flash(await searchParams)
+  const spx = await searchParams
+  const f = flash(spx)
+  const tab = AGENT_CATALOGUE.some(a => a.key === spx.tab && a.available) ? spx.tab : 'overview'
   const ctx = await loadOrg(slug, `/o/${slug}/agents`)
   requirePerm(ctx, 'agents.view')
   const manage = can(ctx, 'agents.manage')
@@ -37,6 +41,35 @@ export default async function Agents({ params, searchParams }: { params: Promise
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
+      <nav className="ag-tabs" aria-label="AI agents">
+        <Link className={tab === 'overview' ? 'on' : ''} href={`/o/${slug}/agents`}>Overview</Link>
+        {AGENT_CATALOGUE.filter(a => a.available).map(a => <Link key={a.key} className={tab === a.key ? 'on' : ''} href={`/o/${slug}/agents?tab=${a.key}`}>{a.title}</Link>)}
+      </nav>
+
+      {tab !== 'overview' && (() => {
+        const g = GUIDES[tab]; const a = AGENT_CATALOGUE.find(x => x.key === tab)!; const s = set.get(tab)
+        if (!g) return null
+        return (
+          <div className="ag-guide">
+            <section className="card">
+              <header className="ag-head"><div><h3>{a.title}: administrator guide</h3><p className="sub">{g.purpose}</p></div>
+                <span className={s?.enabled ? 'chip green' : 'chip'}>{s?.enabled ? (s.mode === 'live' ? 'On · Live' : 'On · Preview') : 'Off'}</span></header>
+              <p className="sub">Current settings: {s ? `${s.max_steps} steps, ${s.max_tokens} tokens, ${s.max_seconds} seconds, ${s.max_followups} follow-ups per case.` : 'defaults (6 steps, 20,000 tokens, 120 seconds, 3 follow-ups).'} {manage && <>Change them on the <Link href={`/o/${slug}/agents`}>Overview</Link> tab.</>}</p>
+            </section>
+            <section className="card"><h3>When it starts</h3><table><thead><tr><th>Trigger</th><th>Who or what</th></tr></thead><tbody>{g.triggers.map((t, i) => <tr key={i}><td>{t.when}</td><td>{t.who}</td></tr>)}</tbody></table></section>
+            <section className="card"><h3>How it decides</h3><ol>{g.logic.map((l, i) => <li key={i}>{l}</li>)}</ol></section>
+            <section className="card"><h3>Worked example</h3><p><b>Situation:</b> {g.example.situation}</p><ol>{g.example.steps.map((l, i) => <li key={i}>{l}</li>)}</ol><p><b>Result:</b> {g.example.result}</p></section>
+            <section className="card"><h3>Set up before switching on</h3><ul>{g.prerequisites.map((l, i) => <li key={i}>{l}</li>)}</ul></section>
+            <section className="card"><h3>Settings</h3><table><thead><tr><th>Setting</th><th>What it does</th><th>Advice</th></tr></thead><tbody>{g.settings.map(x => <tr key={x.name}><td><b>{x.name}</b></td><td>{x.effect}</td><td>{x.advice}</td></tr>)}</tbody></table>
+              <p><b>Preview mode:</b> {g.preview}</p><p><b>Live mode:</b> {g.live}</p></section>
+            <section className="card"><h3>What it will never do</h3><ul>{g.never.map((l, i) => <li key={i}>{l}</li>)}</ul></section>
+            <section className="card"><h3>Reviewing its work</h3><ul>{g.reviewing.map((l, i) => <li key={i}>{l}</li>)}</ul></section>
+            <section className="card"><h3>If something looks wrong</h3><table><thead><tr><th>Problem</th><th>What to do</th></tr></thead><tbody>{g.trouble.map((t, i) => <tr key={i}><td>{t.problem}</td><td>{t.fix}</td></tr>)}</tbody></table></section>
+          </div>
+        )
+      })()}
+
+      {tab === 'overview' && (<>
       <h2>Agents</h2>
       <div className="ag-list">
       {AGENT_CATALOGUE.map(a => {
@@ -125,6 +158,7 @@ export default async function Agents({ params, searchParams }: { params: Promise
           </div>
         )
       })}
+      </>)}
     </main>
   )
 }
