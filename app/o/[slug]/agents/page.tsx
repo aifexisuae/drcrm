@@ -22,8 +22,13 @@ export default async function Agents({ params, searchParams }: { params: Promise
   const { data: drafts } = await ctx.sb.from('followup_drafts').select('id,expected_id,distributor_id,kind,subject,body,status,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(20)
   const { data: dnames } = (drafts ?? []).length ? await ctx.sb.from('distributors').select('id,name').eq('org_id', ctx.org.id).in('id', [...new Set((drafts ?? []).map(d => d.distributor_id))]) : { data: [] as { id: string; name: string }[] }
   const ids = (cases ?? []).map(c => c.id)
-  const { data: steps } = ids.length ? await ctx.sb.from('agent_steps').select('case_id,seq,kind,tool,ok,summary,created_at').in('case_id', ids).order('seq') : { data: [] as { case_id: string; seq: number; kind: string; tool: string | null; ok: boolean; summary: string; created_at: string }[] }
+  const { data: steps } = ids.length ? await ctx.sb.from('agent_steps').select('case_id,seq,kind,tool,ok,summary,tokens,created_at').in('case_id', ids).order('seq') : { data: [] as { case_id: string; seq: number; kind: string; tool: string | null; ok: boolean; summary: string; tokens: number; created_at: string }[] }
   const set = new Map((settings ?? []).map(s => [s.agent, s]))
+  const caseTokens = (id: string) => (steps ?? []).filter(s => s.case_id === id).reduce((n, s) => n + (s.tokens ?? 0), 0)
+  const usage = AGENT_CATALOGUE.filter(a => a.available).map(a => {
+    const mine = (cases ?? []).filter(c => c.agent === a.key)
+    return { key: a.key, title: a.title, cases: mine.length, open: mine.filter(c => !['resolved'].includes(c.status)).length, tokens: mine.reduce((n, c) => n + caseTokens(c.id), 0) }
+  })
   const title = (k: string) => AGENT_CATALOGUE.find(a => a.key === k)?.title ?? k
   return (
     <main>
@@ -89,6 +94,15 @@ export default async function Agents({ params, searchParams }: { params: Promise
         ))}
       </>)}
 
+      {(cases ?? []).length > 0 && (
+        <div className="card">
+          <h3>Usage on the cases below</h3>
+          <p className="sub">Approximate model tokens (the text sent and received). Cost depends on your AI provider; see the AI usage page for spend.</p>
+          <table><thead><tr><th>Agent</th><th>Cases</th><th>Not yet resolved</th><th>Approx. tokens</th><th>Per case</th></tr></thead>
+            <tbody>{usage.map(u => (<tr key={u.key}><td>{u.title}</td><td>{u.cases}</td><td>{u.open}</td><td>{u.tokens.toLocaleString()}</td><td>{u.cases ? Math.round(u.tokens / u.cases).toLocaleString() : '–'}</td></tr>))}</tbody></table>
+        </div>
+      )}
+
       <h2>Cases</h2>
       {(cases ?? []).length === 0 ? <div className="card empty">No agent cases yet.</div> : (cases ?? []).map(c => {
         const mine = (steps ?? []).filter(s => s.case_id === c.id)
@@ -100,7 +114,7 @@ export default async function Agents({ params, searchParams }: { params: Promise
             {c.outcome && <p><b>Latest:</b> {c.outcome}</p>}
             {last && <p><b>Latest evidence:</b> {last.summary} <small>({(c.evidence as unknown[]).length} record(s) on the case)</small></p>}
             {c.next_action && <p><b>Next:</b> {c.next_action}{c.owner_user_id ? <> · owner {nameOf(team, c.owner_user_id)}</> : null}</p>}
-            <p className="sub">Updated <LocalTime ts={c.updated_at} /> · {c.steps_total} step(s) · {c.followups} follow-up(s)</p>
+            <p className="sub">Updated <LocalTime ts={c.updated_at} /> · {c.steps_total} step(s) · {c.followups} follow-up(s) · ~{caseTokens(c.id).toLocaleString()} tokens</p>
             {manage && c.status !== 'resolved' && c.awaiting_event === 'reviewer_reply' && (
               <form action={replyToAgent.bind(null, slug, c.id)} className="row">
                 <input name="reply" placeholder="Your answer for the agent" maxLength={2000} required />

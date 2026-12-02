@@ -48,6 +48,11 @@ export type AgentDef = {
   /** What the agent is for, in the words it is given every step. */
   instructions: string
   tools: ToolDef<any>[]  // eslint-disable-line @typescript-eslint/no-explicit-any
+  /**
+   * Checked against the database before a case is allowed to finish as "resolved". What the model says it did is never enough:
+   * when this returns ok:false the case is escalated to its owner with the reason, and the evidence stays.
+   */
+  verifyResolved?: (ctx: ToolCtx) => Promise<{ ok: true } | { ok: false; reason: string }>
 }
 
 export type Decision =

@@ -118,4 +118,8 @@ export const chemistAgent: AgentDef = {
     'The same printed name can be two different outlets, so a mapping approved for another PIN never applies. A previously rejected outlet is never proposed again. If the evidence conflicts, finish "escalated" and say why.',
   ].join('\n'),
   tools: [inspect, search, lookup, reuse, propose],
+  verifyResolved: async ctx => {
+    const line = await lineOf(ctx)
+    return line.match_status === 'matched' && line.pharmacy_id ? { ok: true } : { ok: false, reason: `the sale line is still ${line.match_status} with no outlet assigned.` }
+  },
 }

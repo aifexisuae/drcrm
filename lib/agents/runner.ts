@@ -162,6 +162,11 @@ export async function runCase(deps: RunDeps, caseId: string): Promise<RunOutcome
       let status: CaseStatus = d.outcome
       let outcome = d.summary
       if (settings.mode === 'preview' && proposed.length && status === 'resolved') { status = 'awaiting_approval'; outcome = `${d.summary} (Preview mode: ${proposed.length} proposed action(s) were not carried out.)` }
+      if (status === 'resolved' && agent.verifyResolved) {
+        let v: { ok: true } | { ok: false; reason: string }
+        try { v = await agent.verifyResolved(ctx) } catch (e) { v = { ok: false, reason: `The result could not be checked (${(e as Error).message.slice(0, 120)}).` } }
+        if (!v.ok) { await record('finish', { summary: `not accepted: ${v.reason}`, ok: false, t0 }); return escalate(`The agent said this was resolved, but the records disagree: ${v.reason}`) }
+      }
       await record('finish', { summary: `${status}: ${outcome}`, t0 })
       if (status === 'escalated') return escalate(outcome)
       return end(status, outcome, { nextAction: d.next_action ?? null, event: status === 'awaiting_evidence' ? 'reviewer_reply' : null })
