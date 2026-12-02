@@ -116,6 +116,7 @@ export default async function StatementDetail({ params, searchParams }: { params
           {can(ctx, 'statements.upload') && can(ctx, 'ai.use')
             ? <form action={convertPdf.bind(null, slug, id)}><Submit className="btn pri">Read PDF with AI</Submit></form>
             : <p><small>You need statement-upload and AI-use permissions to do this.</small></p>}
+          {can(ctx, 'statements.upload') && <p style={{ marginTop: 10 }}><Link className="btn" href={`/o/${slug}/statements/${id}/layout`}>Set up the column layout (no AI)</Link> <small>Choose what each column is, prove it against the printed totals, and save it for this distributor so future PDFs are read automatically.</small></p>}
         </div>
       )}
 
