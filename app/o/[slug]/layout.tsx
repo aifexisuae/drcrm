@@ -16,6 +16,7 @@ async function BellLoader({ ctx, slug }: { ctx: OrgCtx; slug: string }) {
   return <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
 }
 import { Submit } from '@/components/Submit'
+import { Heartbeat } from '@/components/Heartbeat'
 
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -44,6 +45,7 @@ export default async function OrgLayout({ children, params }: { children: React.
           </div>
         </div>
         {ctx.org.status === 'suspended' && <div className="flash error" role="alert">This organisation is suspended. Contact your platform administrator.</div>}
+        <Heartbeat slug={slug} />
         {children}
       </div>
     </div>
