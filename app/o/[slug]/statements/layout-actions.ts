@@ -9,7 +9,7 @@ import { pdfToRuns, pdfToText } from '@/lib/statements/pdf-read'
 import { draftFromForm, testDraft } from '@/lib/statements/layout-form'
 
 const here = (slug: string, id: string) => `/o/${slug}/statements/${id}/layout`
-export const encodeDraft = (d: unknown) => Buffer.from(JSON.stringify(d)).toString('base64url')
+const encodeDraft = (d: unknown) => Buffer.from(JSON.stringify(d)).toString('base64url')
 
 /** Keeps the person's choices and shows the result of running them on this PDF. Nothing is saved. */
 export async function testLayout(slug: string, id: string, fd: FormData) {
