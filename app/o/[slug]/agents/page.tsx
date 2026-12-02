@@ -3,7 +3,7 @@ import { Submit } from '@/components/Submit'
 import { people, nameOf } from '@/lib/members'
 import { LocalTime } from '@/components/LocalTime'
 import { AGENT_CATALOGUE } from '@/lib/agents/catalogue'
-import { saveAgentSettings, replyToAgent } from './actions'
+import { saveAgentSettings, replyToAgent, decideDraft } from './actions'
 
 const CHIP: Record<string, string> = { open: 'chip blue', running: 'chip blue', awaiting_evidence: 'chip amber', awaiting_approval: 'chip amber', escalated: 'chip red', resolved: 'chip green' }
 const LABEL: Record<string, string> = { open: 'Queued', running: 'Working', awaiting_evidence: 'Waiting for evidence', awaiting_approval: 'Waiting for approval', escalated: 'Needs a person', resolved: 'Resolved' }
@@ -19,6 +19,8 @@ export default async function Agents({ params, searchParams }: { params: Promise
     ctx.sb.from('agent_settings').select('agent,enabled,mode,max_steps,max_tokens,max_seconds,max_followups,owner_user_id').eq('org_id', ctx.org.id),
     ctx.sb.from('agent_cases').select('id,agent,subject_type,subject_id,goal,status,outcome,next_action,awaiting_event,evidence,followups,steps_total,owner_user_id,updated_at').eq('org_id', ctx.org.id).order('updated_at', { ascending: false }).limit(50),
   ])
+  const { data: drafts } = await ctx.sb.from('followup_drafts').select('id,expected_id,distributor_id,kind,subject,body,status,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(20)
+  const { data: dnames } = (drafts ?? []).length ? await ctx.sb.from('distributors').select('id,name').eq('org_id', ctx.org.id).in('id', [...new Set((drafts ?? []).map(d => d.distributor_id))]) : { data: [] as { id: string; name: string }[] }
   const ids = (cases ?? []).map(c => c.id)
   const { data: steps } = ids.length ? await ctx.sb.from('agent_steps').select('case_id,seq,kind,tool,ok,summary,created_at').in('case_id', ids).order('seq') : { data: [] as { case_id: string; seq: number; kind: string; tool: string | null; ok: boolean; summary: string; created_at: string }[] }
   const set = new Map((settings ?? []).map(s => [s.agent, s]))
@@ -66,6 +68,26 @@ export default async function Agents({ params, searchParams }: { params: Promise
         )
       })}
       </div>
+
+      {(drafts ?? []).length > 0 && (<>
+        <h2>Follow-up drafts</h2>
+        <p className="sub">Messages the Statement Follow-up agent prepared. Nothing is sent from here: approve a draft, then copy it and send it yourself.</p>
+        {(drafts ?? []).map(d => (
+          <section className="card" key={d.id}>
+            <header className="ag-head">
+              <div><h3>{d.subject}</h3><p className="sub">{(dnames ?? []).find(n => n.id === d.distributor_id)?.name ?? 'Distributor'} · {String(d.kind).replace('_', ' ')} · <LocalTime ts={d.created_at} /></p></div>
+              <span className={d.status === 'draft' ? 'chip amber' : d.status === 'approved' ? 'chip green' : 'chip'}>{d.status === 'draft' ? 'Needs approval' : d.status}</span>
+            </header>
+            <pre style={{ whiteSpace: 'pre-wrap', font: 'inherit', margin: '12px 0' }}>{d.body}</pre>
+            {d.status === 'draft' && (
+              <div className="row" style={{ gap: 8 }}>
+                <form action={decideDraft.bind(null, slug, d.id, 'approved')}><Submit className="btn sm pri">Approve</Submit></form>
+                <form action={decideDraft.bind(null, slug, d.id, 'rejected')}><Submit className="btn sm">Reject</Submit></form>
+              </div>
+            )}
+          </section>
+        ))}
+      </>)}
 
       <h2>Cases</h2>
       {(cases ?? []).length === 0 ? <div className="card empty">No agent cases yet.</div> : (cases ?? []).map(c => {

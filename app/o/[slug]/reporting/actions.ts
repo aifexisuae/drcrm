@@ -1,7 +1,12 @@
 'use server'
 import { z } from 'zod'
-import { loadOrg, back } from '@/lib/auth'
+import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import { supabaseStore } from '@/lib/agents/store'
+import { runCase } from '@/lib/agents/runner'
+import { aiDecide } from '@/lib/agents/decide'
+import { bootAgents } from '@/lib/agents/boot'
 
 const Cal = z.object({
   frequency: z.enum(['weekly', 'fortnightly', 'monthly']),
@@ -70,4 +75,21 @@ export async function sendNow(slug: string) {
   if (error) back(path, 'error', friendly(error.message))
   const n = Number(data ?? 0)
   back(path, 'ok', n === 0 ? 'Nothing to send right now. Everyone due a reminder has had one.' : `${n} reminder${n === 1 ? '' : 's'} sent.`)
+}
+
+
+/** Ask the Statement Follow-up agent to look at one late statement. It drafts a follow-up for a person to approve; nothing is sent. */
+export async function askFollowupAgent(slug: string, expectedId: string) {
+  const path = `/o/${slug}/reporting`
+  const { sb, org, user } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'distributors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: ex } = await sb.from('expected_statement_status').select('id,state').eq('org_id', org.id).eq('id', expectedId).maybeSingle()
+  if (!ex || !['awaiting', 'overdue', 'failed'].includes(ex.state)) back(path, 'error', 'That statement does not need a follow-up.')
+  bootAgents()
+  const admin = supabaseAdmin()
+  const { data: opened, error } = await admin.rpc('agent_open_case', { p_org: org.id, p_agent: 'statement_followup', p_subject_type: 'expected_statement', p_subject_id: expectedId, p_goal: 'Find out why this distributor statement is late or failed, and draft one follow-up for a person to approve.', p_key: `exp:${expectedId}:${ex.state}`, p_user: user.id })
+  if (error) back(path, 'error', friendly(error.message))
+  if (!opened) back(path, 'error', 'The Statement Follow-up agent is switched off. An administrator can switch it on under AI agents.')
+  try { await runCase({ store: supabaseStore(admin), db: admin, decideFor: c => aiDecide(c.org_id, c.opened_by), link: () => `/o/${slug}/agents` }, (opened as { id: string }).id) } catch { /* the case keeps its state */ }
+  back(path, 'ok', 'The agent looked at this statement. Any draft it prepared is under AI agents, waiting for your approval.')
 }

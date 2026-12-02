@@ -36,3 +36,13 @@ export async function replyToAgent(slug: string, caseId: string, fd: FormData) {
   if (error) back(path, 'error', friendly(error.message))
   back(path, 'ok', 'Reply sent. The agent will pick the case up again.')
 }
+
+
+/** Approve or reject a follow-up draft. Approving does not send anything; it marks the text as ready for a person to send. */
+export async function decideDraft(slug: string, draftId: string, status: 'approved' | 'rejected') {
+  const path = `/o/${slug}/agents`
+  const { sb, org } = await loadOrg(slug, path)
+  const { error } = await sb.rpc('followup_draft_decide', { p_org: org.id, p_draft: draftId, p_status: status })
+  if (error) back(path, 'error', friendly(error.message))
+  back(path, 'ok', status === 'approved' ? 'Draft approved. Copy it and send it yourself; nothing was sent from here.' : 'Draft rejected.')
+}

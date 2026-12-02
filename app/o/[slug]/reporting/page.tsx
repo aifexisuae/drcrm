@@ -4,7 +4,7 @@ import { day } from '@/lib/format'
 import { Submit } from '@/components/Submit'
 import { people, nameOf } from '@/lib/members'
 import { LocalTime } from '@/components/LocalTime'
-import { saveCalendar, setExemption, addRule, toggleRule, removeRule, sendNow } from './actions'
+import { saveCalendar, setExemption, addRule, toggleRule, removeRule, sendNow, askFollowupAgent } from './actions'
 
 const STATES = ['overdue', 'awaiting', 'failed', 'processing', 'received', 'not_yet_due', 'exempted'] as const
 const LABEL: Record<string, string> = { overdue: 'Overdue', awaiting: 'Awaiting', failed: 'Failed', processing: 'Processing', received: 'Received', not_yet_due: 'Not yet due', exempted: 'Not expected' }
@@ -76,6 +76,8 @@ export default async function StatementTracker({ params, searchParams }: { param
                     {r.state === 'exempted' ? r.exempt_reason : null}
                   </small></td>
                   {manage && <td className="act">
+                    {(r.state === 'overdue' || r.state === 'awaiting' || r.state === 'failed') && (
+                      <form action={askFollowupAgent.bind(null, slug, r.id)} style={{ marginBottom: 6 }}><Submit className="btn sm">Ask AI agent</Submit></form>)}
                     {r.state === 'exempted'
                       ? <form action={setExemption.bind(null, slug, r.id, false)}><Submit className="btn sm">Expect it again</Submit></form>
                       : (r.state === 'overdue' || r.state === 'awaiting' || r.state === 'not_yet_due') && (
