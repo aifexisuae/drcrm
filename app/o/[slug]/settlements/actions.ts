@@ -338,3 +338,26 @@ export async function openEvidence(slug: string, fd: FormData) {
   await sb.rpc('log_event', { p_org: org.id, p_action: 'download', p_entity: 'settlements', p_entity_id: s.id, p_details: { kind: p.data.kind } })
   redirect(data.signedUrl)
 }
+
+/** Asks the Payout Review agent to prepare a review pack. It saves a pack only: no settlement is created, approved or paid. */
+export async function askPayoutReview(slug: string, fd: FormData) {
+  const path = `/o/${slug}/settlements`
+  const { sb, org, user } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
+  const raw = fields(fd)
+  const r = raw.month ? monthRange(raw.month) : null
+  if (!/^[0-9a-f-]{36}$/i.test(raw.doctor_id ?? '') || !r) back(path, 'error', 'Choose one doctor and a month.')
+  const { bootAgents } = await import('@/lib/agents/boot')
+  const { supabaseStore } = await import('@/lib/agents/store')
+  const { runCase } = await import('@/lib/agents/runner')
+  const { aiDecide } = await import('@/lib/agents/decide')
+  const { subjectId } = await import('@/lib/agents/payout/pure')
+  bootAgents()
+  const admin = supabaseAdmin()
+  const subject = subjectId({ doctorId: raw.doctor_id, start: r!.start, end: r!.end })
+  const { data: opened, error } = await admin.rpc('agent_open_case', { p_org: org.id, p_agent: 'payout_review', p_subject_type: 'doctor_period', p_subject_id: subject, p_goal: 'Prepare a review pack for this doctor and period. Do not create, approve or pay a settlement.', p_key: `po:${subject}:${Date.now()}`, p_user: user.id })
+  if (error) back(path, 'error', friendly(error.message))
+  if (!opened) back(path, 'error', 'The Payout Review agent is switched off. An administrator can switch it on under AI agents.')
+  try { await runCase({ store: supabaseStore(admin), db: admin, decideFor: c => aiDecide(c.org_id, c.opened_by), link: () => `/o/${slug}/agents` }, (opened as { id: string }).id) } catch { /* the case keeps its state */ }
+  back(path, 'ok', 'The agent prepared a review pack. It is listed below the calculator. No settlement was created.')
+}

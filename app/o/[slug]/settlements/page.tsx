@@ -2,7 +2,7 @@ import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chipClass, day, money } from '@/lib/format'
-import { calculateSettlement } from './actions'
+import { calculateSettlement, askPayoutReview } from './actions'
 import { Submit } from '@/components/Submit'
 
 export const maxDuration = 300
@@ -25,6 +25,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
     pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
   ])
   const dn = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
+  const { data: packs } = calc ? await ctx.sb.from('payout_review_packs').select('id,doctor_id,period_start,period_end,pack,narrative,refreshed_at').eq('org_id', ctx.org.id).order('refreshed_at', { ascending: false }).limit(10) : { data: null }
   const thisMonth = new Date().toISOString().slice(0, 7)
   return (
     <main>
@@ -55,6 +56,41 @@ export default async function Settlements({ params, searchParams }: { params: Pr
             <small>If you fill both dates, clear the Month field above.</small>
           </details>
         </form>
+      )}
+
+      {calc && (
+        <div className="card">
+          <h2>AI review pack</h2>
+          <p className="sub">The Payout Review agent explains one doctor’s period: figures from the calculator, what blocks payment, and how it compares with the last settlement. It saves a review note only. It never creates, approves or pays a settlement. Switch it on under AI agents.</p>
+          <form action={askPayoutReview.bind(null, slug)} className="row">
+            <label className="lbl">Doctor
+              <select className="fld" name="doctor_id" required defaultValue="">
+                <option value="" disabled>Choose a doctor</option>
+                {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+              </select>
+            </label>
+            <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
+            <Submit className="btn auto">Ask AI agent to review</Submit>
+          </form>
+          {!!packs?.length && (
+            <table style={{ marginTop: 12 }}>
+              <thead><tr><th>Doctor</th><th>Period</th><th>Payable (preview)</th><th>Blockers</th><th>Agent’s note</th><th>Prepared</th></tr></thead>
+              <tbody>
+                {packs.map((k: any) => (
+                  <tr key={k.id}>
+                    <td>{dn(k.doctor_id)}</td>
+                    <td>{day(k.period_start)} to {day(k.period_end)}</td>
+                    <td>{k.pack?.calculation?.calculable ? money(k.pack.calculation.payable, k.pack.calculation.currency) : 'Not calculable'}</td>
+                    <td>{k.pack?.blockers?.length ? <ul style={{ margin: 0, paddingLeft: 16 }}>{k.pack.blockers.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul> : 'None found'}</td>
+                    <td>{k.narrative}</td>
+                    <td>{day(k.refreshed_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <small>A pack is a snapshot. If statements or mappings change afterwards, ask again before relying on it.</small>
+        </div>
       )}
 
       <div className="card scroll">
