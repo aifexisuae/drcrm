@@ -15,7 +15,7 @@ const chip = (st: string) => (st === 'paid' || st === 'approved' ? 'chip green' 
 const n = (v: unknown) => Number(v ?? 0)
 const r2 = (x: number) => Math.round(x * 100) / 100
 
-/** One doctor, every period: commitments, pharmacy links, advances with a running balance, and each settlement. */
+/** One doctor, every period: commitments, chemist links, advances with a running balance, and each settlement. */
 export default async function DoctorLedger({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
   const q = await searchParams
@@ -99,7 +99,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           </form>
         </details>
       )}
-      <p className="sub">Doctor ledger: every commitment version, pharmacy link, advance and settlement for this doctor, across all periods.</p>
+      <p className="sub">Doctor ledger: every commitment version, chemist link, advance and settlement for this doctor, across all periods.</p>
 
       <div className="kpis sm">
         {sets.data && <div className="kpi"><div className="l">Eligible business (all periods)</div><div className="v">{money(r2(tot.eligible), cur)}</div></div>}
@@ -183,10 +183,10 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
 
       {maps.data && (
         <div className="card scroll">
-          <h2>Pharmacy links</h2>
-          {!maps.data.length ? <div className="empty">No pharmacies linked.</div> : (
+          <h2>Chemist links</h2>
+          {!maps.data.length ? <div className="empty">No chemists linked.</div> : (
             <table>
-              <thead><tr><th>Pharmacy</th><th>Status</th><th>Valid from</th><th>Valid to</th><th>Approved by</th></tr></thead>
+              <thead><tr><th>Chemist</th><th>Status</th><th>Valid from</th><th>Valid to</th><th>Approved by</th></tr></thead>
               <tbody>
                 {maps.data.map(m => (
                   <tr key={m.id}><td><Link href={`/o/${slug}/pharmacies/${m.pharmacy_id}`}>{pname(m.pharmacy_id)}</Link></td><td><span className={chipClass(m.status)}>{m.status}</span></td><td>{day(m.valid_from)}</td><td>{day(m.valid_to)}</td><td>{nameOf(team, m.approved_by)}</td></tr>

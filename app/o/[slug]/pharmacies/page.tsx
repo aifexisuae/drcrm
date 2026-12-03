@@ -41,12 +41,12 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
   const link = (p: number) => `/o/${slug}/pharmacies?${term ? `q=${encodeURIComponent(term)}&` : ''}page=${p}`
   return (
     <main>
-      <h1>Pharmacies</h1>
-      <p className="sub">A pharmacy’s business counts for a doctor only after a second person approves the doctor–pharmacy mapping. Open a pharmacy to manage its aliases, distributors and doctors.</p>
+      <h1>Chemists</h1>
+      <p className="sub">A chemist’s business counts for a doctor only after a second person approves the doctor–chemist mapping. Open a chemist to manage its aliases, distributors and doctors.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       <div className="stats">
-        <Stat icon={ICON.store} label="Pharmacies" value={allCount ?? 0} color="blue" />
+        <Stat icon={ICON.store} label="Chemists" value={allCount ?? 0} color="blue" />
         <Stat icon={ICON.check} label="Approved mappings" value={nApproved ?? 0} color="green" />
         <Stat icon={ICON.link} label="Awaiting approval" value={nProposed ?? 0} color="amber" />
       </div>
@@ -62,9 +62,9 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
         </form>
       )}
       {manage && (
-        <details className="add"><summary className="btn pri">+ Add pharmacy</summary>
+        <details className="add"><summary className="btn pri">+ Add chemist</summary>
         <form className="card" action={createPharmacy.bind(null, slug)}>
-          <h2>Add a pharmacy</h2>
+          <h2>Add a chemist</h2>
           <div className="row">
             <label className="lbl">Registered name<input className="fld" name="registered_name" required minLength={2} /></label>
             <label className="lbl">Trading name<input className="fld" name="trading_name" placeholder="optional" /></label>
@@ -74,20 +74,20 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
             <label className="lbl">Address<input className="fld" name="address" placeholder="optional" /></label>
             <label className="lbl">Tax ID type<input className="fld" name="tax_id_type" placeholder="GSTIN" /></label>
             <label className="lbl">Tax ID<input className="fld" name="tax_id" placeholder="optional, best for matching" /></label>
-            <Submit className="btn pri auto">Add pharmacy</Submit>
+            <Submit className="btn pri auto">Add chemist</Submit>
           </div>
         </form>
         </details>
       )}
       <div className="card listcard">
         <form method="get" className="row" style={{ marginBottom: 12 }}>
-          <input className="fld" name="q" defaultValue={term} placeholder="Search name, code or tax ID" aria-label="Search pharmacies" />
+          <input className="fld" name="q" defaultValue={term} placeholder="Search name, code or tax ID" aria-label="Search chemists" />
           <button className="btn auto" type="submit">Search</button>
           {term && <Link className="btn auto" href={`/o/${slug}/pharmacies`}>Clear</Link>}
         </form>
-        {!rows?.length ? <div className="empty">{term ? 'No pharmacy matches that search.' : 'No pharmacies yet.'}</div> : (
+        {!rows?.length ? <div className="empty">{term ? 'No chemist matches that search.' : 'No chemists yet.'}</div> : (
           <><div className="scroll"><table>
-            <thead><tr><th>Pharmacy</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th></tr></thead>
+            <thead><tr><th>Chemist</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th></tr></thead>
             <tbody>
               {rows.map(p => (
                 <tr key={p.id}>

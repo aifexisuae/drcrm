@@ -10,7 +10,7 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
   return (
     <main>
       <h1>Bulk import</h1>
-      <p className="sub">Load your master data from a spreadsheet. Import in this order: distributors, doctors, pharmacies, then mappings. Every file is checked row by row; rows with problems are skipped and listed, and the rest are imported. Mappings come in as proposals, so the second-person approval still applies.</p>
+      <p className="sub">Load your master data from a spreadsheet. Import in this order: distributors, doctors, chemists, then mappings. Every file is checked row by row; rows with problems are skipped and listed, and the rest are imported. Mappings come in as proposals, so the second-person approval still applies.</p>
       {!allowed.length ? <div className="card"><div className="empty">You do not have permission to import data.</div></div> : (
         <>
           <div className="card">
@@ -18,14 +18,14 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
             <p>
               {allowed.includes('distributors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=distributors`}>Distributors template</a>{' '}</>}
               {allowed.includes('doctors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=doctors`}>Doctors template</a>{' '}</>}
-              {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=pharmacies`}>Pharmacies template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=chemistcodes`}>Chemist codes template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=mappings`}>Mappings template</a></>}
+              {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=pharmacies`}>Chemists template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=chemistcodes`}>Chemist codes template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=mappings`}>Mappings template</a></>}
               {allowed.includes('products') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=products`}>Products and prices template</a></>}
             </p>
             <ul>
-              <li><b>Doctor code</b> is required and must be unique. Pharmacy and product codes are optional; blank ones are numbered (PH-0001…). Mappings refer to doctors and pharmacies by code.</li>
-              <li><b>Chemist codes</b>: the distributor’s own code for a chemist (the number printed in the distributor’s statement). Import them after pharmacies and distributors; statement lines are then matched by this code first. In Mappings you may give Distributor + Chemist code instead of a Pharmacy code.</li>
+              <li><b>Doctor code</b> is required and must be unique. Chemist and product codes are optional; blank ones are numbered (PH-0001…). Mappings refer to doctors and chemists by code.</li>
+              <li><b>Chemist codes</b>: the distributor’s own code for a chemist (the number printed in the distributor’s statement). Import them after chemists and distributors; statement lines are then matched by this code first. In Mappings you may give Distributor + Chemist code instead of a Chemist code.</li>
               <li><b>Doctors</b>: MR name is plain text, so doctors can be loaded before the MR has a login. MR and ASM email (optional) link to a user.</li>
-              <li><b>Pharmacies</b>: put other spellings in Aliases, separated by semicolons. They are used to match distributor statements.</li>
+              <li><b>Chemists</b>: put other spellings in Aliases, separated by semicolons. They are used to match distributor statements.</li>
               <li><b>Products</b>: NRV and PTR per unit. Importing the same code again with a new Valid from date adds a new price version; old prices are kept. Leave Valid from blank for “always”.</li>
               <li><b>Dates</b> as 2026-07-01 or 01/07/2026. Up to 5,000 rows per file.</li>
             </ul>

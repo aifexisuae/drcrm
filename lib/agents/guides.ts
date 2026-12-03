@@ -119,7 +119,7 @@ export const GUIDES: Record<string, Guide> = {
     logic: [
       'Checks the person may review this doctor: they need Calculate settlements and either see-all-territories or be that doctor’s MR or ASM.',
       'Runs the existing calculator in preview: nothing is saved. If the period cannot be calculated (no rule, commitment or matched lines) the reason is recorded.',
-      'Lists blockers: unresolved statement lines in the period, pharmacy mappings awaiting approval, and any settlement that already exists.',
+      'Lists blockers: unresolved statement lines in the period, chemist mappings awaiting approval, and any settlement that already exists.',
       'Compares eligible business with the previous settlement and flags a swing of 50% or more.',
       'Saves one pack for the doctor and period (a re-run refreshes it) with a short plain-language note from the AI, no links.',
       'A fingerprint of the inputs is stored. If lines, rule, commitment or exceptions change later, the agent can tell the pack is stale and will not call the case resolved.',
@@ -131,7 +131,7 @@ export const GUIDES: Record<string, Guide> = {
     },
     prerequisites: [
       'Legal review of doctor payouts completed (keep the agent off on live data until then).',
-      'An active business rule, an approved commitment per doctor, and approved pharmacy mappings (the same as for calculating a settlement).',
+      'An active business rule, an approved commitment per doctor, and approved chemist mappings (the same as for calculating a settlement).',
       'Doctors assigned to an MR or ASM if reviewers do not have see-all-territories.',
     ],
     settings: [

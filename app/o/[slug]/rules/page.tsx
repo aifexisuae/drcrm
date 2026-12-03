@@ -35,7 +35,7 @@ export default async function Rules({ params, searchParams }: { params: Promise<
             <li><b>Business base:</b> {BASE[active.business_base]}</li>
             <li><b>Credit notes and returns deducted:</b> {active.credit_notes_deducted ? 'Yes' : 'No'}</li>
             <li><b>Statement values include tax:</b> {active.taxes_included ? 'Yes (recorded for reference)' : 'No (recorded for reference)'}</li>
-            <li><b>Pharmacy matching threshold:</b> {Number(active.match_threshold)}%</li>
+            <li><b>Chemist matching threshold:</b> {Number(active.match_threshold)}%</li>
             <li><small>Active since {day(active.active_from)} · approved by {nameOf(team, active.approved_by)}</small></li>
           </ul>
         ) : <div className="empty">No active rule. Propose one below.</div>}

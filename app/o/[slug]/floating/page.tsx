@@ -82,7 +82,7 @@ export default async function Floating({ params, searchParams }: { params: Promi
   return (
     <main>
       <h1>Floating sales</h1>
-      <p className="sub">Sales from chemists that are not in your master, so no doctor is linked to them (for example a buyer travelling and buying from a pharmacy you do not know). They are kept here, apart from matching exceptions, and never count towards any doctor’s settlement. If a chemist is added later, press Re-check to bring their lines in.</p>
+      <p className="sub">Sales from chemists that are not in your master, so no doctor is linked to them (for example a buyer travelling and buying from a chemist you do not know). They are kept here, apart from matching exceptions, and never count towards any doctor’s settlement. If a chemist is added later, press Re-check to bring their lines in.</p>
       {tabs}
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}

@@ -37,7 +37,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
   return (
     <main>
       <h1>Exceptions</h1>
-      <p className="sub">Lines the system could not safely match to a pharmacy. Nothing here counts towards any doctor until a person resolves it. Assigning a pharmacy can also save the statement’s spelling as an alias, so it matches automatically next time.</p>
+      <p className="sub">Lines the system could not safely match to a chemist. Nothing here counts towards any doctor until a person resolves it. Assigning a chemist can also save the statement’s spelling as an alias, so it matches automatically next time.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {resolve && !!exs?.some(e => e.line_id) && (
@@ -58,7 +58,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
               <p><b>{chemistName(l.pharmacy_name_raw)}</b>{l.pharmacy_tax_id_raw ? <> · <span className="mono">{l.pharmacy_tax_id_raw}</span></> : null}<br />
                 <small>Invoice {l.invoice_ref} · {day(l.txn_date)} · {money(l.value, cur)} · <Link href={`/o/${slug}/statements/${l.file_id}`}>open statement</Link></small></p>
             )}
-            {sug && <p className="sub">Closest pharmacy: <b>{sug.registered_name}</b> ({sug.code})</p>}
+            {sug && <p className="sub">Closest chemist: <b>{sug.registered_name}</b> ({sug.code})</p>}
             {l && caseOf(l.id) && (() => { const c = caseOf(l.id)!; return (
               <p className="sub"><span className="chip blue">AI agent: {String(c.status).replace('_', ' ')}</span> {c.outcome}{c.next_action ? <> <small>({c.next_action})</small></> : null}</p>
             ) })()}
@@ -75,16 +75,16 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
                   <input type="hidden" name="id" value={e.id} />
                   <label className="lbl">Belongs to
                     <select className="fld" name="pharmacy_id" required defaultValue={e.suggested_pharmacy_id ?? ''}>
-                      <option value="" disabled>Choose a pharmacy…</option>
+                      <option value="" disabled>Choose a chemist…</option>
                       {phs?.map(p => <option key={p.id} value={p.id}>{p.registered_name} ({p.code})</option>)}
                     </select>
                   </label>
                   <label className="perm"><input type="checkbox" name="save_alias" defaultChecked /> <span>Remember “{l.pharmacy_name_raw}” as an alias for this pharmacy</span></label>
-                  <Submit className="btn pri">Assign pharmacy</Submit>
+                  <Submit className="btn pri">Assign chemist</Submit>
                 </form>
                 <form className="stack" action={excludeException.bind(null, slug)}>
                   <input type="hidden" name="id" value={e.id} />
-                  <label className="lbl">Or exclude this line (reason required)<input className="fld" name="reason" minLength={5} placeholder="e.g. not a pharmacy sale" required /></label>
+                  <label className="lbl">Or exclude this line (reason required)<input className="fld" name="reason" minLength={5} placeholder="e.g. not a chemist sale" required /></label>
                   <Submit className="btn danger">Exclude line</Submit>
                 </form>
               </div>

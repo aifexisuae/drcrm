@@ -15,7 +15,7 @@ export default async function Distributors({ params, searchParams }: { params: P
   return (
     <main>
       <h1>Distributors</h1>
-      <p className="sub">Distributors who send stock and sales statements. Each pharmacy is linked to the distributors that supply it.</p>
+      <p className="sub">Distributors who send stock and sales statements. Each chemist is linked to the distributors that supply it.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {manage && (

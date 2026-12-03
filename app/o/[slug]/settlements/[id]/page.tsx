@@ -120,7 +120,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
             {myStep ? (
               <form action={verifySettlement.bind(null, slug)}>
                 <input type="hidden" name="id" value={id} /><input type="hidden" name="step" value={myStep} />
-                <label className="lbl">Comment (required if you do not confirm)<input className="fld" name="comment" maxLength={500} placeholder="e.g. Pharmacy X volume looks too high" /></label>
+                <label className="lbl">Comment (required if you do not confirm)<input className="fld" name="comment" maxLength={500} placeholder="e.g. Chemist X volume looks too high" /></label>
                 <div className="row" style={{ marginTop: 12 }}>
                   <Submit className="btn pri auto" name="decision" value="approved">Confirm the business as {myStep.toUpperCase()}</Submit>
                   <Submit className="btn danger auto" name="decision" value="discrepancy">Report a discrepancy</Submit>
@@ -184,9 +184,9 @@ export default async function SettlementDetail({ params, searchParams }: { param
       )}
 
       <div className="card scroll">
-        <h2>Business by pharmacy</h2>
+        <h2>Business by chemist</h2>
         <table>
-          <thead><tr><th>Pharmacy</th><th>Lines</th><th>Invoiced</th><th>Returns / credit notes</th><th>Collected</th><th>Eligible</th></tr></thead>
+          <thead><tr><th>Chemist</th><th>Lines</th><th>Invoiced</th><th>Returns / credit notes</th><th>Collected</th><th>Eligible</th></tr></thead>
           <tbody>
             {Object.entries(perPharmacy).map(([pid, p]) => (
               <tr key={pid}><td>{pn(pid)}</td><td>{p.n}</td><td>{money(p.gross, cur)}</td><td>{money(p.returns, cur)}</td><td>{money(p.collected, cur)}</td><td><b>{money(p.eligible, cur)}</b></td></tr>
@@ -195,7 +195,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
         </table>
         <details style={{ marginTop: 12 }}><summary>Show all {sl?.length ?? 0} statement lines</summary>
           <table>
-            <thead><tr><th>Date</th><th>Document</th><th>Pharmacy</th><th>Type</th><th>Eligible</th></tr></thead>
+            <thead><tr><th>Date</th><th>Document</th><th>Chemist</th><th>Type</th><th>Eligible</th></tr></thead>
             <tbody>
               {(sl ?? []).slice(0, 500).map(l => {
                 const i = lineInfo[l.line_id]

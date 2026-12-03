@@ -38,7 +38,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
 
       <div className="card">
         <h2>Doctors</h2>
-        <p className="sub">Business from this pharmacy is credited to a doctor only while an approved mapping is in effect. The person who proposes a mapping cannot approve it.</p>
+        <p className="sub">Business from this chemist is credited to a doctor only while an approved mapping is in effect. The person who proposes a mapping cannot approve it.</p>
         {manage && (
           <form className="row" action={proposeMapping.bind(null, slug, id)}>
             <label className="lbl">Doctor
@@ -89,10 +89,10 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
       <div className="split">
         <div className="card l">
           <h2>Aliases</h2>
-          <p className="sub">Other names this pharmacy appears under in distributor statements. Used for matching.</p>
+          <p className="sub">Other names this chemist appears under in distributor statements. Used for matching.</p>
           {manage && (
             <form className="row" action={addAlias.bind(null, slug, id)}>
-              <input className="fld" name="alias" placeholder="e.g. Apollo Pharmacy Koramangala" aria-label="Alias" required minLength={2} />
+              <input className="fld" name="alias" placeholder="e.g. Apollo Chemist Koramangala" aria-label="Alias" required minLength={2} />
               <Submit className="btn sm auto">Add</Submit>
             </form>
           )}

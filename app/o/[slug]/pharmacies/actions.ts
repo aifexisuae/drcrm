@@ -17,7 +17,7 @@ export async function createPharmacy(slug: string, fd: FormData) {
   const path = `/o/${slug}/pharmacies`
   const { sb, org } = await loadOrg(slug, path)
   const p = Create.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Enter the pharmacy’s registered name (at least 2 characters).')
+  if (!p.success) back(path, 'error', 'Enter the chemist’s registered name (at least 2 characters).')
   try { await assertPerm(sb, org.id, 'pharmacies.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   let code = p.data.code
   if (!code) {
@@ -30,13 +30,13 @@ export async function createPharmacy(slug: string, fd: FormData) {
     tax_id_type: p.data.tax_id ? (p.data.tax_id_type ?? 'GSTIN') : null, tax_id: p.data.tax_id ?? null,
   })
   if (error) back(path, 'error', friendly(error.message, {
-    'pharmacies_taxid_uq': 'A pharmacy with that tax ID already exists.',
+    'pharmacies_taxid_uq': 'A chemist with that tax ID already exists.',
     'pharmacies_org_id_code_key': `Code ${code} is already used. Enter a different code.`,
   }))
-  back(path, 'ok', `Pharmacy ${p.data.registered_name} added (${code}).`)
+  back(path, 'ok', `Chemist ${p.data.registered_name} added (${code}).`)
 }
 
-/** Approves the proposed doctor–pharmacy mappings that this person may approve under the organisation's workflow settings. */
+/** Approves the proposed doctor–chemist mappings that this person may approve under the organisation's workflow settings. */
 export async function approveAllMappings(slug: string) {
   const path = `/o/${slug}/pharmacies`
   const { sb, org, user } = await loadOrg(slug, path)

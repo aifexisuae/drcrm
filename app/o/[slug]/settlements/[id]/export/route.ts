@@ -27,7 +27,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
     ['Eligible business', s.eligible_business, 'Percentage', s.percentage, 'Entitlement', s.entitlement],
     ['Advances deducted', s.advances_applied, 'Other deductions', s.other_deductions, 'Payable', s.payable, s.currency],
     [],
-    ['Date', 'Document', 'Type', 'Pharmacy code', 'Pharmacy', 'Invoiced', 'Returns / credit notes', 'Collected', 'Eligible'],
+    ['Date', 'Document', 'Type', 'Chemist code', 'Chemist', 'Invoiced', 'Returns / credit notes', 'Collected', 'Eligible'],
     ...(lines ?? []).map(l => {
       const i = info[l.line_id], p = phs?.find(x => x.id === l.pharmacy_id)
       return [i?.txn_date, i?.invoice_ref, i?.doc_type, p?.code, p?.registered_name, l.gross, l.returns, l.collected, l.eligible]

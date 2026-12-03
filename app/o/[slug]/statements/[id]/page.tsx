@@ -144,12 +144,12 @@ export default async function StatementDetail({ params, searchParams }: { params
           {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
           <div className="card scroll">
             <table>
-              <thead><tr><th>Row</th><th>{stock ? 'Product' : 'Invoice'}</th>{stock ? <><th>Sale qty</th><th>Free qty</th></> : <th>Date</th>}<th>Type</th><th>Name on statement</th><th>Pharmacy (our master)</th>{stock && <th>Product (our master)</th>}{stock && <th>Price check</th>}<th>Value</th><th>Match</th></tr></thead>
+              <thead><tr><th>Row</th><th>{stock ? 'Product' : 'Invoice'}</th>{stock ? <><th>Sale qty</th><th>Free qty</th></> : <th>Date</th>}<th>Type</th><th>Name on statement</th><th>Chemist (our master)</th>{stock && <th>Product (our master)</th>}{stock && <th>Price check</th>}<th>Value</th><th>Match</th></tr></thead>
               <tbody>
                 {lines.map(l => (
                   <tr key={l.id}>
                     <td>{l.line_no}</td><td>{stock ? l.sku : l.invoice_ref}{!stock && l.line_ref !== '1' ? <><br /><small>{l.line_ref}</small></> : null}</td>{stock ? <><td>{Number(l.quantity ?? 0)}</td><td>{Number(l.free_quantity ?? 0)}</td></> : <td>{day(l.txn_date)}</td>}
-                    <td>{l.doc_type.replace('_', ' ')}</td><td>{chemistName(l.pharmacy_name_raw)}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close pharmacy' : '—'}</small>}</td>
+                    <td>{l.doc_type.replace('_', ' ')}</td><td>{chemistName(l.pharmacy_name_raw)}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close chemist' : '—'}</small>}</td>
                     {stock && <td>{l.product_id && prodOf[l.product_id] ? <>{prodOf[l.product_id].code}<br /><small>{prodOf[l.product_id].name}{prodOf[l.product_id].pack ? ` · ${prodOf[l.product_id].pack}` : ''}</small></> : <small>not matched</small>}</td>}
                     {stock && (() => {
                       const q = Number(l.quantity ?? 0), ptrTotal = l.ptr_value === null || l.ptr_value === undefined ? null : Number(l.ptr_value)

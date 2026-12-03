@@ -34,7 +34,7 @@ export default async function PrintStatement({ params }: { params: Promise<{ slu
       <p><b>{org.name}</b> · Doctor: <b>{d?.name}</b> ({d?.code}) · Period {day(s.period_start)} – {day(s.period_end)} · Status: {s.status}</p>
       <p><small>Business rule v{rule?.version} ({rule?.business_base}{rule?.business_base === 'net' ? `, credit notes ${rule.credit_notes_deducted ? '' : 'not '}deducted` : ''}) · Commitment {Number(s.percentage)}%</small></p>
       <table>
-        <thead><tr><th>Pharmacy</th><th>Lines</th><th>Invoiced</th><th>Returns</th><th>Eligible</th></tr></thead>
+        <thead><tr><th>Chemist</th><th>Lines</th><th>Invoiced</th><th>Returns</th><th>Eligible</th></tr></thead>
         <tbody>{Object.entries(by).map(([pid, p]) => <tr key={pid}><td>{phs?.find(x => x.id === pid)?.registered_name}</td><td>{p.n}</td><td>{money(p.gross, cur)}</td><td>{money(p.returns, cur)}</td><td>{money(p.eligible, cur)}</td></tr>)}</tbody>
       </table>
       <table style={{ marginTop: 18 }}>

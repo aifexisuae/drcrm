@@ -4,7 +4,7 @@ export const NAV: { label: string; href: string; perm: Perm; group: string }[] =
   { group: 'Workspace', label: 'Dashboard', href: '', perm: 'dashboard.view' },
   { group: 'Workspace', label: 'Guided demo', href: '/demo', perm: 'demo.view' },
   { group: 'Masters', label: 'Doctors', href: '/doctors', perm: 'doctors.view' },
-  { group: 'Masters', label: 'Pharmacies', href: '/pharmacies', perm: 'pharmacies.view' },
+  { group: 'Masters', label: 'Chemists', href: '/pharmacies', perm: 'pharmacies.view' },
   { group: 'Masters', label: 'Products', href: '/products', perm: 'products.view' },
   { group: 'Masters', label: 'Bulk import', href: '/import', perm: 'pharmacies.manage' },
   { group: 'Masters', label: 'Distributors', href: '/distributors', perm: 'distributors.view' },

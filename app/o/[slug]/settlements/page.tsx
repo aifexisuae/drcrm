@@ -37,7 +37,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
       {calc && (
         <form className="card" action={calculateSettlement.bind(null, slug)}>
           <h2>Calculate a settlement</h2>
-          <p className="sub">Uses only matched statement lines for pharmacies with an approved mapping, the active business rule and the doctor’s approved commitment. Leave Doctor on “All doctors” to calculate every active doctor for the period in one go; doctors that already have a settlement, or have no business, are skipped.</p>
+          <p className="sub">Uses only matched statement lines for chemists with an approved mapping, the active business rule and the doctor’s approved commitment. Leave Doctor on “All doctors” to calculate every active doctor for the period in one go; doctors that already have a settlement, or have no business, are skipped.</p>
           <div className="row">
             <label className="lbl">Doctor
               <select className="fld" name="doctor_id" defaultValue="">

@@ -6,7 +6,7 @@ export type StepDef = { key: StepKey; label: string; perm: string; amount?: stri
 
 export const STEPS: StepDef[] = [
   { key: 'commitment', label: 'Doctor commitment', perm: 'commitments.approve', help: 'A new commitment percentage for a doctor' },
-  { key: 'mapping', label: 'Doctor–pharmacy mapping', perm: 'mappings.approve', help: 'Which pharmacies count towards a doctor' },
+  { key: 'mapping', label: 'Doctor–chemist mapping', perm: 'mappings.approve', help: 'Which chemists count towards a doctor' },
   { key: 'advance', label: 'Doctor advance', perm: 'advances.approve', amount: 'advance amount', help: 'An advance paid to a doctor, before it can be deducted' },
   { key: 'rule', label: 'Business rule version', perm: 'rules.approve', help: 'A new version of the calculation rules' },
   { key: 'pack', label: 'Country rule pack', perm: 'compliance.approve', help: 'The compliance pack for a country' },

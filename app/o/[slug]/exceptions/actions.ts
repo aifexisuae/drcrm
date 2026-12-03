@@ -13,18 +13,18 @@ import { supabaseData } from '@/lib/agents/chemist/data'
 const path = (slug: string) => `/o/${slug}/exceptions`
 const Id = z.string().uuid()
 
-/** Assign the line to a pharmacy. Optionally remember the name as an alias and apply it to other waiting lines with the same name. */
+/** Assign the line to a chemist. Optionally remember the name as an alias and apply it to other waiting lines with the same name. */
 export async function assignException(slug: string, fd: FormData) {
   const { sb, org, user } = await loadOrg(slug, path(slug))
   const raw = fields(fd)
   const p = z.object({ id: Id, pharmacy_id: Id }).safeParse(raw)
-  if (!p.success) back(path(slug), 'error', 'Choose the pharmacy this line belongs to.')
+  if (!p.success) back(path(slug), 'error', 'Choose the chemist this line belongs to.')
   try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path(slug), 'error', (e as Error).message) }
   const { data: ex } = await sb.from('match_exceptions').select('id,line_id,status').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()
   if (!ex || ex.status !== 'open') back(path(slug), 'error', 'That exception is already resolved or not found.')
   if (!ex.line_id) back(path(slug), 'error', 'This item has no line to assign. Use Acknowledge.')
   const { data: ph } = await sb.from('pharmacies').select('id,code,registered_name,active').eq('id', p.data.pharmacy_id).eq('org_id', org.id).maybeSingle()
-  if (!ph || !ph.active) back(path(slug), 'error', 'Choose an active pharmacy.')
+  if (!ph || !ph.active) back(path(slug), 'error', 'Choose an active chemist.')
   const { data: line } = await sb.from('statement_lines').select('id,pharmacy_name_raw').eq('id', ex.line_id).eq('org_id', org.id).maybeSingle()
   if (!line) back(path(slug), 'error', 'The statement line was not found.')
 

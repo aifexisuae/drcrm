@@ -28,7 +28,7 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
   const tok = (t: string) => ((ai.data ?? []) as { tier: string; tokens: number }[]).find(u => u.tier === t)?.tokens ?? 0
   const mappedPharmacies = new Set(((maps as { data: { pharmacy_id: string }[] | null }).data ?? []).map(x => x.pharmacy_id)).size
   const toApprove = [
-    { n: mapsPending.count ?? 0, label: 'doctor–pharmacy mappings', href: '/pharmacies' },
+    { n: mapsPending.count ?? 0, label: 'doctor–chemist mappings', href: '/pharmacies' },
     { n: comPending.count ?? 0, label: 'commitments', href: '/commitments' },
     { n: advPending.count ?? 0, label: 'advances', href: '/advances' },
     { n: openEx.count ?? 0, label: 'matching exceptions', href: '/exceptions' },
@@ -40,7 +40,7 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
       {f.error && <div className="flash error" role="alert">Not allowed: {f.error}</div>}
       <div className="kpis sm">
         {can(ctx, 'doctors.view') && <div className="kpi"><div className="l">Doctors registered</div><div className="v">{docs.count ?? 0}</div></div>}
-        {can(ctx, 'pharmacies.view') && <div className="kpi"><div className="l">Pharmacies mapped</div><div className="v">{mappedPharmacies}</div></div>}
+        {can(ctx, 'pharmacies.view') && <div className="kpi"><div className="l">Chemists mapped</div><div className="v">{mappedPharmacies}</div></div>}
         <div className="kpi"><div className="l">Pending verification</div><div className="v">{by.pending_verification ?? 0}</div></div>
         <div className="kpi"><div className="l">Pending approval</div><div className="v">{by.verified ?? 0}</div></div>
         <div className="kpi"><div className="l">Awaiting payment</div><div className="v">{by.approved ?? 0}</div></div>

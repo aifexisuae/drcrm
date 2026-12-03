@@ -21,7 +21,7 @@ export default async function DistributorDetail({ params, searchParams }: { para
     <main>
       <p className="sub"><Link href={`/o/${slug}/distributors`}>← All distributors</Link></p>
       <h1>{d.name} <span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'Active' : 'Inactive'}</span></h1>
-      <p className="sub">{d.country}{d.tax_id ? ` · ${d.tax_id_type ?? ''} ${d.tax_id}` : ''} · {pharmacies ?? 0} linked pharmacies · {files ?? 0} statements</p>
+      <p className="sub">{d.country}{d.tax_id ? ` · ${d.tax_id_type ?? ''} ${d.tax_id}` : ''} · {pharmacies ?? 0} linked chemists · {files ?? 0} statements</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       <div className="card">

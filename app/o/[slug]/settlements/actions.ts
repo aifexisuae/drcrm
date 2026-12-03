@@ -41,7 +41,7 @@ export async function calculateSettlement(slug: string, fd: FormData) {
       page<{ doctor_id: string; start_date: string; end_date: string | null }>((a, b) => sb.from('commitments').select('doctor_id,start_date,end_date').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
       page<{ doctor_id: string }>((a, b) => sb.from('doctor_pharmacy_map').select('doctor_id').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
     ])
-    // Only doctors whose approved pharmacies actually have matched business in the period need the full (slow) calculation.
+    // Only doctors whose approved chemists actually have matched business in the period need the full (slow) calculation.
     const admin = supabaseAdmin()
     const [pmaps, lp] = await Promise.all([
       page<{ doctor_id: string; pharmacy_id: string }>((a, b) => admin.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id').eq('org_id', org.id).eq('status', 'approved').order('id').range(a, b)),
@@ -75,7 +75,7 @@ export async function calculateSettlement(slug: string, fd: FormData) {
     if (existing) parts.push(`${existing} already existed`)
     if (nothing) parts.push(`${nothing} had no business in the period`)
     if (noCom) parts.push(`${noCom} skipped: no approved commitment covering the period`)
-    if (noMap) parts.push(`${noMap} skipped: no approved pharmacy mapping`)
+    if (noMap) parts.push(`${noMap} skipped: no approved chemist mapping`)
     if (left) parts.push(`${left} not reached in time, run again to finish them`)
     let msg = parts.join(', ') + '.'
     if (failed.length) msg += ` ${failed.length} could not be calculated, ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? '; …' : ''}`

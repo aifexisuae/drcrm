@@ -20,7 +20,7 @@ export async function recheckFloating(slug: string) {
   const lines = await pageAllWaves<L>((a, b) => admin.from('statement_lines').select('id,distributor_id,pharmacy_name_raw,pharmacy_tax_id_raw').eq('org_id', org.id).eq('match_status', 'floating').order('id').range(a, b))
   if (!lines.length) back(path(slug), 'ok', 'There are no floating lines to re-check.')
   const [phs, als, dcs, { data: rule }] = await Promise.all([
-    pageAllWaves<any>((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id).order('id').range(a, b)),   // eslint-disable-line @typescript-eslint/no-explicit-any
+    pageAllWaves<any>((a, b) => admin.from('chemists').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id).order('id').range(a, b)),   // eslint-disable-line @typescript-eslint/no-explicit-any
     pageAllWaves<any>((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id).order('id').range(a, b)),   // eslint-disable-line @typescript-eslint/no-explicit-any
     pageAllWaves<any>((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', org.id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),   // eslint-disable-line @typescript-eslint/no-explicit-any
     admin.from('rule_versions').select('match_threshold').eq('org_id', org.id).eq('status', 'active').maybeSingle(),
