@@ -3,6 +3,7 @@ import { people, nameOf } from '@/lib/members'
 import { day, when } from '@/lib/format'
 import { proposeRule, approveRule, rejectRule } from './actions'
 import { Submit } from '@/components/Submit'
+import { settingHelp } from '@/lib/rules-guide'
 
 const BASE: Record<string, string> = {
   gross: 'Gross invoiced business (invoices only; returns and credit notes ignored)',
@@ -39,6 +40,24 @@ export default async function Rules({ params, searchParams }: { params: Promise<
             <li><small>Active since {day(active.active_from)} · approved by {nameOf(team, active.approved_by)}</small></li>
           </ul>
         ) : <div className="empty">No active rule. Propose one below.</div>}
+      </div>
+
+
+      <div className="card">
+        <h2>How to choose each setting</h2>
+        <p className="sub">Plain-language help with a worked example for each setting. Figures use one sample month and a 5% commitment.</p>
+        {settingHelp().map(h => (
+          <details key={h.key} style={{ marginTop: 10 }}>
+            <summary><b>{h.title}</b></summary>
+            <p style={{ margin: '8px 0' }}>{h.what}</p>
+            <ul>{h.choices.map(c => <li key={c.label}><b>{c.label}:</b> {c.when}</li>)}</ul>
+            <div style={{ background: 'var(--soft, #f4f6fa)', borderRadius: 8, padding: '8px 12px', margin: '8px 0' }}>
+              <small><b>Example</b></small>
+              {h.example.map((e, i) => <div key={i}><small>{e}</small></div>)}
+            </div>
+            {h.caution && <small>⚠ {h.caution}</small>}
+          </details>
+        ))}
       </div>
 
       {manage && (
