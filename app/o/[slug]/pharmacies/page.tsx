@@ -105,7 +105,7 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
               ))}
             </tbody>
           </table></div>
-          {pages > 1 && <p className="sub" style={{ marginTop: 12 }}>Page {page + 1} of {pages} · {total} pharmacies {page > 0 && <Link href={link(page)}>← Previous</Link>} {page + 1 < pages && <Link href={link(page + 2)}>Next →</Link>}</p>}</>
+          {pages > 1 && <p className="sub" style={{ marginTop: 12 }}>Page {page + 1} of {pages} · {total} chemists {page > 0 && <Link href={link(page)}>← Previous</Link>} {page + 1 < pages && <Link href={link(page + 2)}>Next →</Link>}</p>}</>
         )}
       </div>
     </main>

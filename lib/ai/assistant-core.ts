@@ -19,12 +19,12 @@ Rules you must follow:
 
 /** The settlement process in plain words. Shipped with every question so "how do I..." needs no database lookup. */
 export const PROCESS_HELP = `PROCESS (how the system works)
-1. Masters: doctors, pharmacies (with tax IDs and aliases) and distributors are created, usually by bulk import. Each doctor has an MR and an ASM. Doctor-pharmacy mappings are approved by a Compliance Officer.
+1. Masters: doctors, chemists (with tax IDs and aliases) and distributors are created, usually by bulk import. Each doctor has an MR and an ASM. Doctor-chemist mappings are approved by a Compliance Officer.
 2. Commitment: a doctor's committed percentage of business, with a start date and an optional supporting document. One person proposes it, a different person (Compliance) approves it.
 3. Advance: money paid to a doctor up front. One person records it, a different person approves it. It is deducted from later settlements.
 4. Rules and compliance: a business rule says what counts as eligible business (net of credit notes or not, the match confidence threshold). A country rule pack must be approved before any payment.
-5. Statements: Sales Operations uploads each distributor's monthly statement (PDF, CSV or Excel). Lines are matched to pharmacies by tax ID, then exact name or alias, then close name. Anything uncertain becomes an Exception. Nothing in an exception counts for any doctor until a person resolves it.
-6. Settlement: Sales Operations calculates it for a doctor and period. Eligible business = invoices minus credit notes and returns for the pharmacies mapped to that doctor. Entitlement = eligible business x commitment percentage. Payable = entitlement - advances deducted - other deductions.
+5. Statements: Sales Operations uploads each distributor's monthly statement (PDF, CSV or Excel). Lines are matched to chemists by tax ID, then exact name or alias, then close name. Anything uncertain becomes an Exception. Nothing in an exception counts for any doctor until a person resolves it.
+6. Settlement: Sales Operations calculates it for a doctor and period. Eligible business = invoices minus credit notes and returns for the chemists mapped to that doctor. Entitlement = eligible business x commitment percentage. Payable = entitlement - advances deducted - other deductions.
 7. Verification: the doctor's ASM and MR each confirm the business, or report a discrepancy with a comment.
 8. Approval: someone who did not create the settlement approves it (maker-checker). Then a third person authorises the payment. Then payment is recorded with a reference, mode, date and optionally the doctor's acknowledgement. Finance can place a settlement on hold with a reason.
 9. Everything is written to a tamper-evident audit log.
@@ -117,7 +117,7 @@ export function explainSettlementText(f: SettlementFacts, fmt: (n: number) => st
     : 'the business base set in the rule'
   const lines = [
     `${f.doctor}, ${f.periodFrom} to ${f.periodTo}: this settlement is ${statusText(f.status)}.`,
-    `- Eligible business is ${fmt(f.eligible)}, being ${base}, for pharmacies mapped to this doctor (rule v${f.ruleVersion ?? '?'}).`,
+    `- Eligible business is ${fmt(f.eligible)}, being ${base}, for chemists mapped to this doctor (rule v${f.ruleVersion ?? '?'}).`,
     `- Entitlement is ${f.percentage}% of that, which is ${fmt(f.entitlement)} (commitment v${f.commitmentVersion ?? '?'}).`,
     `- Advances already paid and deducted: ${fmt(f.advances)}. Other deductions: ${fmt(f.other)}.`,
   ]

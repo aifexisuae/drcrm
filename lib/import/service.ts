@@ -203,16 +203,16 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
         const d = dn.get(normalizeName(v.distributor))
         if (!d) { skip(row, `Distributor “${v.distributor}” not found. Import distributors first.`); continue }
         let p: string | undefined
-        if (v.pharmacy_code) { p = pm.get(v.pharmacy_code.toLowerCase()); if (!p) { skip(row, `Pharmacy code ${v.pharmacy_code} not found.`); continue } }
+        if (v.pharmacy_code) { p = pm.get(v.pharmacy_code.toLowerCase()); if (!p) { skip(row, `Chemist code ${v.pharmacy_code} not found.`); continue } }
         else if (v.pharmacy_name) {
           const hit = pn.get(normalizeName(v.pharmacy_name)) ?? []
-          if (hit.length !== 1) { skip(row, hit.length ? `“${v.pharmacy_name}” matches more than one pharmacy. Use the pharmacy code.` : `Pharmacy “${v.pharmacy_name}” not found. Import pharmacies first.`); continue }
+          if (hit.length !== 1) { skip(row, hit.length ? `“${v.pharmacy_name}” matches more than one chemist. Use the chemist code.` : `Chemist “${v.pharmacy_name}” not found. Import chemists first.`); continue }
           p = hit[0]
-        } else { skip(row, 'Give a pharmacy code or a pharmacy name.'); continue }
+        } else { skip(row, 'Give a chemist code or a chemist name.'); continue }
         const ck = normCode(v.chemist_code), key = `${d}|${ck}`
         if (!ck) { skip(row, 'The chemist code is blank.'); continue }
         const other = byCode.get(key) ?? seen.get(key)
-        if (other && other !== p) { skip(row, `Chemist code ${v.chemist_code} already belongs to another pharmacy for this distributor.`); continue }
+        if (other && other !== p) { skip(row, `Chemist code ${v.chemist_code} already belongs to another chemist for this distributor.`); continue }
         seen.set(key, p)
         good.push({ row, rec: { org_id: org.id, pharmacy_id: p, distributor_id: d, distributor_code: v.chemist_code.trim() } })
       }
@@ -240,13 +240,13 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
         const d = dm.get(v.doctor_code.toLowerCase())
         if (!d) { skip(row, `Doctor code ${v.doctor_code} not found. Import doctors first.`); continue }
         let p: string | undefined
-        if (v.pharmacy_code) { p = pm.get(v.pharmacy_code.toLowerCase()); if (!p) { skip(row, `Pharmacy code ${v.pharmacy_code} not found. Import pharmacies first.`); continue } }
+        if (v.pharmacy_code) { p = pm.get(v.pharmacy_code.toLowerCase()); if (!p) { skip(row, `Chemist code ${v.pharmacy_code} not found. Import chemists first.`); continue } }
         else if (v.chemist_code) {
           const dist = dn.get(normalizeName(v.distributor))
           if (!dist) { skip(row, v.distributor ? `Distributor “${v.distributor}” not found.` : 'Give the distributor together with the chemist code.'); continue }
           p = byCode.get(`${dist}|${normCode(v.chemist_code)}`)
           if (!p) { skip(row, `Chemist code ${v.chemist_code} is not registered for ${v.distributor}. Import the chemist codes first.`); continue }
-        } else { skip(row, 'Give a pharmacy code, or a distributor with a chemist code.'); continue }
+        } else { skip(row, 'Give a chemist code, or a distributor with a chemist code.'); continue }
         const day = parseDay(v.valid_from)
         if (!day) { skip(row, `“${v.valid_from}” is not a valid date. Use 2026-07-01 or 01/07/2026.`); continue }
         let prod: string | null = null

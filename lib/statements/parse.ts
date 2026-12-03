@@ -6,9 +6,9 @@ export type Field =
 
 export const REQUIRED: Field[] = ['invoice_ref', 'txn_date', 'pharmacy_name', 'value']
 export const FIELD_LABEL: Record<Field, string> = {
-  invoice_ref: 'Invoice / document no.', txn_date: 'Date', pharmacy_name: 'Pharmacy / customer name', value: 'Value',
-  doc_type: 'Document type', pharmacy_tax_id: 'Pharmacy tax ID (GSTIN / TRN)', sku: 'Product / SKU', quantity: 'Quantity',
-  line_ref: 'Line no.', collected_value: 'Collected amount', pharmacy_address: 'Pharmacy address',
+  invoice_ref: 'Invoice / document no.', txn_date: 'Date', pharmacy_name: 'Chemist / customer name', value: 'Value',
+  doc_type: 'Document type', pharmacy_tax_id: 'Chemist tax ID (GSTIN / TRN)', sku: 'Product / SKU', quantity: 'Quantity',
+  line_ref: 'Line no.', collected_value: 'Collected amount', pharmacy_address: 'Chemist address',
 }
 export type DateOrder = 'dmy' | 'mdy' | 'ymd'
 /** Column index per field. */
@@ -206,7 +206,7 @@ export function extractLines(opts: {
     const signedOf = () => (value === null ? null : parseDocType(cell(r, 'doc_type'), value) === 'invoice' ? Math.abs(value) : -Math.abs(value))
     const bad = (reason: string, kind: 'unreadable' | 'excluded' = 'unreadable') => { issues.push({ row: rowNo, reason }); rowLog.push({ row: rowNo, kind, reason, key: null, amount: signedOf(), detail }) }
     if (!inv) { bad('missing invoice number'); continue }
-    if (!name) { bad('missing pharmacy name'); continue }
+    if (!name) { bad('missing chemist name'); continue }
     if (!date) { bad(`unreadable date "${clean(cell(r, 'txn_date'))}"`); continue }
     if (value === null) { bad(`unreadable value "${clean(rawVal)}"`); continue }
     if (date < periodStart || date > periodEnd) { outOfPeriod++; bad(`date ${date} is outside the statement period`, 'excluded'); continue }

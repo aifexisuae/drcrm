@@ -120,7 +120,7 @@ export function matchExact(idx: Index, rawName: string, rawTax: string | null, r
   if (nameHits.length > 1) {
     const byAddr = pickByAddress(idx, nameHits.map(id => ({ id, nameScore: 100 })), rawAddress, threshold)
     if (byAddr) return { status: 'matched', pharmacyId: byAddr.pharmacyId, method: 'fuzzy', confidence: byAddr.confidence }
-    return { status: 'exception', kind: 'conflict', suggestedPharmacyId: nameHits[0], confidence: null, detail: rawAddress ? 'This name matches more than one pharmacy and the address does not tell them apart' : 'This name matches more than one pharmacy' }
+    return { status: 'exception', kind: 'conflict', suggestedPharmacyId: nameHits[0], confidence: null, detail: rawAddress ? 'This name matches more than one chemist and the address does not tell them apart' : 'This name matches more than one chemist' }
   }
   return null
 }
@@ -133,7 +133,7 @@ export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null
   if (nameHits.length > 1) {
     const byAddr = pickByAddress(idx, nameHits.map(id => ({ id, nameScore: 100 })), rawAddress, threshold)
     if (byAddr) return { status: 'matched', pharmacyId: byAddr.pharmacyId, method: 'fuzzy', confidence: byAddr.confidence }
-    return { status: 'exception', kind: 'conflict', suggestedPharmacyId: nameHits[0], confidence: null, detail: rawAddress ? 'This name matches more than one pharmacy and the address does not tell them apart' : 'This name matches more than one pharmacy' }
+    return { status: 'exception', kind: 'conflict', suggestedPharmacyId: nameHits[0], confidence: null, detail: rawAddress ? 'This name matches more than one chemist and the address does not tell them apart' : 'This name matches more than one chemist' }
   }
 
   const ranked = idx.active.map(p => {
@@ -148,10 +148,10 @@ export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null
       const tied = ranked.filter(r => r.score >= best.score - 3).map(r => ({ id: r.id, nameScore: r.score }))
       const byAddr = pickByAddress(idx, tied, rawAddress, threshold)
       if (byAddr) return { status: 'matched', pharmacyId: byAddr.pharmacyId, method: 'fuzzy', confidence: byAddr.confidence }
-      return { status: 'exception', kind: 'low_confidence', suggestedPharmacyId: best.id, confidence: best.score, detail: 'Two pharmacies match about equally well' }
+      return { status: 'exception', kind: 'low_confidence', suggestedPharmacyId: best.id, confidence: best.score, detail: 'Two chemists match about equally well' }
     }
     return { status: 'matched', pharmacyId: best.id, method: 'fuzzy', confidence: best.score }
   }
   if (best && best.score >= 50) return { status: 'exception', kind: 'low_confidence', suggestedPharmacyId: best.id, confidence: best.score, detail: `Closest match scored ${best.score}, below the ${threshold} threshold` }
-  return { status: 'exception', kind: 'unmatched', suggestedPharmacyId: null, confidence: best?.score ?? null, detail: 'No pharmacy resembles this name' }
+  return { status: 'exception', kind: 'unmatched', suggestedPharmacyId: null, confidence: best?.score ?? null, detail: 'No chemist resembles this name' }
 }

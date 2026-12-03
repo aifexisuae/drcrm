@@ -32,7 +32,7 @@ export function blockerList(o: Outcome, b: Blockers): string[] {
   const out: string[] = []
   if (!o.ok) out.push(`Cannot be calculated: ${o.reason}`)
   if (b.open_exceptions > 0) out.push(`${b.open_exceptions} statement line(s) in the period are unresolved in the exception queue and are not counted.`)
-  if (b.unapproved_mappings > 0) out.push(`${b.unapproved_mappings} pharmacy mapping(s) for this doctor are waiting for approval.`)
+  if (b.unapproved_mappings > 0) out.push(`${b.unapproved_mappings} chemist mapping(s) for this doctor are waiting for approval.`)
   if (b.existing && b.existing.status !== 'void') out.push(`A settlement already exists for this period (${b.existing.status}).`)
   return out
 }

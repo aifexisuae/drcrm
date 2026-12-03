@@ -70,10 +70,10 @@ export async function waitingFor(ctx: OrgCtx): Promise<Card[]> {
     can(ctx, 'advances.approve') ? sb.from('advances').select('id', head).eq('org_id', org.id).eq('status', 'pending').neq('entered_by', user.id) : Promise.resolve({ count: 0 }),
     can(ctx, 'mappings.approve') ? sb.from('doctor_pharmacy_map').select('id', head).eq('org_id', org.id).eq('status', 'proposed') : Promise.resolve({ count: 0 }),
   ])
-  if ((ex.count ?? 0) > 0) cards.push({ title: `${ex.count} matching exception${ex.count === 1 ? '' : 's'} to resolve`, detail: 'Lines that could not be matched safely to a pharmacy', href: `/o/${slug}/exceptions`, action: 'Open exceptions', tone: 'amber' })
+  if ((ex.count ?? 0) > 0) cards.push({ title: `${ex.count} matching exception${ex.count === 1 ? '' : 's'} to resolve`, detail: 'Lines that could not be matched safely to a chemist', href: `/o/${slug}/exceptions`, action: 'Open exceptions', tone: 'amber' })
   if ((com.count ?? 0) > 0) cards.push({ title: `${com.count} commitment${com.count === 1 ? '' : 's'} to approve`, detail: 'Proposed by someone else', href: `/o/${slug}/commitments`, action: 'Open commitments', tone: 'blue' })
   if ((adv.count ?? 0) > 0) cards.push({ title: `${adv.count} advance${adv.count === 1 ? '' : 's'} to approve`, detail: 'Entered by someone else', href: `/o/${slug}/advances`, action: 'Open advances', tone: 'blue' })
-  if ((map.count ?? 0) > 0) cards.push({ title: `${map.count} doctor–pharmacy mapping${map.count === 1 ? '' : 's'} to approve`, detail: 'Proposed mappings', href: `/o/${slug}/pharmacies`, action: 'Open pharmacies', tone: 'blue' })
+  if ((map.count ?? 0) > 0) cards.push({ title: `${map.count} doctor–chemist mapping${map.count === 1 ? '' : 's'} to approve`, detail: 'Proposed mappings', href: `/o/${slug}/pharmacies`, action: 'Open chemists', tone: 'blue' })
   return cards.slice(0, 12)
 }
 
@@ -254,7 +254,7 @@ async function settlementContext(ctx: OrgCtx, id: string) {
   const facts = `SETTLEMENT for ${sf.doctor} (${doc?.code}), ${sf.periodFrom} to ${sf.periodTo}. Status: ${s.status} (${statusText(s.status)}). Currency ${cur}.
 Eligible business ${fmt(sf.eligible)}. Commitment v${sf.commitmentVersion}: ${sf.percentage}%. Entitlement ${fmt(sf.entitlement)}. Advances deducted ${fmt(sf.advances)}. Other deductions ${fmt(sf.other)}. Approved manual adjustments ${fmt(approvedAdj)}. Payable ${fmt(sf.payable)}.
 RULE v${sf.ruleVersion}: business base ${sf.ruleBase}${sf.ruleBase === 'net' ? (sf.creditNotesDeducted ? ', credit notes deducted' : ', credit notes not deducted') : ''}.
-BY PHARMACY: ${[...per].map(([pid, p]) => `${phs?.find(x => x.id === pid)?.registered_name ?? pid.slice(0, 8)}: invoiced ${fmt(p.gross)}, returns/credit notes ${fmt(p.returns)}, eligible ${fmt(p.eligible)}`).join('; ') || 'no lines'}
+BY CHEMIST: ${[...per].map(([pid, p]) => `${phs?.find(x => x.id === pid)?.registered_name ?? pid.slice(0, 8)}: invoiced ${fmt(p.gross)}, returns/credit notes ${fmt(p.returns)}, eligible ${fmt(p.eligible)}`).join('; ') || 'no lines'}
 ADVANCES DEDUCTED: ${(apps ?? []).map(a => { const v = advs?.find(x => x.id === a.advance_id); return `${fmt(n(a.amount))} (ref ${v?.reference}, paid ${v?.paid_on})` }).join('; ') || 'none'}
 MANUAL ADJUSTMENTS: ${(adjs ?? []).map(a => `${fmt(n(a.amount))} ${a.status}: ${a.reason}`).join('; ') || 'none'}
 VERIFICATION: ASM ${nameOf(team, doc?.asm_user_id)} ${asm?.decision ?? 'not yet'}${asm?.comment ? ` ("${clip(asm.comment, 120)}")` : ''}; MR ${nameOf(team, doc?.mr_user_id)} ${mr?.decision ?? 'not yet'}${mr?.comment ? ` ("${clip(mr.comment, 120)}")` : ''}.
@@ -324,7 +324,7 @@ export async function assist(ctx: OrgCtx, input: AssistInput): Promise<AssistRes
     ])
     if (!line) return { ok: false, text: '', cards: [], error: 'Statement line not found.' }
     const cands = rankCandidates(line.pharmacy_name_raw, line.pharmacy_tax_id_raw, phs ?? [], als ?? [], 3)
-    if (!cands.length) return { ok: true, text: 'No registered pharmacy looks close to this name. It may be a pharmacy that is not registered yet: add it under Pharmacies first, or exclude the line with a reason if it is not a pharmacy sale.', cards: [], candidates: [] }
+    if (!cands.length) return { ok: true, text: 'No registered chemist looks close to this name. It may be a chemist that is not registered yet: add it under Chemists first, or exclude the line with a reason if it is not a chemist sale.', cards: [], candidates: [] }
     const facts = `STATEMENT LINE: name "${line.pharmacy_name_raw}", tax ID ${line.pharmacy_tax_id_raw || 'none'}, invoice ${line.invoice_ref}, value ${money(line.value, cur)}.
 WHY IT WAS FLAGGED: ${ex.kind}. ${ex.detail ?? ''}
 CANDIDATES (ranked by code, similarity out of 100):\n${cands.map((c, i) => `${i + 1}. ${c.name} (${c.code}) score ${c.score}: ${c.why}`).join('\n')}`

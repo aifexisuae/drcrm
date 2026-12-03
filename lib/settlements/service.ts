@@ -39,7 +39,7 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   const maxPct = (pack?.config as { max_percentage?: number } | null)?.max_percentage ?? null
 
   const { data: maps } = await sb.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id,product_id,valid_from,valid_to').eq('org_id', org.id).eq('doctor_id', doc.id).eq('status', 'approved')
-  if (!maps?.length) throw new Error('This doctor has no approved pharmacy mapping. Approve mappings on the Pharmacies screen.')
+  if (!maps?.length) throw new Error('This doctor has no approved chemist mapping. Approve mappings on the Chemists screen.')
   const pharmacyIds = [...new Set(maps.map(m => m.pharmacy_id as string))]
 
   // Lines attributable to this doctor: matched, in period, pharmacy mapped on that day.
@@ -53,7 +53,7 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
     (a, b) => admin.from('statement_lines').select('id,pharmacy_id,product_id,doc_type,value,collected_value,txn_date,currency')
       .eq('org_id', org.id).eq('match_status', 'matched').in('pharmacy_id', ids).gte('txn_date', o.start).lte('txn_date', o.end).order('id').range(a, b)))).flat()
   const mapped = raw.filter(l => ownsLine(doc.id, l, allMaps))
-  if (mapped.length < raw.length) notes.push(`${raw.length - mapped.length} line(s) were left out because the pharmacy (or the product at that pharmacy) was not mapped to this doctor on the transaction date.`)
+  if (mapped.length < raw.length) notes.push(`${raw.length - mapped.length} line(s) were left out because the chemist (or the product at that chemist) was not mapped to this doctor on the transaction date.`)
 
   // A statement line can feed only one settlement.
   const taken = new Set<string>()
@@ -63,8 +63,8 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
     for (const t of (data ?? []) as { line_id: string }[]) taken.add(t.line_id)
   }
   const free = mapped.filter(l => !taken.has(l.id))
-  if (taken.size) notes.push(`${taken.size} line(s) already belong to another settlement (for example a pharmacy shared between doctors) and were skipped.`)
-  if (!free.length) throw new Error('No eligible business found: no matched statement lines for this doctor’s approved pharmacies in this period.')
+  if (taken.size) notes.push(`${taken.size} line(s) already belong to another settlement (for example a chemist shared between doctors) and were skipped.`)
+  if (!free.length) throw new Error('No eligible business found: no matched statement lines for this doctor’s approved chemists in this period.')
 
   const currencies = [...new Set(free.map(l => l.currency))]
   if (currencies.length > 1) throw new Error(`Statement lines are in more than one currency (${currencies.join(', ')}). Settlements need a single currency.`)

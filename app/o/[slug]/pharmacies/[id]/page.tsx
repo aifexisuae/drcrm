@@ -30,7 +30,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
   const docName = (did: string) => { const d = docs?.find(x => x.id === did); return d ? `${d.name} (${d.code})` : did.slice(0, 8) }
   return (
     <main>
-      <p className="sub"><Link href={`/o/${slug}/pharmacies`}>← All pharmacies</Link></p>
+      <p className="sub"><Link href={`/o/${slug}/pharmacies`}>← All chemists</Link></p>
       <h1>{ph.registered_name}</h1>
       <p className="sub">{ph.code}{ph.trading_name ? ` · trades as ${ph.trading_name}` : ''}{ph.address ? ` · ${ph.address}` : ''}{ph.city ? ` · ${ph.city}` : ''}{ph.tax_id ? ` · ${ph.tax_id_type ?? ''} ${ph.tax_id}` : ''}</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
@@ -108,7 +108,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
         </div>
         <div className="card r">
           <h2>Distributors</h2>
-          <p className="sub">Distributors who supply this pharmacy.</p>
+          <p className="sub">Distributors who supply this chemist.</p>
           {manage && (
             <form className="row" action={linkDistributor.bind(null, slug, id)}>
               <select className="fld" name="distributor_id" required defaultValue="" aria-label="Distributor">

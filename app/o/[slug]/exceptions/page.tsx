@@ -79,7 +79,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
                       {phs?.map(p => <option key={p.id} value={p.id}>{p.registered_name} ({p.code})</option>)}
                     </select>
                   </label>
-                  <label className="perm"><input type="checkbox" name="save_alias" defaultChecked /> <span>Remember “{l.pharmacy_name_raw}” as an alias for this pharmacy</span></label>
+                  <label className="perm"><input type="checkbox" name="save_alias" defaultChecked /> <span>Remember “{l.pharmacy_name_raw}” as an alias for this chemist</span></label>
                   <Submit className="btn pri">Assign chemist</Submit>
                 </form>
                 <form className="stack" action={excludeException.bind(null, slug)}>

@@ -37,7 +37,7 @@ const calc: ToolDef<Record<string, never>> = {
 
 const blockers: ToolDef<Record<string, never>> = {
   name: 'check_blockers', access: 'read', perm: PERM, args: z.object({}).strict(),
-  description: 'List what stands in the way of paying this period: statement lines still unresolved, pharmacy mappings awaiting approval, and any settlement that already exists for it.',
+  description: 'List what stands in the way of paying this period: statement lines still unresolved, chemist mappings awaiting approval, and any settlement that already exists for it.',
   run: async ctx => {
     const { s, d, user } = await scoped(ctx)
     const [o, b] = await Promise.all([d.build(ctx.orgId, user, s.doctorId, s.start, s.end), d.blockers(ctx.orgId, s.doctorId, s.start, s.end)])
