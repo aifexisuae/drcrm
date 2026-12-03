@@ -255,6 +255,22 @@ describe('every source row is accounted for', () => {
     expect(imp.rows).toBe(s.lines.n)
   })
 
+  it('batch, expiry, rate, scheme, free quantity and tax become real columns on the source row', async () => {
+    const f = await newFile()
+    const t = randomUUID().slice(0, 6)
+    const header = [...HEADER, 'Batch No', 'Expiry Date', 'Rate', 'Scheme %', 'Free Qty', 'CGST', 'SGST']
+    const data = [header,
+      [...row(`B1-${t}`, '1000'), 'B77', '31-10-2027', '100.00', '5', '1', '30', '30'],
+      row(`B2-${t}`, '500').concat(['', '', '', '', '', '', '']),
+    ]
+    const r = await extractFile(args(fakeAdmin(c), f, data, { source: 'manual', userId: U.admin, label: null }))
+    expect(r.ok).toBe(true)
+    const q = (await c.query('select row_no,batch_no,expiry_date::text,rate,scheme_pct,free_qty,tax_amount from statement_source_rows where file_id=$1 order by row_no', [f.id])).rows
+    expect(q[0]).toMatchObject({ row_no: 2, batch_no: 'B77', expiry_date: '2027-10-31' })
+    expect(Number(q[0].rate)).toBe(100); expect(Number(q[0].scheme_pct)).toBe(5); expect(Number(q[0].free_qty)).toBe(1); expect(Number(q[0].tax_amount)).toBe(60)
+    expect(q[1]).toMatchObject({ batch_no: null, expiry_date: null, rate: null, tax_amount: null })   // a row without them stays empty
+  })
+
   it('a row already imported from another file is a duplicate that names that file', async () => {
     const t = randomUUID().slice(0, 6)
     const f1 = await newFile()

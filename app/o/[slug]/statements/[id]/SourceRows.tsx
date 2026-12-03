@@ -21,7 +21,7 @@ export async function SourceRows({ ctx, id, slug, cur, sp }: { ctx: Awaited<Retu
   }
   const pick = OUTCOMES.includes(sp.rows as Outcome) ? (sp.rows as Outcome) : null
   const pg = Math.max(0, Number(sp.rp) || 0)
-  let q = ctx.sb.from('statement_source_rows').select('row_no,outcome,reason,classification,amount,detail').eq('file_id', id).order('row_no').range(pg * PAGE, pg * PAGE + PAGE - 1)
+  let q = ctx.sb.from('statement_source_rows').select('row_no,outcome,reason,classification,amount,detail,batch_no,expiry_date,rate,scheme_pct,free_qty,tax_amount').eq('file_id', id).order('row_no').range(pg * PAGE, pg * PAGE + PAGE - 1)
   if (pick) q = q.eq('outcome', pick)
   const { data: rows } = await q
   const shown = pick ? by.get(pick)?.rows ?? 0 : total
@@ -60,7 +60,7 @@ export async function SourceRows({ ctx, id, slug, cur, sp }: { ctx: Awaited<Retu
         {OUTCOMES.map(o => <span key={o}> · <Link href={href(o)}>{pick === o ? <b>{LABEL[o]}</b> : LABEL[o]}</Link></span>)}
       </p>
       <div className="scroll"><table>
-        <thead><tr><th className="num">Row</th><th>Outcome</th><th>Reference</th><th>Date</th><th>Chemist</th><th>Item</th><th className="num">Amount</th><th>Other columns</th><th>Why</th></tr></thead>
+        <thead><tr><th className="num">Row</th><th>Outcome</th><th>Reference</th><th>Date</th><th>Chemist</th><th>Item</th><th className="num">Amount</th><th>Batch</th><th>Expiry</th><th className="num">Rate</th><th className="num">Scheme %</th><th className="num">Free</th><th className="num">Tax</th><th>Other columns</th><th>Why</th></tr></thead>
         <tbody>{(rows ?? []).map(r => {
           const d = (r.detail ?? {}) as Record<string, string | null>
           return (
@@ -69,6 +69,9 @@ export async function SourceRows({ ctx, id, slug, cur, sp }: { ctx: Awaited<Retu
               <td><span className={CHIP[r.outcome as Outcome]}>{LABEL[r.outcome as Outcome]}</span>{r.classification && r.classification !== 'matched' ? <><br /><small>{r.classification}</small></> : null}</td>
               <td>{d.ref ?? ''}</td><td>{d.date ?? ''}</td><td>{chemistName(d.chemist)}</td><td>{d.item ?? ''}</td>
               <td className="num">{r.amount === null ? <i>unknown</i> : money(Number(r.amount), cur)}{r.amount === null && d.raw_amount ? <><br /><small>file says “{d.raw_amount}”</small></> : null}</td>
+              <td>{r.batch_no ?? ''}</td><td>{r.expiry_date ?? ''}</td>
+              <td className="num">{r.rate === null ? '' : Number(r.rate).toFixed(2)}</td><td className="num">{r.scheme_pct === null ? '' : Number(r.scheme_pct)}</td>
+              <td className="num">{r.free_qty === null ? '' : Number(r.free_qty)}</td><td className="num">{r.tax_amount === null ? '' : money(Number(r.tax_amount), cur)}</td>
               <td><small>{Object.entries(d).filter(([k, v]) => k.startsWith('col:') && v).map(([k, v]) => `${k.slice(4)}: ${v}`).join(' · ')}</small></td>
               <td><small>{r.reason ?? ''}</small></td>
             </tr>)

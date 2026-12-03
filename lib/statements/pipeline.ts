@@ -9,6 +9,7 @@ import { pdfToText, pdfToGrid, pdfToRuns } from '@/lib/statements/pdf-read'
 import { runProfile, validateProfile } from '@/lib/statements/layout'
 import { learnProfile } from '@/lib/statements/layout-ai'
 import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
+import { rowFields } from '@/lib/statements/rowfields'
 import { extractLines, type ColumnMap, type DateOrder, type RowDraft } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
@@ -436,6 +437,7 @@ async function buildSourceRows(o: {
     return {
       org_id: o.orgId, file_id: o.fileId, row_no: r.row, outcome, reason, classification, line_id: lineId,
       amount: r.amount, currency: o.currency, detail: r.detail,
+      ...rowFields(r.detail),
     }
   })
 }
