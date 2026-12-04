@@ -33,3 +33,35 @@ describe('suggested columns', () => {
     expect(f).toMatchObject({ Amount: 'value', Free: 'freeqty', Rate: 'rate', 'Sch%': 'scheme', 'Inv No': 'invoice' })
   })
 })
+
+import { looksLikeStockSale } from '../../lib/statements/invoice-detect'
+import { parseAiRows } from '../../lib/statements/pdf'
+import { verifyUnified, shapeOf, unifiedToCsv } from '../../lib/statements/unified'
+
+describe('stock and sale detection', () => {
+  it('recognises customer blocks with Sale / Free / Value columns', () => {
+    const t = 'Product Sale Free Value\nCustomer : A MEDICALS [Code: D1]\n X 1 0 10.00\n Customer Total : 10.00\nCustomer : B MEDICALS [Code: D2]\n Y 1 0 10.00\n Customer Total : 10.00'
+    expect(looksLikeStockSale(t)).toBe(true)
+    expect(looksLikeStockSale('Inv No Date Customer Amount\n' + lines(8))).toBe(false)
+  })
+})
+
+describe('one reading for every statement type', () => {
+  const src = 'Prabhu Medical SPD3953 02/11/2026 GLYCONEM-6 30gm 32 5 218.14 6,980.48\nKalon Skin Care Clinic NELOE GEL 100GM 40 5 4,252.00'
+  it('keeps rows that match the text, with or without an invoice number or product', () => {
+    const rows = parseAiRows('[{"chemist":"Prabhu Medical","product":"GLYCONEM-6 30gm","qty":32,"free_qty":5,"rate":218.14,"amount":6980.48,"invoice_ref":"SPD3953","date":"2026-11-02"},{"chemist":"Kalon Skin Care Clinic","product":"NELOE GEL 100GM","qty":40,"free_qty":5,"amount":4252},{"chemist":"Ghost","product":"X","qty":1,"amount":5}]') as never
+    const { ok, rejected } = verifyUnified(rows, src)
+    expect(ok.length).toBe(2); expect(rejected[0].why).toContain('Ghost')
+  })
+  it('works out the shape and fills a missing number and date', () => {
+    const inv = [{ chemist: 'A', amount: 100, invoice_ref: 'I1' }, { chemist: 'B', amount: 50, invoice_ref: 'I2' }]
+    expect(shapeOf(inv)).toBe('invoice')
+    expect(shapeOf([{ chemist: 'A', product: 'P', qty: 2 }])).toBe('product')
+    const none = [{ chemist: 'A', amount: 100 }]
+    expect(shapeOf(none)).toBe('amount_only')
+    const c = unifiedToCsv(none, 'amount_only', { periodEnd: '2026-11-30', key: 'ABC123' })
+    expect(c.kind).toBe('invoice'); expect(c.madeRefs).toBe(1); expect(c.datedByMonth).toBe(1)
+    expect(c.csv).toContain('ABC123-1,2026-11-30,A')
+    expect(unifiedToCsv([{ chemist: 'A', product: 'P', qty: 2 }], 'product', { periodEnd: '2026-11-30', key: 'K' }).kind).toBe('stock_sale')
+  })
+})

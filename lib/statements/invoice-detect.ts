@@ -11,3 +11,12 @@ export function looksLikeInvoiceRegister(text: string): boolean {
   if (!head) return false
   return lines.filter(l => DATE.test(l)).length >= 5
 }
+
+/** A product-wise stock-and-sale report: chemist headings, product lines with Sale / Free columns, customer totals, and no invoice listing. */
+export function looksLikeStockSale(text: string): boolean {
+  if (looksLikeInvoiceRegister(text)) return false
+  const lines = text.split(/\r?\n/)
+  const head = lines.some(l => /\bsale\b/i.test(l) && /\bfree\b/i.test(l) && /\b(value|amt|amount)\b/i.test(l))
+  const blocks = lines.filter(l => /^\s*(customer|chemist|party)\s*(total|:)/i.test(l)).length
+  return head && blocks >= 2
+}

@@ -15,7 +15,8 @@ import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
 import { AVENUES_PROFILE } from '@/lib/statements/avenues'
 import { cellRowsToCsv, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
-import { looksLikeInvoiceRegister } from '@/lib/statements/invoice-detect'
+import { UNIFIED_PROMPT, shapeOf, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
+import { looksLikeInvoiceRegister, looksLikeStockSale } from '@/lib/statements/invoice-detect'
 import { suggestDraft, testDraft } from '@/lib/statements/layout-form'
 import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
 import { collectUnknown, proposeAll, aliasesFor, describe } from '@/lib/statements/product-learn'
@@ -107,6 +108,11 @@ export async function readPdfFile(o: {
   if (file.kind === 'stock_sale' && !looksLikeRsm(text) && looksLikeInvoiceRegister(text)) {
     const { error: ke } = await db.from('statement_files').update({ kind: 'invoice', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
     if (!ke) { file.kind = 'invoice'; file.value_basis = 'ptr' }
+  }
+  // And the other way round: a product-wise stock-and-sale report uploaded as invoices is read as stock and sale (the type is worked out from the file, not asked).
+  if (file.kind === 'invoice' && !looksLikeInvoiceRegister(text) && looksLikeStockSale(text)) {
+    const { error: ke } = await db.from('statement_files').update({ kind: 'stock_sale', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+    if (!ke) { file.kind = 'stock_sale'; file.value_basis = 'ptr' }
   }
 
   const store = async (csvBody: string, note: string) => {
@@ -220,31 +226,38 @@ export async function readPdfFile(o: {
     }
   }
 
+  // 4. The AI reads the statement whatever its type: the same fields every time, each row checked against the PDF text, then the rows are put in the form the pipeline needs.
   const { chunks, truncated } = chunkText(text)
   const results = await mapPool(chunks, 3, c => runAI({
     orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true, deadline,
-    messages: [{ role: 'system', content: file.kind === 'stock_sale' ? SS_SYSTEM_PROMPT : SYSTEM_PROMPT }, { role: 'user', content: userPrompt(c) }],
+    messages: [{ role: 'system', content: UNIFIED_PROMPT }, { role: 'user', content: userPrompt(c) }],
   }))
   const failed = results.filter(r => !r.ok).length
   if (failed === results.length) {
     const why = results[0]?.trail.map(t => `${t.label}: ${t.outcome}${t.detail ? ' (' + t.detail + ')' : ''}`).join('; ') || 'no model configured'
     return { ok: false, error: 'No AI model could read the PDF. ' + why.slice(0, 250) }
   }
-  const proposed = results.flatMap(r => (r.ok ? parseAiRows(r.text ?? '') : []))
-  const stockPdf = file.kind === 'stock_sale'
-  const { ok, rejected } = stockPdf ? verifySsRows(proposed as unknown as SsAiRow[], text) : verifyRows(proposed, text)
-  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (proposed.length ? ` (The AI proposed ${proposed.length} row(s); ${rejected.length} were rejected, for example: ${rejected.slice(0, 2).map(x => x.why).join('; ') || 'none'}.)` : file.kind === 'stock_sale' ? ' (The AI returned no rows. This file is set to “Stock and sale”: if it lists invoices, upload it as “Invoices”.)' : ' (The AI returned no rows.)') + (autoWhy ? ` (Automatic column layout: ${autoWhy}.)` : '') + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
-  const csvBody = stockPdf ? ssRowsToCsv(ok as SsAiRow[]) : rowsToCsv(ok as ReturnType<typeof verifyRows>['ok'])
+  const proposed = results.flatMap(r => (r.ok ? (parseAiRows(r.text ?? '') as unknown as URow[]) : []))
+  const { ok, rejected } = verifyUnified(proposed, text)
+  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (proposed.length ? ` (The AI proposed ${proposed.length} row(s); ${rejected.length} were rejected, for example: ${rejected.slice(0, 2).map(x => x.why).join('; ') || 'none'}.)` : ' (The AI returned no rows.)') + (autoWhy ? ` (Automatic column layout: ${autoWhy}.)` : '') + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
+  const shape = shapeOf(ok)
+  const conv = unifiedToCsv(ok, shape, { periodEnd: String(file.period_end ?? ''), key: String(file.sha256 ?? '').slice(0, 6).toUpperCase() || 'ST' })
+  if (conv.kind !== file.kind) {
+    const { error: ke } = await db.from('statement_files').update({ kind: conv.kind, value_basis: conv.kind === 'invoice' ? 'ptr' : (file.value_basis ?? 'ptr') }).eq('id', file.id).eq('org_id', org.id)
+    if (!ke) { file.kind = conv.kind; if (conv.kind === 'invoice') file.value_basis = 'ptr' }
+  }
   const note = [
-    `Read from the PDF with AI: ${ok.length} row(s) kept.`,
+    `Read from the PDF with AI as ${shape === 'invoice' ? 'invoice lines' : shape === 'product' ? 'product lines per chemist' : 'chemist amounts'}: ${ok.length} row(s) kept.`,
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
+    conv.madeRefs ? `The statement prints no invoice number on ${conv.madeRefs} line(s), so a reference was made for each.` : '',
+    conv.datedByMonth ? `${conv.datedByMonth} line(s) carry no date, so the statement's last day was used.` : '',
     failed ? `${failed} part(s) of the PDF could not be read.` : '',
     truncated ? 'The PDF is long: only the first part was read.' : '',
     learnWhy ? `A layout could not be proved (${learnWhy}), so rows were read in parts by AI and are not proved.` : '',
     rsmWhy ? `The report layout was recognised but did not add up (${rsmWhy}), so the AI reader was used instead.` : '',
     'Compare the preview with the PDF before extracting.',
   ].filter(Boolean).join(' ')
-  const bad = await store(csvBody, note)
+  const bad = await store(conv.csv, note)
   if (bad) return { ok: false, error: bad }
   return { ok: true, method: 'ai', proved: false, rows: ok.length, note, message: 'PDF read. Check the rows below against the original, then extract.' }
 }
