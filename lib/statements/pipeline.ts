@@ -15,6 +15,8 @@ import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
 import { AVENUES_PROFILE } from '@/lib/statements/avenues'
 import { cellRowsToCsv, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
+import { looksLikeInvoiceRegister } from '@/lib/statements/invoice-detect'
+import { suggestDraft, testDraft } from '@/lib/statements/layout-form'
 import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
 import { collectUnknown, proposeAll, aliasesFor, describe } from '@/lib/statements/product-learn'
 import { buildProductIndex, SS_SYSTEM_PROMPT, extractStockSale, ssRowsToCsv, verifySsRows, type SsAiRow, type SsBasis, type SsMap } from '@/lib/statements/stocksale'
@@ -101,6 +103,12 @@ export async function readPdfFile(o: {
     if (!ke) { file.kind = 'stock_sale'; file.value_basis = 'ptr' }
   }
 
+  // The type chosen at upload may not fit: a report that lists invoices (Inv No / Date / Customer) is an invoice statement, whatever the form said. Read it as one.
+  if (file.kind === 'stock_sale' && !looksLikeRsm(text) && looksLikeInvoiceRegister(text)) {
+    const { error: ke } = await db.from('statement_files').update({ kind: 'invoice', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+    if (!ke) { file.kind = 'invoice'; file.value_basis = 'ptr' }
+  }
+
   const store = async (csvBody: string, note: string) => {
     const csvName = `${file.filename}.extracted.csv`
     const csvPath = `${org.id}/${String(file.sha256).slice(0, 16)}/${csvName.replace(/[^A-Za-z0-9._-]+/g, '_')}`
@@ -159,6 +167,24 @@ export async function readPdfFile(o: {
     }
   }
 
+  // An invoice report with a clear column-title row and a printed total: suggest the column layout from the PDF itself and use it only if it adds up to that total.
+  let autoWhy = ''
+  if (file.kind === 'invoice') {
+    const runs = await pdfToRuns(buf).catch(() => [] as Run[][])
+    const sd = runs.length ? suggestDraft(runs) : null
+    if (sd?.proved) {
+      const t = testDraft(runs, sd.draft, text)
+      if (t.ok) {
+        const r = t.result
+        const note = `Read directly from the PDF with an automatic column layout (no AI): ${r.rows.length} invoice line(s) for ${r.chemists || 'the'} chemist(s), value ${r.total.toFixed(2)}, which matches the total printed on the report. The layout is not saved: use “Set up the column layout” to keep it for this distributor. Compare the preview with the PDF before extracting.`
+        const bad = await store(cellRowsToCsv(r.rows, t.profile.valueField ?? 'value'), note)
+        if (bad) return { ok: false, error: bad }
+        return { ok: true, method: 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, value ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
+      }
+      autoWhy = t.reason
+    } else if (sd) autoWhy = 'the columns were found but the lines could not be added up to a printed total'
+  }
+
   let rsmWhy = ''
   if (file.kind === 'stock_sale' && looksLikeRsm(text)) {
     let r = parseRsmStockSale(text)
@@ -207,7 +233,7 @@ export async function readPdfFile(o: {
   const proposed = results.flatMap(r => (r.ok ? parseAiRows(r.text ?? '') : []))
   const stockPdf = file.kind === 'stock_sale'
   const { ok, rejected } = stockPdf ? verifySsRows(proposed as unknown as SsAiRow[], text) : verifyRows(proposed, text)
-  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
+  if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (proposed.length ? ` (The AI proposed ${proposed.length} row(s); ${rejected.length} were rejected, for example: ${rejected.slice(0, 2).map(x => x.why).join('; ') || 'none'}.)` : file.kind === 'stock_sale' ? ' (The AI returned no rows. This file is set to “Stock and sale”: if it lists invoices, upload it as “Invoices”.)' : ' (The AI returned no rows.)') + (autoWhy ? ` (Automatic column layout: ${autoWhy}.)` : '') + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
   const csvBody = stockPdf ? ssRowsToCsv(ok as SsAiRow[]) : rowsToCsv(ok as ReturnType<typeof verifyRows>['ok'])
   const note = [
     `Read from the PDF with AI: ${ok.length} row(s) kept.`,

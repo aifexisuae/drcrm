@@ -80,6 +80,13 @@ export function validateCellProfile(p: unknown): { ok: true; profile: CellProfil
   }
 }
 
+/** A total printed inside its label ("Net value of statement: 420,409.43" drawn as one piece of text): the number at the end. */
+export function amountIn(s: string): number | null {
+  if (!/[A-Za-z]/.test(s)) return parseAmount(s)
+  const m = /(-?\(?[\d,]+\.\d{1,2}\)?)\s*$/.exec(s.trim())
+  return m ? parseAmount(m[1]) : null
+}
+
 export function matchesProfile(text: string, p: CellProfile): boolean {
   try { return p.detect.every(d => compilePattern(d, 'detect').test(text)) } catch { return false }
 }
@@ -95,7 +102,7 @@ export function runCellProfile(pages: Run[][], p: CellProfile): CellResult {
   const sum = { value: 0, amount: 0 }, block = { value: 0, amount: 0 }
   let grand: Partial<Record<'value' | 'amount', number>> | null = null
   const printed = (cells: Run[], below: Run[], c: CellProfile['checks'][number]) =>
-    (c.below ? below : cells).filter(r => r.x >= c.from && r.x < c.to).map(r => parseAmount(r.s)).find(n => n !== null) ?? null
+    ((inBand: Run[]) => (/\bnet\b/i.test(inBand.map(r => r.s).join(' ')) ? [...inBand].reverse() : inBand).map(r => amountIn(r.s)).find(n => n !== null) ?? null)((c.below ? below : cells).filter(r => r.x >= c.from && r.x < c.to))
 
   for (const runs of pages) {
     const byY = new Map<number, Run[]>()
@@ -164,7 +171,7 @@ export function cellRowsToCsv(rows: CellRow[], field: 'value' | 'amount' = 'valu
 
 /** Suggests column bands from the report's column-title row, to pre-fill the mapping screen. Bands run from the title's left edge to the next title's. */
 export function suggestColumns(runs: Run[]): { y: number; titles: { text: string; x: number; field: CellField | null }[] } | null {
-  const hints: [CellField, RegExp][] = [['invoice', /^(invoice|inv\.?|bill|doc)\s*(no|number)?\.?$/i], ['date', /^(inv(oice)?\.?\s*)?date$/i], ['qty', /^qty\.?$|^quantity$/i], ['value', /(item|net|taxable)\s*(value|amt|amount)|^value$/i], ['amount', /^(total\s*)?amount$|^amt\.?$/i], ['code', /^(item\s*)?code$/i], ['product', /^(product|item)(\s*name)?$/i], ['batch', /^batch/i], ['expiry', /^exp/i], ['customer', /^(customer|party|chemist|pharmacy)(\s*name)?$/i], ['sr', /^(sr|s\.?\s*no)\.?$/i]]
+  const hints: [CellField, RegExp][] = [['invoice', /^(invoice|inv\.?|bill|doc|vch|voucher)\s*(no|number)?\.?$/i], ['date', /^((inv(oice)?|bill|vch|voucher|doc)\.?\s*)?date$/i], ['qty', /^qty\.?$|^quantity$/i], ['value', /(item|net|taxable)\s*(value|amt|amount)|^value$/i], ['amount', /^(total\s*|gross\s*|bill\s*)?(amount|value|amt)\.?\s*(\(.*\))?$/i], ['code', /^(item\s*)?code$/i], ['product', /^(product|item)(\s*name)?$/i], ['batch', /^batch/i], ['expiry', /^exp/i], ['customer', /^(customer|party|chemist|pharmacy|particulars)(\s*name)?(\s*\(.*\))?$/i], ['sr', /^(sr|s\.?\s*no)\.?$/i], ['freeqty', /^(free|bonus)(\s*(qty|quantity))?\.?$/i], ['rate', /^(rate|ptr|price)$/i], ['scheme', /^sch(eme)?\s*%?\.?$/i], ['packing', /^pack(ing)?$/i]]
   const byY = new Map<number, Run[]>()
   for (const r of runs) { const k = Math.round(r.y * 10) / 10; byY.set(k, [...(byY.get(k) ?? []), r]) }
   let best: { y: number; titles: { text: string; x: number; field: CellField | null }[]; hit: number } | null = null
@@ -173,5 +180,7 @@ export function suggestColumns(runs: Run[]): { y: number; titles: { text: string
     const hit = new Set(titles.map(t => t.field).filter(Boolean)).size
     if (hit >= 3 && (!best || hit > best.hit)) best = { y, titles, hit }
   }
+  // A report with a single money column (just "Amount") is read as the value: the layout needs a value column, and there is nothing else it could be.
+  if (best && !best.titles.some(t => t.field === 'value')) { const am = best.titles.filter(t => t.field === 'amount'); if (am.length === 1) am[0].field = 'value' }
   return best ? { y: best.y, titles: best.titles } : null
 }

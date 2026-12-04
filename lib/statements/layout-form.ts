@@ -1,6 +1,6 @@
 // The column-mapping screen's logic: suggest a cell layout for a PDF report, turn the form into a layout, and test it on the PDF.
 // Pure functions (no framework or database imports). A layout is only ever saved after it PROVES itself against the report's own totals.
-import { suggestColumns, runCellProfile, validateCellProfile, matchesProfile, type Run, type CellField, type CellProfile, type CellResult } from './cells'
+import { amountIn, suggestColumns, runCellProfile, validateCellProfile, matchesProfile, type Run, type CellField, type CellProfile, type CellResult } from './cells'
 import { parseAmount } from './layout'
 
 export const FIELD_LABEL: Record<CellField, string> = {
@@ -33,6 +33,9 @@ function rowsOf(pages: Run[][]): Row[] {
   })
   return out
 }
+/** The labels distributors give the last line of a statement. */
+const GRAND_SRC = '^(grand\\s*total|net\\s*value\\s*of\\s*statement|statement\\s*total|net\\s*total|month\\s*total|total\\s*sales)'
+const GRAND_RE = new RegExp(GRAND_SRC, 'i')
 const esc = (s: string) => s.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')
 
 /** The first rows of the first page with where each cell starts, so a person can see which column a number sits in. */
@@ -50,16 +53,17 @@ function build(pages: Run[][], titles: { text: string; x: number; field: CellFie
   const ofCol = (x: number) => [...money].sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0]?.field
   const head = rows.find(r => r.cells.length <= 4 && r.text.length >= 6 && !/\d{3,}/.test(r.text))
   const detect = [...new Set([head ? esc(head.text) : '', ...titles.map(t => t.text).filter(t => /[A-Za-z]{4}/.test(t) && t.length <= 24).slice(0, 2).map(esc)].filter(Boolean))]
-  const grandRow = rows.find(r => /^grand\s*total/i.test(r.text))
+  const grandRow = rows.find(r => GRAND_RE.test(r.text))
   const subRow = rows.find(r => /^total\s+of\b/i.test(r.text) || /^sub\s*-?\s*total/i.test(r.text))
   const subtotal = subRow ? (/^total\s+of\b/i.test(subRow.text) ? '^total\\s+of\\b' : '^sub\\s*-?\\s*total') : ''
   const checks: DraftCheck[] = []
   if (grandRow) {
     const next = rows.find(r => r.page === grandRow.page && r.y < grandRow.y && grandRow.y - r.y <= 2.5)
     for (const [src, below] of [[grandRow, false], [next, true]] as const) {
-      for (const c of src?.cells ?? []) {
+      // "Total sales: A  Total credit notes: B  Net: C": the lines add up to the net figure, the last number on the row.
+      for (const c of /\bnet\b/i.test(src?.text ?? '') ? [...(src?.cells ?? [])].reverse() : (src?.cells ?? [])) {
         const f = ofCol(c.x)
-        if ((f === 'value' || f === 'amount') && parseAmount(c.s) !== null && !checks.some(k => k.field === f)) checks.push({ field: f, from: Math.max(0, Math.round(c.x - 15)), to: Math.round(c.x + 60), below })
+        if ((f === 'value' || f === 'amount') && amountIn(c.s) !== null && !checks.some(k => k.field === f)) checks.push({ field: f, from: Math.max(0, Math.round(c.x - 15)), to: Math.round(c.x + 60), below })
       }
     }
   }
@@ -73,7 +77,7 @@ function build(pages: Run[][], titles: { text: string; x: number; field: CellFie
   }
   return {
     name: head ? head.text.slice(0, 70) : 'Statement layout', valueField: 'value', columns, chemistMode: hasCustomer ? 'column' : 'heading', chemistPattern, chemistMaxX,
-    subtotal, grand: grandRow ? '^grand\\s*total' : '', checks: checks.slice(0, 2), detect,
+    subtotal, grand: grandRow ? (/^grand\s*total/i.test(grandRow.text) ? '^grand\\s*total' : GRAND_SRC) : '', checks: checks.slice(0, 2), detect,
   }
 }
 
