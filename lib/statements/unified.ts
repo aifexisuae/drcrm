@@ -61,14 +61,14 @@ export function unifiedToCsv(rows: URow[], shape: Shape, ctx: { periodEnd: strin
     return { kind: 'stock_sale', madeRefs: 0, datedByMonth: 0, csv: [SS_HEADER.join(','), ...rows.map(r => [r.chemist, r.product, r.pack ?? '', r.qty ?? '', r.free_qty ?? ''].map(esc).join(','))].join('\r\n') + '\r\n' }
   }
   let madeRefs = 0, datedByMonth = 0, n = 0
-  const extras = [['Product Name', (r: URow) => r.product ?? ''], ['Free Qty', (r: URow) => r.free_qty ?? ''], ['Rate', (r: URow) => r.rate ?? '']] as const
+  const extras = [['Free Qty', (r: URow) => r.free_qty ?? ''], ['Rate', (r: URow) => r.rate ?? '']] as const
   const used = extras.filter(([, f]) => rows.some(r => text(f(r)) !== ''))
   const lines = rows.map(r => {
     n++
     let inv = text(r.invoice_ref); if (!inv) { inv = `${ctx.key}-${n}`; madeRefs++ }
     let date = text(r.date); if (!isoOk(date)) { date = ctx.periodEnd; datedByMonth++ }
     const amount = parseNumber(r.amount as string | number) ?? 0
-    return [inv, date, r.chemist, '', '', r.qty ?? '', amount, r.doc_type ?? '', r.collected ?? '', ...used.map(u => u[1](r))].map(esc).join(',')
+    return [inv, date, r.chemist, '', r.product ?? '', r.qty ?? '', amount, r.doc_type ?? '', r.collected ?? '', ...used.map(u => u[1](r))].map(esc).join(',')
   })
   return { kind: 'invoice', madeRefs, datedByMonth, csv: [[...HEADER, ...used.map(u => u[0])].join(','), ...lines].join('\r\n') + '\r\n' }
 }

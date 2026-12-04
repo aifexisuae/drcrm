@@ -62,6 +62,7 @@ describe('one reading for every statement type', () => {
     const c = unifiedToCsv(none, 'amount_only', { periodEnd: '2026-11-30', key: 'ABC123' })
     expect(c.kind).toBe('invoice'); expect(c.madeRefs).toBe(1); expect(c.datedByMonth).toBe(1)
     expect(c.csv).toContain('ABC123-1,2026-11-30,A')
+    expect(unifiedToCsv([{ chemist: 'A', product: 'P', qty: 2, amount: 10, invoice_ref: 'X' }], 'invoice', { periodEnd: '2026-11-30', key: 'K' }).csv).toContain('X,2026-11-30,A,,P,2,10')
     expect(unifiedToCsv([{ chemist: 'A', product: 'P', qty: 2 }], 'product', { periodEnd: '2026-11-30', key: 'K' }).kind).toBe('stock_sale')
   })
 })
