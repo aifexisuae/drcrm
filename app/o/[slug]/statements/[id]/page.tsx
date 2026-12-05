@@ -72,6 +72,12 @@ export default async function StatementDetail({ params, searchParams }: { params
     if (lids.length) { const { data: ex } = await ctx.sb.from('match_exceptions').select('line_id,suggested_pharmacy_id,confidence,kind').eq('org_id', ctx.org.id).in('line_id', lids); for (const x of ex ?? []) exOf[x.line_id] = { sug: x.suggested_pharmacy_id, conf: x.confidence === null ? null : Number(x.confidence), kind: x.kind } }
     const nameIds = [...new Set([...lines.map(x => x.pharmacy_id), ...Object.values(exOf).map(x => x.sug)].filter(Boolean))] as string[]
     if (nameIds.length) { const { data: ph } = await ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id).in('id', nameIds); for (const p of ph ?? []) phName[p.id] = p.registered_name }
+    // Stock-and-sale lines are totals per chemist and product, and the line keeps our product code. The product as printed is on the first source row of each line.
+    if (stock && lines.length) {
+      const { data: srs } = await ctx.sb.from('statement_source_rows').select('row_no,detail').eq('file_id', id).in('row_no', lines.map(x => x.line_no))
+      const byRow = new Map((srs ?? []).map(x => [x.row_no, (x.detail as { item?: string | null } | null)?.item ?? null]))
+      for (const l of lines) l.printed_product = byRow.get(l.line_no) ?? null
+    }
     // Invoice-style statements: the product on each line as printed, the product it is in our list, and the free quantity and rate read from the file.
     if (!stock && lines.length) {
       const [{ data: prs }, { data: srs }] = await Promise.all([
@@ -184,8 +190,8 @@ export default async function StatementDetail({ params, searchParams }: { params
                     <td>{l.line_no}</td>
                     <td>{chemistName(l.pharmacy_name_raw)}</td>
                     <td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close chemist' : '—'}</small>}</td>
-                    <td>{l.sku ?? <small>not on statement</small>}</td>
-                    <td>{prod ? <>{prod.name}{prod.pack ? ` · ${prod.pack}` : ''}<br /><small>{prod.code}</small></> : l.sku ? (stock ? <small>not matched</small> : <span className="chip amber">not in your list</span>) : <small>—</small>}</td>
+                    <td>{(stock ? l.printed_product : l.sku) ?? <small>not on statement</small>}</td>
+                    <td>{prod ? <>{prod.name}{prod.pack ? ` · ${prod.pack}` : ''}<br /><small>{prod.code}</small></> : (l.sku || l.printed_product) ? (stock ? <small>not matched</small> : <span className="chip amber">not in your list</span>) : <small>—</small>}</td>
                     <td className="num">{has(l.quantity) ? q : ''}</td>
                     <td className="num">{has(l.free_quantity) ? Number(l.free_quantity) : stock ? 0 : ''}</td>
                     <td className="num">{rate}</td>
