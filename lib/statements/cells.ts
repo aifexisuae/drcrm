@@ -145,7 +145,7 @@ export function runCellProfile(pages: Run[][], p: CellProfile): CellResult {
 }
 
 const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
-/** The standard invoice layout the rest of the pipeline reads, followed by every other column the report prints (only those that have values), so nothing in the PDF is lost.
+/** The standard invoice layout the rest of the pipeline reads (the item column holds the product code, or the product name when the report prints no code, so the Sales ledger can show it), followed by every other column the report prints (only those that have values), so nothing in the PDF is lost.
  *  The chemist code is appended to the name so look-alike chemists stay apart. */
 export function cellRowsToCsv(rows: CellRow[], field: 'value' | 'amount' = 'value'): string {
   const other = field === 'value' ? 'amount' : 'value'
@@ -166,7 +166,7 @@ export function cellRowsToCsv(rows: CellRow[], field: 'value' | 'amount' = 'valu
   }
   extras.unshift(['Line No', r => lineNo.get(r) ?? ''])
   const used = extras.filter(([, f]) => rows.some(r => f(r) !== ''))
-  return [[...HEADER, ...used.map(u => u[0])].join(','), ...rows.map(r => [r.invoice_ref, r.date, `${r.customer}${r.chemist_code ? ' ' + r.chemist_code : ''}`, '', r.code, r.qty, r[field].toFixed(2), '', '', ...used.map(u => u[1](r))].map(esc).join(','))].join('\r\n') + '\r\n'
+  return [[...HEADER, ...used.map(u => u[0])].join(','), ...rows.map(r => [r.invoice_ref, r.date, `${r.customer}${r.chemist_code ? ' ' + r.chemist_code : ''}`, '', r.code || r.product, r.qty, r[field].toFixed(2), '', '', ...used.map(u => u[1](r))].map(esc).join(','))].join('\r\n') + '\r\n'
 }
 
 /** Suggests column bands from the report's column-title row, to pre-fill the mapping screen. Bands run from the title's left edge to the next title's. */

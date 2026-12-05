@@ -73,3 +73,11 @@ describe('saved column map', () => {
     expect(mapFromSaved(['Inv No', 'Date'], { ss: { headers: { product: 'Product' } } } as never)).toEqual({})
   })
 })
+
+import { cellRowsToCsv } from '../../lib/statements/cells'
+describe('item column of a code-read statement', () => {
+  it('carries the product name when the report prints no product code', () => {
+    const row = { invoice_ref: 'I1', date: '2026-11-02', customer: 'Prabhu Medical', chemist_code: '', code: '', product: 'GLYCONEM-6 30gm', packing: '', batch: '', freeqty: '5', scheme: '', rate: '218.14', expiry: '', qty: '32', value: 6980.48, amount: 6980.48 } as never
+    expect(cellRowsToCsv([row], 'value').split('\n')[1]).toContain('Prabhu Medical,,GLYCONEM-6 30gm,32,6980.48')
+  })
+})
