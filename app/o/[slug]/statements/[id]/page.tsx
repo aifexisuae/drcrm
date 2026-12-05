@@ -169,7 +169,7 @@ export default async function StatementDetail({ params, searchParams }: { params
                   <tr key={l.id}>
                     <td>{l.line_no}</td>{stock && <><td>{l.sku}</td><td>{Number(l.quantity ?? 0)}</td><td>{Number(l.free_quantity ?? 0)}</td></>}
                     {stock && <td>{l.doc_type.replace('_', ' ')}</td>}<td>{chemistName(l.pharmacy_name_raw)}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close chemist' : '—'}</small>}</td>
-                    {stock && <td>{l.product_id && prodOf[l.product_id] ? <>{prodOf[l.product_id].code}<br /><small>{prodOf[l.product_id].name}{prodOf[l.product_id].pack ? ` · ${prodOf[l.product_id].pack}` : ''}</small></> : <small>not matched</small>}</td>}
+                    {stock && <td>{l.product_id && prodOf[l.product_id] ? <>{prodOf[l.product_id].name}{prodOf[l.product_id].pack ? ` · ${prodOf[l.product_id].pack}` : ''}<br /><small>{prodOf[l.product_id].code}</small></> : <small>not matched</small>}</td>}
                     {stock && (() => {
                       const q = Number(l.quantity ?? 0), ptrTotal = l.ptr_value === null || l.ptr_value === undefined ? null : Number(l.ptr_value)
                       if (file.value_basis !== 'statement') return <td><small>value taken from our price list ({String(file.value_basis).toUpperCase()}), so there is no printed price to compare</small></td>
@@ -180,7 +180,7 @@ export default async function StatementDetail({ params, searchParams }: { params
                     })()}
                     {!stock && <>
                       <td>{l.sku ?? <small>not on statement</small>}</td>
-                      <td>{prodOf[`inv:${l.id}`] ? <>{prodOf[`inv:${l.id}`].code}<br /><small>{prodOf[`inv:${l.id}`].name}{prodOf[`inv:${l.id}`].pack ? ` · ${prodOf[`inv:${l.id}`].pack}` : ''}</small></> : l.sku ? <span className="chip amber">not in your list</span> : <small>—</small>}</td>
+                      <td>{prodOf[`inv:${l.id}`] ? <>{prodOf[`inv:${l.id}`].name}{prodOf[`inv:${l.id}`].pack ? ` · ${prodOf[`inv:${l.id}`].pack}` : ''}<br /><small>{prodOf[`inv:${l.id}`].code}</small></> : l.sku ? <span className="chip amber">not in your list</span> : <small>—</small>}</td>
                       <td className="num">{l.quantity === null || l.quantity === undefined || l.quantity === '' ? '' : Number(l.quantity)}</td>
                       <td className="num">{l.free_quantity === null || l.free_quantity === undefined ? '' : Number(l.free_quantity)}</td>
                       <td className="num">{l.rate_printed === null || l.rate_printed === undefined ? '' : money(Number(l.rate_printed), cur)}</td>
