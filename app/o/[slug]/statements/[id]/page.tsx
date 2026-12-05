@@ -163,32 +163,36 @@ export default async function StatementDetail({ params, searchParams }: { params
           {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
           <div className="card scroll">
             <table>
-              <thead><tr><th>Row</th>{stock && <><th>Product</th><th>Sale qty</th><th>Free qty</th><th>Type</th></>}<th>Name on statement</th><th>Chemist (our master)</th>{stock && <th>Product (our master)</th>}{stock && <th>Price check</th>}{!stock && <><th>Product on statement</th><th>Product (our list)</th><th>Qty</th><th>Free</th><th>Rate</th></>}<th>Value</th><th>Match</th></tr></thead>
+              <thead><tr><th>Row</th><th>Name on statement</th><th>Chemist (our master)</th><th>Product on statement</th><th>Product (our list)</th><th className="num">Qty</th><th className="num">Free</th><th className="num">Rate</th><th>Value</th><th>Match</th></tr></thead>
               <tbody>
-                {lines.map(l => (
-                  <tr key={l.id}>
-                    <td>{l.line_no}</td>{stock && <><td>{l.sku}</td><td>{Number(l.quantity ?? 0)}</td><td>{Number(l.free_quantity ?? 0)}</td></>}
-                    {stock && <td>{l.doc_type.replace('_', ' ')}</td>}<td>{chemistName(l.pharmacy_name_raw)}</td><td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close chemist' : '—'}</small>}</td>
-                    {stock && <td>{l.product_id && prodOf[l.product_id] ? <>{prodOf[l.product_id].name}{prodOf[l.product_id].pack ? ` · ${prodOf[l.product_id].pack}` : ''}<br /><small>{prodOf[l.product_id].code}</small></> : <small>not matched</small>}</td>}
-                    {stock && (() => {
-                      const q = Number(l.quantity ?? 0), ptrTotal = l.ptr_value === null || l.ptr_value === undefined ? null : Number(l.ptr_value)
-                      if (file.value_basis !== 'statement') return <td><small>value taken from our price list ({String(file.value_basis).toUpperCase()}), so there is no printed price to compare</small></td>
-                      if (!q || !ptrTotal || Number(l.value) <= 0) return <td><small>can’t check</small></td>
+                {lines.map(l => {
+                  const prod = stock ? (l.product_id ? prodOf[l.product_id] : undefined) : prodOf[`inv:${l.id}`]
+                  const q = Number(l.quantity ?? 0), has = (v: unknown) => v !== null && v !== undefined && v !== ''
+                  // Stock-and-sale statements print no rate: it is the value over the quantity (our list price), with the check against our list price under it.
+                  let rate: React.ReactNode = ''
+                  if (stock) {
+                    const ptrTotal = has(l.ptr_value) ? Number(l.ptr_value) : null
+                    if (q && ptrTotal && Number(l.value) > 0) {
                       const unit = Number(l.value) / q, ptr = ptrTotal / q, d = Math.abs(unit - ptr) / ptr * 100
-                      const band = d <= 2 ? ['green', 'price strong'] : d <= 5 ? ['amber', 'acceptable'] : d <= 10 ? ['amber', 'review'] : ['red', 'exception']
-                      return <td><span className={`chip ${band[0]}`}>{band[1]}</span><br /><small>{money(unit, cur)} vs PTR {money(ptr, cur)} ({d.toFixed(1)}% off)</small></td>
-                    })()}
-                    {!stock && <>
-                      <td>{l.sku ?? <small>not on statement</small>}</td>
-                      <td>{prodOf[`inv:${l.id}`] ? <>{prodOf[`inv:${l.id}`].name}{prodOf[`inv:${l.id}`].pack ? ` · ${prodOf[`inv:${l.id}`].pack}` : ''}<br /><small>{prodOf[`inv:${l.id}`].code}</small></> : l.sku ? <span className="chip amber">not in your list</span> : <small>—</small>}</td>
-                      <td className="num">{l.quantity === null || l.quantity === undefined || l.quantity === '' ? '' : Number(l.quantity)}</td>
-                      <td className="num">{l.free_quantity === null || l.free_quantity === undefined ? '' : Number(l.free_quantity)}</td>
-                      <td className="num">{l.rate_printed === null || l.rate_printed === undefined ? '' : money(Number(l.rate_printed), cur)}</td>
-                    </>}
+                      rate = file.value_basis !== 'statement'
+                        ? <>{money(unit, cur)}<br /><small>list price</small></>
+                        : <>{money(unit, cur)}<br /><small>list {money(ptr, cur)} · {d.toFixed(1)}% off</small></>
+                    } else if (q && Number(l.value) > 0) rate = <>{money(Number(l.value) / q, cur)}</>
+                  } else if (has(l.rate_printed)) rate = money(Number(l.rate_printed), cur)
+                  return (
+                  <tr key={l.id}>
+                    <td>{l.line_no}</td>
+                    <td>{chemistName(l.pharmacy_name_raw)}</td>
+                    <td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close chemist' : '—'}</small>}</td>
+                    <td>{l.sku ?? <small>not on statement</small>}</td>
+                    <td>{prod ? <>{prod.name}{prod.pack ? ` · ${prod.pack}` : ''}<br /><small>{prod.code}</small></> : l.sku ? (stock ? <small>not matched</small> : <span className="chip amber">not in your list</span>) : <small>—</small>}</td>
+                    <td className="num">{has(l.quantity) ? q : ''}</td>
+                    <td className="num">{has(l.free_quantity) ? Number(l.free_quantity) : stock ? 0 : ''}</td>
+                    <td className="num">{rate}</td>
                     <td>{money(l.value, cur)}</td>
                     <td><span className={mchip(l.match_status)}>{l.match_status}</span>{l.match_method ? <><br /><small>{l.match_method === 'alias' && l.pharmacy_id && phName[l.pharmacy_id] && normHeader(l.pharmacy_name_raw) === normHeader(phName[l.pharmacy_id]) ? 'exact name' : `${l.match_method}${l.match_confidence ? ` ${Number(l.match_confidence)}%` : ''}`}</small></> : null}</td>
                   </tr>
-                ))}
+                  )})}
               </tbody>
             </table>
             {(file.row_count ?? 0) > lines.length && <p className="sub" style={{ marginTop: 12 }}>Showing the first {lines.length} of {file.row_count} lines.</p>}
