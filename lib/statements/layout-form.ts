@@ -109,12 +109,32 @@ export function suggestDraft(pages: Run[][]): { draft: Draft; proved: boolean } 
   if (!sc) return null
   const titles = [...sc.titles].sort((a, b) => a.x - b.x)
   let first: Draft = build(pages, titles, 30, rows)
-  for (let slack = 0; slack <= 90; slack += 6) {
+  // Several column widths can add up to the printed total, because the total only depends on the value column. Among those, take the one where every number lands
+  // cleanly in its own column (right-aligned numbers start left of their short titles, so a too-tight column hands a number to its neighbour).
+  const proving: { d: Draft; score: number }[] = []
+  for (let slack = 0; slack <= 90; slack += 3) {
     const d = build(pages, titles, slack, rows)
     if (slack === 30) first = d
-    if (testDraft(pages, d).ok) return { draft: d, proved: true }
+    if (testDraft(pages, d).ok) proving.push({ d, score: cleanScore(rows, d) })
+  }
+  if (proving.length) {
+    const best = Math.max(...proving.map(x => x.score))
+    const top = proving.filter(x => x.score === best)
+    return { draft: top[Math.floor(top.length / 2)].d, proved: true }
   }
   return { draft: first, proved: false }
+}
+
+const NUMERIC_FIELDS = new Set(['qty', 'freeqty', 'rate', 'scheme', 'value', 'amount'])
+/** How many rows have at most one printed item in each numeric column: a count of rows read cleanly with this column layout. */
+function cleanScore(rows: Row[], d: Draft): number {
+  const cols = d.columns.filter(c => c.field && NUMERIC_FIELDS.has(c.field))
+  let n = 0
+  for (const r of rows) {
+    if (r.cells.length < cols.length) continue
+    if (cols.every(c => r.cells.filter(x => x.x >= c.from && x.x < c.to).length <= 1)) n++
+  }
+  return n
 }
 
 const num = (v: string | undefined, dflt = 0) => { const n = Number(v); return isFinite(n) && v !== undefined && v !== '' ? n : dflt }
