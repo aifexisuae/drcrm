@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { chemistName, day, money } from '@/lib/format'
 import { kindOf, readTable } from '@/lib/statements/read'
 import { FIELD_LABEL, REQUIRED, autoMap, detectHeaderRow, mapFromSaved, missingRequired, type ColumnMap, type Field, type SavedMap } from '@/lib/statements/parse'
+import { buildProductIndex } from '@/lib/statements/stocksale'
 import { SS_LABEL, ssRequired, autoMapSs, detectSsHeader, missingSs, type SsField, type SsMap } from '@/lib/statements/stocksale'
 import { normHeader } from '@/lib/statements/parse'
 import { extractStatement, downloadOriginal, convertPdf, clearExtraction, deleteStatement, retryStatement } from '../actions'
@@ -71,6 +72,24 @@ export default async function StatementDetail({ params, searchParams }: { params
     if (lids.length) { const { data: ex } = await ctx.sb.from('match_exceptions').select('line_id,suggested_pharmacy_id,confidence,kind').eq('org_id', ctx.org.id).in('line_id', lids); for (const x of ex ?? []) exOf[x.line_id] = { sug: x.suggested_pharmacy_id, conf: x.confidence === null ? null : Number(x.confidence), kind: x.kind } }
     const nameIds = [...new Set([...lines.map(x => x.pharmacy_id), ...Object.values(exOf).map(x => x.sug)].filter(Boolean))] as string[]
     if (nameIds.length) { const { data: ph } = await ctx.sb.from('pharmacies').select('id,registered_name').eq('org_id', ctx.org.id).in('id', nameIds); for (const p of ph ?? []) phName[p.id] = p.registered_name }
+    // Invoice-style statements: the product on each line as printed, the product it is in our list, and the free quantity and rate read from the file.
+    if (!stock && lines.length) {
+      const [{ data: prs }, { data: srs }] = await Promise.all([
+        ctx.sb.from('products').select('id,code,name,pack').eq('org_id', ctx.org.id).limit(5000),
+        ctx.sb.from('statement_source_rows').select('row_no,rate,free_qty').eq('file_id', id).in('row_no', lines.map(x => x.line_no)),
+      ])
+      const pidx = buildProductIndex((prs ?? []).map(x => ({ id: x.id, code: x.code, name: x.name, pack: x.pack, aliases: [] as string[] })))
+      const byCode = new Map((prs ?? []).map(x => [String(x.code).toLowerCase(), x]))
+      const byId = new Map((prs ?? []).map(x => [x.id, x]))
+      const sr = new Map((srs ?? []).map(x => [x.row_no, x]))
+      for (const l of lines) {
+        const hit = l.sku ? (pidx.find(String(l.sku)) ?? byCode.get(String(l.sku).toLowerCase())?.id ?? null) : null
+        const pr = hit ? byId.get(hit) : null
+        if (pr) prodOf[`inv:${l.id}`] = { code: pr.code, name: pr.name, pack: pr.pack }
+        const r = sr.get(l.line_no)
+        if (r) { l.free_quantity = l.free_quantity ?? r.free_qty; l.rate_printed = r.rate }
+      }
+    }
     totals.matched = led.commissionable.lines + led.no_doctor.lines
     totals.floating = led.floating.lines
     totals.value = CATEGORIES_VALUE(led)
@@ -144,7 +163,7 @@ export default async function StatementDetail({ params, searchParams }: { params
           {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
           <div className="card scroll">
             <table>
-              <thead><tr><th>Row</th><th>{stock ? 'Product' : 'Invoice'}</th>{stock ? <><th>Sale qty</th><th>Free qty</th></> : <th>Date</th>}<th>Type</th><th>Name on statement</th><th>Chemist (our master)</th>{stock && <th>Product (our master)</th>}{stock && <th>Price check</th>}<th>Value</th><th>Match</th></tr></thead>
+              <thead><tr><th>Row</th><th>{stock ? 'Product' : 'Invoice'}</th>{stock ? <><th>Sale qty</th><th>Free qty</th></> : <th>Date</th>}<th>Type</th><th>Name on statement</th><th>Chemist (our master)</th>{stock && <th>Product (our master)</th>}{stock && <th>Price check</th>}{!stock && <><th>Product on statement</th><th>Product (our list)</th><th>Qty</th><th>Free</th><th>Rate</th></>}<th>Value</th><th>Match</th></tr></thead>
               <tbody>
                 {lines.map(l => (
                   <tr key={l.id}>
@@ -159,8 +178,15 @@ export default async function StatementDetail({ params, searchParams }: { params
                       const band = d <= 2 ? ['green', 'price strong'] : d <= 5 ? ['amber', 'acceptable'] : d <= 10 ? ['amber', 'review'] : ['red', 'exception']
                       return <td><span className={`chip ${band[0]}`}>{band[1]}</span><br /><small>{money(unit, cur)} vs PTR {money(ptr, cur)} ({d.toFixed(1)}% off)</small></td>
                     })()}
+                    {!stock && <>
+                      <td>{l.sku ?? <small>not on statement</small>}</td>
+                      <td>{prodOf[`inv:${l.id}`] ? <>{prodOf[`inv:${l.id}`].code}<br /><small>{prodOf[`inv:${l.id}`].name}{prodOf[`inv:${l.id}`].pack ? ` · ${prodOf[`inv:${l.id}`].pack}` : ''}</small></> : l.sku ? <span className="chip amber">not in your list</span> : <small>—</small>}</td>
+                      <td className="num">{l.quantity === null || l.quantity === undefined || l.quantity === '' ? '' : Number(l.quantity)}</td>
+                      <td className="num">{l.free_quantity === null || l.free_quantity === undefined ? '' : Number(l.free_quantity)}</td>
+                      <td className="num">{l.rate_printed === null || l.rate_printed === undefined ? '' : money(Number(l.rate_printed), cur)}</td>
+                    </>}
                     <td>{money(l.value, cur)}</td>
-                    <td><span className={mchip(l.match_status)}>{l.match_status}</span>{l.match_method ? <><br /><small>{l.match_method}{l.match_confidence ? ` ${Number(l.match_confidence)}%` : ''}</small></> : null}</td>
+                    <td><span className={mchip(l.match_status)}>{l.match_status}</span>{l.match_method ? <><br /><small>{l.match_method === 'alias' && l.pharmacy_id && phName[l.pharmacy_id] && normHeader(l.pharmacy_name_raw) === normHeader(phName[l.pharmacy_id]) ? 'exact name' : `${l.match_method}${l.match_confidence ? ` ${Number(l.match_confidence)}%` : ''}`}</small></> : null}</td>
                   </tr>
                 ))}
               </tbody>
