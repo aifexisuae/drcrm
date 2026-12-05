@@ -78,3 +78,18 @@ describe('Avenues Area Wise Sales Report', () => {
     expect(ex.lines.reduce((a, l) => a + l.value, 0)).toBeCloseTo(518084.52, 1)
   }, 120000)
 })
+
+describe('every line keeps the same fields', () => {
+  it('invoice lines carry the printed product, free quantity and rate', () => {
+    const r = parseAvenues([good]); if (!r.ok) throw new Error()
+    const csv = avenuesToCsv(r.rows).split('\r\n')
+    const h = csv[0].split(','), m = autoMap(h)
+    const rows = csv.filter(Boolean).map(l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
+    const ex = extractLines({ rows, headerIdx: 0, map: m, dateOrder: 'ymd', distributorId: 'd', periodStart: '2026-10-01', periodEnd: '2026-10-31' })
+    expect(ex.lines[0].rate).toBe(48); expect(ex.lines[0].free_quantity).toBe(0); expect(ex.lines[0].product_raw).toBe('PROD103')
+  })
+  it('stock-and-sale rate is the value over the quantity, empty when there is none', async () => {
+    const { unitRate } = await import('../../lib/statements/stocksale')
+    expect(unitRate(6, 2372.58)).toBe(395.43); expect(unitRate(0, 10)).toBeNull(); expect(unitRate(-4, -10)).toBeNull(); expect(unitRate(3, null)).toBeNull()
+  })
+})

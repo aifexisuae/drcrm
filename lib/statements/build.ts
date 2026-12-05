@@ -19,6 +19,7 @@ export function buildRows(opts: {
       invoice_ref: l.invoice_ref, line_ref: l.line_ref, txn_date: l.txn_date, pharmacy_name_raw: l.pharmacy_name_raw,
       pharmacy_tax_id_raw: l.pharmacy_tax_id_raw, sku: l.sku, quantity: l.quantity, value: l.value, currency,
       collected_value: l.collected_value, dedupe_key: l.dedupe_key,
+      product_raw: l.product_raw ?? null, rate: l.rate ?? null, free_quantity: l.free_quantity ?? null,
       ...('product_id' in l ? { product_id: l.product_id, free_quantity: l.free_quantity, ptr_value: l.ptr_value, nrv_value: l.nrv_value } : {}),
       pharmacy_id: m.status === 'matched' ? m.pharmacyId : null,
       match_method: m.status === 'matched' ? m.method : null,

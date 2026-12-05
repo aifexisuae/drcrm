@@ -9,7 +9,7 @@ export const maxDuration = 60
 const PAGE = 50
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-type Row = { id: string; txn_date: string; distributor_id: string; pharmacy_id: string | null; pharmacy_name_raw: string; sku: string | null; product_id: string | null; quantity: string | null; value: string; doc_type: string; category: Category }
+type Row = { id: string; txn_date: string; distributor_id: string; pharmacy_id: string | null; pharmacy_name_raw: string; sku: string | null; product_id: string | null; quantity: string | null; free_quantity?: string | null; rate?: string | null; product_raw?: string | null; value: string; doc_type: string; category: Category }
 type F = { slug: string; org: string; cur: string; month: string; dist: string; file: string; cat: Category | ''; q: string; page: number; from: string | null; to: string | null }
 
 const linkOf = (f: F, over: Record<string, string>) => {
@@ -86,14 +86,21 @@ async function Summary({ ctx, f }: { ctx: OrgCtx; f: F }) {
 }
 
 async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string; name: string }[] }) {
-  let qb = ctx.sb.from('sales_ledger').select('id,txn_date,distributor_id,pharmacy_id,pharmacy_name_raw,sku,product_id,quantity,value,doc_type,category', { count: 'exact' }).eq('org_id', f.org)
-  if (f.from && f.to) qb = qb.gte('txn_date', f.from).lte('txn_date', f.to)
-  if (f.dist) qb = qb.eq('distributor_id', f.dist)
-  if (f.file) qb = qb.eq('file_id', f.file)
-  if (f.cat) qb = qb.eq('category', f.cat)
-  if (f.q) qb = qb.ilike('pharmacy_name_raw', `%${f.q.replace(/[%_,()]/g, ' ')}%`)
-  const { data: rows, count } = await qb.order('txn_date', { ascending: false }).order('id').range((f.page - 1) * PAGE, f.page * PAGE - 1)
-  const list = (rows ?? []) as Row[]
+  // The free quantity, rate and printed product come from migration 44; until it is run the page reads without them.
+  const query = (cols: string) => {
+    let qb = ctx.sb.from('sales_ledger').select(cols, { count: 'exact' }).eq('org_id', f.org)
+    if (f.from && f.to) qb = qb.gte('txn_date', f.from).lte('txn_date', f.to)
+    if (f.dist) qb = qb.eq('distributor_id', f.dist)
+    if (f.file) qb = qb.eq('file_id', f.file)
+    if (f.cat) qb = qb.eq('category', f.cat)
+    if (f.q) qb = qb.ilike('pharmacy_name_raw', `%${f.q.replace(/[%_,()]/g, ' ')}%`)
+    return qb.order('txn_date', { ascending: false }).order('id').range((f.page - 1) * PAGE, f.page * PAGE - 1)
+  }
+  const BASE = 'id,txn_date,distributor_id,pharmacy_id,pharmacy_name_raw,sku,product_id,quantity,value,doc_type,category'
+  let res = await query(`${BASE},free_quantity,rate,product_raw`)
+  if (res.error) res = await query(BASE)
+  const { data: rows, count } = res
+  const list = (rows ?? []) as unknown as Row[]
 
   // Names for this page only: our chemist, our product, and the doctors linked to the chemist.
   const phIds = [...new Set(list.map(r => r.pharmacy_id).filter(Boolean))] as string[]
@@ -106,7 +113,7 @@ async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string
   const docIds = [...new Set((maps ?? []).map(m => m.doctor_id))]
   const { data: docs } = docIds.length ? await ctx.sb.from('doctors').select('id,name').eq('org_id', f.org).in('id', docIds) : { data: [] as { id: string; name: string }[] }
   const phName = new Map((phs ?? []).map(p => [p.id, p.registered_name]))
-  const prName = new Map((prs ?? []).map(p => [p.id, `${p.code} · ${p.name}`]))
+  const prName = new Map((prs ?? []).map(p => [p.id, { code: p.code, name: p.name }]))
   const dn = (id: string) => dists.find(d => d.id === id)?.name ?? ''
   const docOf = (ph: string | null) => ph ? (maps ?? []).filter(m => m.pharmacy_id === ph).map(m => (docs ?? []).find(d => d.id === m.doctor_id)?.name).filter(Boolean).join(', ') : ''
   const pages = Math.max(1, Math.ceil((count ?? 0) / PAGE))
@@ -115,7 +122,7 @@ async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string
     <div className="card scroll">
       {list.length === 0 ? <div className="empty">No sales match these filters yet. Sales appear here when a statement is extracted.</div> : (
         <table>
-          <thead><tr><th>Date</th><th>Distributor</th><th>Chemist</th><th>Product</th><th>Qty</th><th>Value</th><th>Category</th><th>Doctor / what is missing</th></tr></thead>
+          <thead><tr><th>Date</th><th>Distributor</th><th>Chemist</th><th>Product on statement</th><th>Product (our list)</th><th className="num">Qty</th><th className="num">Free</th><th className="num">Rate</th><th>Value</th><th>Category</th><th>Doctor / what is missing</th></tr></thead>
           <tbody>
             {list.map(r => {
               const c = catOf(r.category)
@@ -125,8 +132,11 @@ async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string
                   <td>{day(r.txn_date)}</td>
                   <td>{dn(r.distributor_id)}</td>
                   <td>{chemistName(r.pharmacy_id ? phName.get(r.pharmacy_id) ?? r.pharmacy_name_raw : r.pharmacy_name_raw)}{r.pharmacy_id && chemistName(phName.get(r.pharmacy_id)) !== chemistName(r.pharmacy_name_raw) ? <><br /><small>on statement: {chemistName(r.pharmacy_name_raw)}</small></> : null}</td>
-                  <td>{r.product_id ? prName.get(r.product_id) ?? r.sku : r.sku ?? '—'}</td>
-                  <td>{r.quantity === null ? '—' : Number(r.quantity)}</td>
+                  <td>{r.product_raw ?? (r.product_id ? '—' : r.sku) ?? '—'}</td>
+                  <td>{r.product_id && prName.get(r.product_id) ? <>{prName.get(r.product_id)!.name}<br /><small>{prName.get(r.product_id)!.code}</small></> : r.sku && !r.product_id ? <small>not in your list</small> : '—'}</td>
+                  <td className="num">{r.quantity === null ? '—' : Number(r.quantity)}</td>
+                  <td className="num">{r.free_quantity === null || r.free_quantity === undefined ? '' : Number(r.free_quantity)}</td>
+                  <td className="num">{r.rate === null || r.rate === undefined ? '' : money(r.rate, f.cur)}</td>
                   <td>{money(r.value, f.cur)}{r.doc_type !== 'invoice' ? <><br /><small>{r.doc_type.replace('_', ' ')}</small></> : null}</td>
                   <td><span className={`cat-pill ${c?.cls}`}>{c?.letter} · {c?.label}</span></td>
                   <td>{r.category === 'commissionable' ? (doc || 'doctor linked') : r.category === 'no_doctor' ? <small>Link a doctor to this chemist</small> : r.category === 'no_product' ? <small>Add this product to the product list, then extract the statement again</small> : <small>Add this chemist to the chemist master</small>}</td>

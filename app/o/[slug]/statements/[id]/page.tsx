@@ -60,12 +60,17 @@ export default async function StatementDetail({ params, searchParams }: { params
   if (extracted) {
     // The line preview, the category totals and the few lines still waiting for a person, all at once. No whole-table reads: only what this screen shows.
     const [{ data: l }, led, { data: open }] = await Promise.all([
-      ctx.sb.from('statement_lines').select('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value').eq('file_id', id).order('line_no').limit(300),
+      // product_raw and rate come from migration 44; until it is run the lines are read without them.
+      (async () => {
+        const q = (cols: string) => ctx.sb.from('statement_lines').select(cols).eq('file_id', id).order('line_no').limit(300)
+        const r = await q('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value,product_raw,rate')
+        return r.error ? q('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value') : r
+      })(),
       salesTotals(ctx.sb, { org: ctx.org.id, file: id }),
       ctx.sb.from('statement_lines').select('match_status,value').eq('file_id', id).not('match_status', 'in', '(matched,floating,no_product)').limit(50000),
     ])
     ledger = led
-    lines = l ?? []
+    lines = (l ?? []) as unknown as Record<string, any>[]
     const pids = [...new Set(lines.map(x => x.product_id).filter(Boolean))] as string[]
     if (pids.length) { const { data: pr } = await ctx.sb.from('products').select('id,code,name,pack').eq('org_id', ctx.org.id).in('id', pids); for (const x of pr ?? []) prodOf[x.id] = { code: x.code, name: x.name, pack: x.pack } }
     const lids = lines.map(x => x.id)
@@ -176,7 +181,9 @@ export default async function StatementDetail({ params, searchParams }: { params
                   const q = Number(l.quantity ?? 0), has = (v: unknown) => v !== null && v !== undefined && v !== ''
                   // Stock-and-sale statements print no rate: it is the value over the quantity (our list price), with the check against our list price under it.
                   let rate: React.ReactNode = ''
-                  if (stock) {
+                  if (has(l.rate)) {
+                    rate = <>{money(Number(l.rate), cur)}{stock && file.value_basis !== 'statement' ? <><br /><small>list price</small></> : null}</>
+                  } else if (stock) {
                     const ptrTotal = has(l.ptr_value) ? Number(l.ptr_value) : null
                     if (q && ptrTotal && Number(l.value) > 0) {
                       const unit = Number(l.value) / q, ptr = ptrTotal / q, d = Math.abs(unit - ptr) / ptr * 100
@@ -190,7 +197,7 @@ export default async function StatementDetail({ params, searchParams }: { params
                     <td>{l.line_no}</td>
                     <td>{chemistName(l.pharmacy_name_raw)}</td>
                     <td>{l.pharmacy_id ? phName[l.pharmacy_id] ?? '—' : exOf[l.id]?.sug && phName[exOf[l.id].sug as string] ? <><small>suggested</small><br /><i>{phName[exOf[l.id].sug as string]}</i>{exOf[l.id].conf !== null ? <small> · {Math.round(exOf[l.id].conf as number)}%</small> : null}</> : <small>{exOf[l.id] ? 'no close chemist' : '—'}</small>}</td>
-                    <td>{(stock ? l.printed_product : l.sku) ?? <small>not on statement</small>}</td>
+                    <td>{l.product_raw ?? (stock ? l.printed_product : l.sku) ?? <small>not on statement</small>}</td>
                     <td>{prod ? <>{prod.name}{prod.pack ? ` · ${prod.pack}` : ''}<br /><small>{prod.code}</small></> : (l.sku || l.printed_product) ? (stock ? <small>not matched</small> : <span className="chip amber">not in your list</span>) : <small>—</small>}</td>
                     <td className="num">{has(l.quantity) ? q : ''}</td>
                     <td className="num">{has(l.free_quantity) ? Number(l.free_quantity) : stock ? 0 : ''}</td>

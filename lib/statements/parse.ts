@@ -1,3 +1,4 @@
+import { rowFields } from './rowfields'
 // Pure parsing helpers for distributor statements. No framework or database imports, so they can be unit tested.
 
 export type Field =
@@ -162,6 +163,8 @@ export type ExtractedLine = {
   pharmacy_name_raw: string; pharmacy_tax_id_raw: string | null; pharmacy_address_raw: string | null; sku: string | null; quantity: number | null
   /** Invoices are positive. Credit notes, returns and cancellations are stored negative so totals net correctly. */
   value: number; collected_value: number | null; dedupe_key: string
+  /** The product as printed, and the free quantity and rate read from the row (when the file has them). */
+  product_raw?: string | null; free_quantity?: number | null; rate?: number | null
 }
 export type RowIssue = { row: number; reason: string }
 /**
@@ -217,6 +220,7 @@ export function extractLines(opts: {
     const key = `${distributorId}|${inv.toUpperCase()}|${line_ref.toUpperCase()}|${doc_type}`
     const prior = seen.get(key)
     const col = parseNumber(cell(r, 'collected_value'))
+    const rf = rowFields(detail)
     if (prior !== undefined) {
       duplicates.push({ row: rowNo, key, same: prior.v === signed })
       rowLog.push({ row: rowNo, kind: 'duplicate', reason: `Repeats row ${prior.row} of this file (${prior.v === signed ? 'same value' : 'different value; the first one is kept'})`, key, amount: signed, detail })
@@ -228,6 +232,7 @@ export function extractLines(opts: {
       line_no: rowNo, doc_type, invoice_ref: inv, line_ref, txn_date: date, pharmacy_name_raw: name,
       pharmacy_tax_id_raw: clean(cell(r, 'pharmacy_tax_id')) || null, pharmacy_address_raw: clean(cell(r, 'pharmacy_address')) || null, sku: clean(cell(r, 'sku')) || null,
       quantity: parseNumber(cell(r, 'quantity')), value: signed, collected_value: col, dedupe_key: key,
+      product_raw: clean(cell(r, 'sku')) || null, free_quantity: rf.free_qty, rate: rf.rate,
     })
   }
   return { lines, issues, duplicates, outOfPeriod, rowLog }

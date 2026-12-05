@@ -84,6 +84,13 @@ export type SsLine = {
   pharmacy_name_raw: string; pharmacy_tax_id_raw: string | null; pharmacy_address_raw: string | null; sku: string | null; quantity: number | null
   value: number; collected_value: null; dedupe_key: string
   product_id: string; free_quantity: number; ptr_value: number | null; nrv_value: number | null
+  /** The product as the distributor printed it, and the unit rate (value over quantity). */
+  product_raw?: string | null; rate?: number | null
+}
+/** Stock-and-sale statements print no rate: it is the value over the quantity sold. Left empty when either is zero or negative. */
+export function unitRate(qty: number, value: number | null): number | null {
+  if (value === null || !(qty > 0) || !(value > 0)) return null
+  return Math.round(value / qty * 10000) / 10000
 }
 export type SsLeftOut = Omit<SsLine, 'product_id'> & { product_id: null }
 export type SsProblem = { unknown: string[]; noPrice: string[]; unknownDetail: Record<string, { rows: number; value: number }> }
@@ -103,9 +110,9 @@ export function extractStockSale(o: {
   const issues: { row: number; reason: string }[] = []
   const rowLog: (Omit<RowDraft, 'key'> & { ref: string | null })[] = []   // ref = which aggregated line a row feeds; resolved to a dedupe key below
   const unknown = new Set<string>(), noPrice = new Set<string>(), unknownDetail: Record<string, { rows: number; value: number }> = {}
-  type Acc = { first: number; name: string; tax: string | null; addr: string | null; pid: string; sale: number; free: number; val: number }
+  type Acc = { first: number; prod: string; name: string; tax: string | null; addr: string | null; pid: string; sale: number; free: number; val: number }
   const acc = new Map<string, Acc>()
-  type Lo = { first: number; name: string; tax: string | null; addr: string | null; label: string; sale: number; free: number; val: number }
+  type Lo = { first: number; prod: string; name: string; tax: string | null; addr: string | null; label: string; sale: number; free: number; val: number }
   const lo = new Map<string, Lo>()
   const period = periodEnd.slice(0, 7)
   for (let i = headerIdx + 1; i < rows.length; i++) {
@@ -123,7 +130,7 @@ export function extractStockSale(o: {
     if (cell(r, 'sale_qty') !== undefined && clean(cell(r, 'sale_qty')) !== '' && parseNumber(cell(r, 'sale_qty')) === null) { issues.push({ row: i + 1, reason: `unreadable quantity "${clean(cell(r, 'sale_qty'))}"` }); log('unreadable', `unreadable quantity "${clean(cell(r, 'sale_qty'))}"`, null, null); continue }
     const pid = idx.find(prod, clean(cell(r, 'pack')) || null)   // by name only: the distributor's item codes mean nothing here
     if (!pid) { const k = prod; unknown.add(k); const u = (unknownDetail[k] ??= { rows: 0, value: 0 }); u.rows++; const pv = parseNumber(cell(r, 'value')) ?? 0; u.value += pv
-      const lk = `${norm(name)}|${norm(k)}`; const l = lo.get(lk) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, label: k, sale: 0, free: 0, val: 0 }; l.sale += sale; l.free += free; l.val += pv; lo.set(lk, l)
+      const lk = `${norm(name)}|${norm(k)}`; const l = lo.get(lk) ?? { first: i + 1, prod, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, label: k, sale: 0, free: 0, val: 0 }; l.sale += sale; l.free += free; l.val += pv; lo.set(lk, l)
       log('line', null, 'lo:' + lk, pv)
       continue }
     // "statement" basis counts the distributor's printed value, so a price in the product list is not needed (it is still kept for the PTR / NRV columns when there is one)
@@ -135,7 +142,7 @@ export function extractStockSale(o: {
       printed = pv
     }
     const k = `${norm(name)}|${pid}`
-    const a = acc.get(k) ?? { first: i + 1, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, pid, sale: 0, free: 0, val: 0 }
+    const a = acc.get(k) ?? { first: i + 1, prod, name, tax: clean(cell(r, 'pharmacy_tax_id')) || null, addr: clean(cell(r, 'pharmacy_address')) || null, pid, sale: 0, free: 0, val: 0 }
     a.sale += sale; a.free += free; a.val += printed
     acc.set(k, a)
     const pr = priceOn(prices, pid, periodEnd)
@@ -155,6 +162,7 @@ export function extractStockSale(o: {
       value: basis === 'statement' ? r2(a.val) : basis === 'nrv' ? (nrv as number) : (ptr as number), collected_value: null,
       dedupe_key: `${distributorId}|SS-${period}|${k.split('|')[0]}|${p.code.toUpperCase()}|${(basis === 'statement' ? a.val < 0 : a.sale < 0) ? 'return' : 'invoice'}`,
       product_id: a.pid, free_quantity: a.free, ptr_value: ptr, nrv_value: nrv,
+      product_raw: a.prod || null, rate: unitRate(a.sale, basis === 'statement' ? a.val : basis === 'nrv' ? nrv : ptr),
     })
   }
   for (const [k] of lo) keyOf.set('lo:' + k, `${distributorId}|SS-${period}|${k.split('|')[0]}|NP:${k.split('|')[1]}`)
@@ -163,6 +171,7 @@ export function extractStockSale(o: {
     pharmacy_name_raw: a.name, pharmacy_tax_id_raw: a.tax, pharmacy_address_raw: a.addr, sku: a.label.slice(0, 120), quantity: a.sale,
     value: r2(a.val), collected_value: null, dedupe_key: `${distributorId}|SS-${period}|${k.split('|')[0]}|NP:${k.split('|')[1]}`,
     product_id: null, free_quantity: a.free, ptr_value: null, nrv_value: null,
+    product_raw: a.prod || null, rate: unitRate(a.sale, a.val),
   }))
   const resolved: RowDraft[] = rowLog.map(({ ref, ...d }) => {
     if (d.kind !== 'line') return { ...d, key: null }
