@@ -175,7 +175,7 @@ export async function readPdfFile(o: {
 
   // An invoice report with a clear column-title row and a printed total: suggest the column layout from the PDF itself and use it only if it adds up to that total.
   let autoWhy = ''
-  if (file.kind === 'invoice') {
+  if (file.kind === 'invoice' || !looksLikeRsm(text)) {
     const runs = await pdfToRuns(buf).catch(() => [] as Run[][])
     const sd = runs.length ? suggestDraft(runs) : null
     if (sd?.proved) {
@@ -183,6 +183,10 @@ export async function readPdfFile(o: {
       if (t.ok) {
         const r = t.result
         const note = `Read directly from the PDF with an automatic column layout (no AI): ${r.rows.length} invoice line(s) for ${r.chemists || 'the'} chemist(s), value ${r.total.toFixed(2)}, which matches the total printed on the report. The layout is not saved: use “Set up the column layout” to keep it for this distributor. Compare the preview with the PDF before extracting.`
+        if (file.kind !== 'invoice') {
+          const { error: ke } = await db.from('statement_files').update({ kind: 'invoice', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+          if (!ke) { file.kind = 'invoice'; file.value_basis = 'ptr' }
+        }
         const bad = await store(cellRowsToCsv(r.rows, t.profile.valueField ?? 'value'), note)
         if (bad) return { ok: false, error: bad }
         return { ok: true, method: 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, value ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
