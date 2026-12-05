@@ -66,3 +66,10 @@ describe('one reading for every statement type', () => {
     expect(unifiedToCsv([{ chemist: 'A', product: 'P', qty: 2 }], 'product', { periodEnd: '2026-11-30', key: 'K' }).kind).toBe('stock_sale')
   })
 })
+
+import { mapFromSaved } from '../../lib/statements/parse'
+describe('saved column map', () => {
+  it('ignores a map saved only for stock-and-sale reports', () => {
+    expect(mapFromSaved(['Inv No', 'Date'], { ss: { headers: { product: 'Product' } } } as never)).toEqual({})
+  })
+})

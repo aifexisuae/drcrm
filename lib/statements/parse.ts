@@ -67,7 +67,8 @@ export function autoMap(headers: string[]): ColumnMap {
 
 /** Re-applies a map saved for a distributor by header name, so it survives column re-ordering. */
 export function mapFromSaved(headers: string[], saved: SavedMap | null | undefined): ColumnMap {
-  if (!saved) return {}
+  // A distributor may have a map saved only for stock-and-sale reports ({ ss: ... }) and none for invoices: nothing to re-apply then.
+  if (!saved || !saved.headers) return {}
   const norm = headers.map(normHeader)
   const map: ColumnMap = {}
   for (const [field, header] of Object.entries(saved.headers)) {
