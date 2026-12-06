@@ -221,7 +221,7 @@ export async function readPdfFile(o: {
   if (stockSale) {
     const g = await getGrid()
     if (g.length) {
-      const learned = await learnProfile({ rows: g, ask: async messages => { const r = await runAI({ orgId: org.id, userId: o.userId, purpose: 'statement_layout', light: false, messages, deadline: learnBy }); return r.ok ? (r.text ?? null) : null } })
+      const learned = await learnProfile({ rows: g, ask: async messages => { const r = await runAI({ orgId: org.id, userId: o.userId, purpose: 'statement_layout', light: false, messages, deadline: learnBy, context: { fileId: file.id, note: 'layout learning' } }); return r.ok ? (r.text ?? null) : null } })
       if (learned.ok && !learned.result.unproven) {
         const r = learned.result
         const note = `New layout learned by AI from a sample (${learned.attempts} attempt(s)) and then read by code: ${r.rows.length} product line(s) for ${r.chemists} chemist(s), total ${r.total.toFixed(2)}, proved against the report's printed totals. The layout is saved for next time. Compare the preview with the PDF before extracting.`
@@ -236,8 +236,8 @@ export async function readPdfFile(o: {
 
   // 4. The AI reads the statement whatever its type: the same fields every time, each row checked against the PDF text, then the rows are put in the form the pipeline needs.
   const { chunks, truncated } = chunkText(text)
-  const results = await mapPool(chunks, 3, c => runAI({
-    orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true, deadline,
+  const results = await mapPool(chunks, 3, (c, i) => runAI({
+    orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true, deadline, context: { fileId: file.id, note: `part ${i + 1} of ${chunks.length}` },
     messages: [{ role: 'system', content: UNIFIED_PROMPT }, { role: 'user', content: userPrompt(c) }],
   }))
   const failed = results.filter(r => !r.ok).length

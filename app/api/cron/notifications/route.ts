@@ -23,6 +23,7 @@ function authorised(req: Request) {
 export async function GET(req: Request) {
   if (!authorised(req)) return new NextResponse('Unauthorized', { status: 401 })
   const admin = supabaseAdmin()
+  await admin.rpc('purge_ai_call_text')  // old AI request notes and response excerpts are blanked after 30 days; a failure here must not stop the emails
   const { data: claimed, error } = await admin.rpc('claim_notification_outbox', { p_limit: 50, p_max_attempts: MAX_ATTEMPTS, p_lease_seconds: LEASE_SECONDS })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const jobs = (claimed ?? []) as { id: string; user_id: string; notification_id: string; attempts: number; claim_token: string }[]

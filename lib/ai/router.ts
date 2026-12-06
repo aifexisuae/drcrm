@@ -33,6 +33,8 @@ export async function runAI(opts: {
   deadline?: number
   /** A person is waiting for the answer: no waiting-and-retrying on a busy model (the next model is tried at once), a shorter time limit per model, and a cap on the length of the reply. */
   interactive?: { timeoutMs: number; maxTokens: number }
+  /** Optional: the statement file this call is for and a short note on the request (e.g. "chunk 3 of 12"). Only used for the AI call log. */
+  context?: { fileId?: string; note?: string }
 }): Promise<AIResult> {
   const admin = supabaseAdmin()
   const { orgId, userId, purpose } = opts
@@ -68,8 +70,11 @@ export async function runAI(opts: {
   else chain = [...chain.filter(c => c.tier === 'free'), ...chain.filter(c => c.tier === 'paid')]
 
   const messages = redactPii ? opts.messages.map(m => ({ ...m, content: (isDocumentPurpose(purpose) ? redactDocument : opts.light ? redactLight : redact)(m.content) })) : opts.messages
+  // What the call log keeps: which file it was for, a short note on the request (never the prompt itself), and later an excerpt of the answer.
+  const requestNote = [opts.context?.note, `${messages.length} message(s), ${messages.reduce((t, m) => t + m.content.length, 0)} characters`].filter(Boolean).join(' - ').slice(0, 300)
+  const tag = { file_id: opts.context?.fileId ?? null, request_note: requestNote }
   const log = (c: Record<string, any>, status: string, extra: Record<string, unknown> = {}) =>   // eslint-disable-line @typescript-eslint/no-explicit-any
-    admin.from('ai_usage').insert({ org_id: orgId, user_id: userId, model_config_id: c.id, provider: c.provider, model: c.model, tier: c.tier, purpose, status, ...extra })
+    admin.from('ai_usage').insert({ org_id: orgId, user_id: userId, model_config_id: c.id, provider: c.provider, model: c.model, tier: c.tier, purpose, status, ...tag, ...extra })
 
   let freeExhaustedNotified = false
   for (const c of chain) {
@@ -132,13 +137,14 @@ export async function runAI(opts: {
         ? (r.promptTokens * Number(c.input_cost_per_mtok ?? 0) + r.completionTokens * Number(c.output_cost_per_mtok ?? 0)) / 1e6
         : 0
       const done = r
-      if (reservation !== null) await settle({ status: 'ok', prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost })
-      else await defer(() => log(c, 'ok', { prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost }))
+      const excerpt = (done.text ?? '').slice(0, 2000)
+      if (reservation !== null) await settle({ status: 'ok', prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost, ...tag, response_excerpt: excerpt })
+      else await defer(() => log(c, 'ok', { prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost, response_excerpt: excerpt }))
       trail.push({ label: c.label, tier: c.tier, outcome: 'used' })
       return { ok: true, text: r.text, model: `${c.provider}/${c.model}`, tier: c.tier, trail }
     } catch (e) {
       const pe = e instanceof ProviderError ? e : new ProviderError('error', (e as Error).message)
-      if (reservation !== null) await settle({ status: pe.kind, cost_usd: 0, error: pe.message.slice(0, 500) })
+      if (reservation !== null) await settle({ status: pe.kind, cost_usd: 0, error: pe.message.slice(0, 500), ...tag })
       else await log(c, pe.kind, { error: pe.message.slice(0, 500) })
       trail.push({ label: c.label, tier: c.tier, outcome: pe.kind, detail: pe.message.slice(0, 160) })
     }

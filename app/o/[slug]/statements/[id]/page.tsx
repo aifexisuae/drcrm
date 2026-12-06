@@ -39,6 +39,8 @@ export default async function StatementDetail({ params, searchParams }: { params
   await reapStale(supabaseAdmin() as unknown as AttemptDb, ctx.org.id, id).catch(() => 0)
   const { data: file } = await ctx.sb.from('statement_files').select('*').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
   if (!file) notFound()
+  // The AI call log for this file (visible to people with ai.view; others get no rows).
+  const { data: aiCalls } = await ctx.sb.from('ai_usage').select('id,created_at,purpose,provider,model,tier,status,prompt_tokens,completion_tokens,request_note,response_excerpt,error').eq('org_id', ctx.org.id).eq('file_id', id).order('created_at', { ascending: false }).limit(40)
   const { data: attempts } = await ctx.sb.from('statement_attempts').select('id,source,kind,triggered_by,trigger_label,status,started_at,finished_at,rows_published,exceptions_published,error,params').eq('org_id', ctx.org.id).eq('file_id', id).order('started_at', { ascending: false }).limit(20)
   const whoIds = [...new Set((attempts ?? []).map(a => a.triggered_by).filter(Boolean))] as string[]
   const { data: whoRows } = whoIds.length ? await ctx.sb.from('profiles').select('id,full_name,email').in('id', whoIds) : { data: [] as { id: string; full_name: string | null; email: string }[] }
@@ -214,6 +216,27 @@ export default async function StatementDetail({ params, searchParams }: { params
           </div>
           <Suspense fallback={<div className="card"><div className="skel" style={{ height: 120 }} /></div>}><SourceRows ctx={ctx} id={id} slug={slug} cur={cur} sp={sp} /></Suspense>
         </>
+      )}
+
+      {(aiCalls?.length ?? 0) > 0 && (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>AI calls for this statement</h2>
+          <p className="sub">Each time the AI was asked about this file: what for, which model, how it went, and the start of its answer. Kept for 30 days.</p>
+          <div className="scroll"><table>
+            <thead><tr><th>When</th><th>Purpose</th><th>Model</th><th>Result</th><th className="num">Tokens</th><th>Request</th><th>Response / error</th></tr></thead>
+            <tbody>{(aiCalls ?? []).map(c => (
+              <tr key={c.id}>
+                <td><LocalTime ts={c.created_at} /></td>
+                <td>{c.purpose}</td>
+                <td>{c.provider}/{c.model}<br /><small>{c.tier}</small></td>
+                <td><span className={c.status === 'ok' ? 'chip green' : 'chip red'}>{c.status}</span></td>
+                <td className="num">{(c.prompt_tokens ?? 0) + (c.completion_tokens ?? 0) || ''}</td>
+                <td><small>{c.request_note ?? ''}</small></td>
+                <td>{c.response_excerpt ? <details><summary><small>{String(c.response_excerpt).slice(0, 80)}…</small></summary><pre style={{ whiteSpace: 'pre-wrap', maxWidth: 520 }}>{c.response_excerpt}</pre></details> : <small>{c.error ?? ''}</small>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </div>
       )}
 
       {(attempts?.length ?? 0) > 0 && (
