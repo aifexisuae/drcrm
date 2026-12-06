@@ -10,12 +10,12 @@ import { runProfile, validateProfile } from '@/lib/statements/layout'
 import { learnProfile } from '@/lib/statements/layout-ai'
 import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
 import { rowFields } from '@/lib/statements/rowfields'
-import { extractLines, type ColumnMap, type DateOrder, type RowDraft } from '@/lib/statements/parse'
+import { extractLines, parseNumber, type ColumnMap, type DateOrder, type RowDraft } from '@/lib/statements/parse'
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
 import { AVENUES_PROFILE } from '@/lib/statements/avenues'
 import { cellRowsToCsv, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
-import { UNIFIED_PROMPT, shapeOf, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
+import { UNIFIED_PROMPT, printedGrandTotal, shapeOf, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
 import { looksLikeInvoiceRegister, looksLikeStockSale } from '@/lib/statements/invoice-detect'
 import { suggestDraft, testDraft } from '@/lib/statements/layout-form'
 import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
@@ -242,7 +242,7 @@ export async function readPdfFile(o: {
     return { ok: false, error: 'No AI model could read the PDF. ' + why.slice(0, 250) }
   }
   const proposed = results.flatMap(r => (r.ok ? (parseAiRows(r.text ?? '') as unknown as URow[]) : []))
-  const { ok, rejected } = verifyUnified(proposed, text)
+  const { ok, rejected, unproven } = verifyUnified(proposed, text)
   if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (proposed.length ? ` (The AI proposed ${proposed.length} row(s); ${rejected.length} were rejected, for example: ${rejected.slice(0, 2).map(x => x.why).join('; ') || 'none'}.)` : ' (The AI returned no rows.)') + (autoWhy ? ` (Automatic column layout: ${autoWhy}.)` : '') + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
   const shape = shapeOf(ok)
   const conv = unifiedToCsv(ok, shape, { periodEnd: String(file.period_end ?? ''), key: String(file.sha256 ?? '').slice(0, 6).toUpperCase() || 'ST' })
@@ -250,9 +250,13 @@ export async function readPdfFile(o: {
     const { error: ke } = await db.from('statement_files').update({ kind: conv.kind, value_basis: conv.kind === 'invoice' ? 'ptr' : (file.value_basis ?? 'ptr') }).eq('id', file.id).eq('org_id', org.id)
     if (!ke) { file.kind = conv.kind; if (conv.kind === 'invoice') file.value_basis = 'ptr' }
   }
+  const printed = printedGrandTotal(text), got = ok.reduce((t, r) => t + (parseNumber(r.amount as string | number) ?? 0), 0)
+  const totalNote = printed !== null && shape !== 'product' && Math.abs(Math.abs(got) - printed) > 1 ? `The rows add up to ${got.toFixed(2)} but the statement prints a total of ${printed.toFixed(2)}, so rows may be missing or wrong.` : ''
   const note = [
     `Read from the PDF with AI as ${shape === 'invoice' ? 'invoice lines' : shape === 'product' ? 'product lines per chemist' : 'chemist amounts'}: ${ok.length} row(s) kept.`,
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
+    unproven.length ? `${unproven.length} row(s) had a quantity, free quantity or rate that is not printed on that row's line in the PDF, so those figures were left empty. Check them against the PDF.` : '',
+    totalNote,
     conv.madeRefs ? `The statement prints no invoice number on ${conv.madeRefs} line(s), so a reference was made for each.` : '',
     conv.datedByMonth ? `${conv.datedByMonth} line(s) carry no date, so the statement's last day was used.` : '',
     failed ? `${failed} part(s) of the PDF could not be read.` : '',

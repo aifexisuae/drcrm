@@ -61,7 +61,7 @@ describe('one reading for every statement type', () => {
     expect(shapeOf(none)).toBe('amount_only')
     const c = unifiedToCsv(none, 'amount_only', { periodEnd: '2026-11-30', key: 'ABC123' })
     expect(c.kind).toBe('invoice'); expect(c.madeRefs).toBe(1); expect(c.datedByMonth).toBe(1)
-    expect(c.csv).toContain('ABC123-1,2026-11-30,A')
+    expect(c.csv).toMatch(/ABC123-[0-9a-f]{8},2026-11-30,A/)
     expect(unifiedToCsv([{ chemist: 'A', product: 'P', qty: 2, amount: 10, invoice_ref: 'X' }], 'invoice', { periodEnd: '2026-11-30', key: 'K' }).csv).toContain('X,2026-11-30,A,,P,2,10')
     expect(unifiedToCsv([{ chemist: 'A', product: 'P', qty: 2 }], 'product', { periodEnd: '2026-11-30', key: 'K' }).kind).toBe('stock_sale')
   })
@@ -79,5 +79,93 @@ describe('item column of a code-read statement', () => {
   it('carries the product name when the report prints no product code', () => {
     const row = { invoice_ref: 'I1', date: '2026-11-02', customer: 'Prabhu Medical', chemist_code: '', code: '', product: 'GLYCONEM-6 30gm', packing: '', batch: '', freeqty: '5', scheme: '', rate: '218.14', expiry: '', qty: '32', value: 6980.48, amount: 6980.48 } as never
     expect(cellRowsToCsv([row], 'value').split('\n')[1]).toContain('Prabhu Medical,,GLYCONEM-6 30gm,32,6980.48')
+  })
+})
+
+
+import { fingerprint, type URow } from '../../lib/statements/unified'
+import { extractLines, autoMap, parseCsv } from '../../lib/statements/parse'
+
+// A03 of the audit: two real lines of one invoice and one product must both survive, and a second import must add nothing.
+describe('invoice line identity for AI-read rows', () => {
+  const read = (rows: URow[]) => {
+    const { csv } = unifiedToCsv(rows, 'invoice', { periodEnd: '2026-11-30', key: 'K' })
+    const t = parseCsv(csv)
+    return extractLines({ rows: t, headerIdx: 0, map: autoMap(t[0]), dateOrder: 'ymd', distributorId: 'd', periodStart: '2026-11-01', periodEnd: '2026-11-30' })
+  }
+  const a: URow = { chemist: 'Nirmal', product: 'SLC-12', qty: 6, amount: 642.84, rate: 107.14, invoice_ref: 'FM/410', date: '2026-11-04' }
+  const b: URow = { chemist: 'Nirmal', product: 'SLC-12', qty: 4, amount: 428.56, rate: 107.14, invoice_ref: 'FM/410', date: '2026-11-04' }
+  it('keeps both lines when one invoice has the same product twice with different quantities', () => {
+    const r = read([a, b])
+    expect(r.lines.length).toBe(2); expect(r.duplicates.length).toBe(0)
+    expect(r.lines.reduce((t, l) => t + l.value, 0)).toBeCloseTo(1071.4, 2)
+  })
+  it('gives the same identities whatever order the AI returns the rows in, so a second import adds nothing', () => {
+    const k1 = read([a, b]).lines.map(l => l.dedupe_key).sort(), k2 = read([b, a]).lines.map(l => l.dedupe_key).sort()
+    expect(k2).toEqual(k1)
+  })
+  it('reports two identical rows as a repeated row instead of dropping one silently', () => {
+    const r = read([a, { ...a }])
+    expect(r.lines.length).toBe(1); expect(r.duplicates.length).toBe(1); expect(r.duplicates[0].same).toBe(true)
+  })
+  it('a product that appears once in its invoice keeps its plain identity, so a corrected statement still replaces it', () => {
+    const k1 = read([a]).lines[0].dedupe_key, k2 = read([{ ...a, qty: 7, amount: 750 }]).lines[0].dedupe_key
+    expect(k2).toBe(k1)
+  })
+  it('lines without an invoice number get a made number that does not depend on the order', () => {
+    const x: URow = { chemist: 'A', product: 'P', qty: 1, amount: 10 }, y: URow = { chemist: 'B', product: 'P', qty: 2, amount: 20 }
+    expect(read([x, y]).lines.map(l => l.invoice_ref).sort()).toEqual(read([y, x]).lines.map(l => l.invoice_ref).sort())
+    expect(fingerprint(x)).not.toBe(fingerprint(y))
+  })
+})
+
+import { unprovenFields, printedGrandTotal } from '../../lib/statements/unified'
+
+// A02 of the audit: the figures of an AI-read row must be printed on that row's own line, not merely somewhere in the document.
+describe('row-level proof of AI-read rows', () => {
+  const pdf = [
+    'FOCUS MEDI SALES  Sales Register',
+    'FM/410 04/11/2026 NIRMAL MEDICAL',
+    'SLC-12 OINTMENT 30gm 6 0 107.14 642.84',
+    'C-MUS LITE TAB 1X10`S -4 0 380.95 -1,523.80',
+    'POVI-10 SOLUTION 500ML 6 5 395.43 2,372.58',
+    'POVI-10 SOLUTION 500ML 2 0 395.43 790.86',
+    'Grand Total 2,283.60',
+  ].join('\n')
+  const row = (o: Partial<URow>): URow => ({ chemist: 'NIRMAL MEDICAL', invoice_ref: 'FM/410', ...o })
+
+  it('accepts figures printed on the row, including a return, zero free quantity and fractions', () => {
+    const rows = [
+      row({ product: 'SLC-12 OINTMENT 30gm', qty: 6, free_qty: 0, rate: 107.14, amount: 642.84 }),
+      row({ product: 'C-MUS LITE TAB 1X10`S', qty: -4, free_qty: 0, rate: 380.95, amount: -1523.8, doc_type: 'credit_note' }),
+    ]
+    const r = verifyUnified(rows, pdf)
+    expect(r.ok.length).toBe(2); expect(r.unproven.length).toBe(0)
+  })
+  it('does not accept invented quantity, free quantity and rate: they are emptied and the row is listed', () => {
+    const r = verifyUnified([row({ product: 'SLC-12 OINTMENT 30gm', qty: 999, free_qty: 99, rate: 888, amount: 642.84 })], pdf)
+    expect(r.ok.length).toBe(1); expect(r.ok[0].qty).toBeNull(); expect(r.ok[0].free_qty).toBeNull(); expect(r.ok[0].rate).toBeNull(); expect(r.ok[0].amount).toBe(642.84)
+    expect(r.unproven[0].fields.sort()).toEqual(['free_qty', 'qty', 'rate'])
+  })
+  it('drops a row whose amount is not on its line, even if the number appears elsewhere in the document', () => {
+    const r = verifyUnified([row({ product: 'SLC-12 OINTMENT 30gm', qty: 6, amount: 790.86 })], pdf)   // 790.86 belongs to another line
+    expect(r.ok.length).toBe(0); expect(r.rejected[0].why).toMatch(/not printed on the line/)
+  })
+  it('a number inside the product name does not prove a quantity', () => {
+    expect(unprovenFields(row({ product: 'SLC-12 OINTMENT 30gm', qty: 12, amount: 642.84 }), pdf.split('\n')).missing).toEqual(['qty'])
+    expect(unprovenFields(row({ product: 'SLC-12 OINTMENT 30gm', qty: 30, amount: 642.84 }), pdf.split('\n')).missing).toEqual(['qty'])
+  })
+  it('similar rows of one product are each proven by their own line', () => {
+    const rows = [row({ product: 'POVI-10 SOLUTION 500ML', qty: 6, free_qty: 5, amount: 2372.58 }), row({ product: 'POVI-10 SOLUTION 500ML', qty: 2, free_qty: 0, amount: 790.86 })]
+    const r = verifyUnified(rows, pdf)
+    expect(r.ok.length).toBe(2); expect(r.unproven.length).toBe(0)
+  })
+  it('a product-wise row with no proven quantity is dropped', () => {
+    const r = verifyUnified([{ chemist: 'NIRMAL MEDICAL', product: 'SLC-12 OINTMENT 30gm', qty: 999 }], pdf)
+    expect(r.ok.length).toBe(0); expect(r.rejected[0].why).toMatch(/quantity/)
+  })
+  it('reads the printed grand total, for reconciling the rows', () => {
+    expect(printedGrandTotal(pdf)).toBe(2283.6)
+    expect(printedGrandTotal('no totals here')).toBeNull()
   })
 })

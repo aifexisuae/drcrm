@@ -108,24 +108,11 @@ export async function saveSettlement(ctx: OrgCtx, o: Opts, b: Built): Promise<st
     eligible_business: c.eligible_business, entitlement: c.entitlement, advances_applied: c.advances_applied,
     other_deductions: c.other_deductions, payable: c.payable,
   }
-  let id = o.settlementId
-  if (id) {
-    await sb.from('advance_applications').delete().eq('settlement_id', id).eq('org_id', org.id)
-    await sb.from('settlement_lines').delete().eq('settlement_id', id).eq('org_id', org.id)
-    const { error } = await sb.from('settlements').update(figs).eq('id', id).eq('org_id', org.id).eq('status', 'draft')
-    if (error) throw new Error(error.message)
-  } else {
-    const { data, error } = await sb.from('settlements').insert({ org_id: org.id, doctor_id: o.doctorId, period_start: o.start, period_end: o.end, ...figs }).select('id').single()
-    if (error) throw new Error(error.message)
-    id = data.id as string
-  }
-  await mapPool(chunk(c.lines, 500), 4, async part => {
-    const { error } = await sb.from('settlement_lines').insert(part.map(l => ({ org_id: org.id, settlement_id: id, ...l })))
-    if (error) throw new Error(error.message)
+  // One database call: the header, the lines and the advance applications are replaced together, or not at all.
+  const { data, error } = await sb.rpc('save_settlement_draft', {
+    p_org: org.id, p_settlement: o.settlementId ?? null, p_doctor: o.doctorId, p_start: o.start, p_end: o.end,
+    p_header: figs, p_lines: c.lines, p_advances: c.advances,
   })
-  if (c.advances.length) {
-    const { error } = await sb.from('advance_applications').insert(c.advances.map(a => ({ org_id: org.id, settlement_id: id, ...a })))
-    if (error) throw new Error(error.message)
-  }
-  return id!
+  if (error) throw new Error(error.message)
+  return data as string
 }
