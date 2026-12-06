@@ -53,7 +53,9 @@ function build(pages: Run[][], titles: { text: string; x: number; field: CellFie
   const ofCol = (x: number) => [...money].sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0]?.field
   const head = rows.find(r => r.cells.length <= 4 && r.text.length >= 6 && !/\d{3,}/.test(r.text))
   const detect = [...new Set([head ? esc(head.text) : '', ...titles.map(t => t.text).filter(t => /[A-Za-z]{4}/.test(t) && t.length <= 24).slice(0, 2).map(esc)].filter(Boolean))]
-  const grandRow = rows.find(r => GRAND_RE.test(r.text))
+  // A plain "Total 186235.23" on the last line is common too: take the last such row that carries an amount (not "Total of <chemist>").
+  const PLAIN_TOTAL = /^total\b(?!\s+of\b)/i
+  const grandRow = rows.find(r => GRAND_RE.test(r.text)) ?? [...rows].reverse().find(r => PLAIN_TOTAL.test(r.text) && r.cells.some(c => amountIn(c.s) !== null))
   const subRow = rows.find(r => /^total\s+of\b/i.test(r.text) || /^sub\s*-?\s*total/i.test(r.text))
   const subtotal = subRow ? (/^total\s+of\b/i.test(subRow.text) ? '^total\\s+of\\b' : '^sub\\s*-?\\s*total') : ''
   const checks: DraftCheck[] = []
@@ -77,7 +79,7 @@ function build(pages: Run[][], titles: { text: string; x: number; field: CellFie
   }
   return {
     name: head ? head.text.slice(0, 70) : 'Statement layout', valueField: 'value', columns, chemistMode: hasCustomer ? 'column' : 'heading', chemistPattern, chemistMaxX,
-    subtotal, grand: grandRow ? (/^grand\s*total/i.test(grandRow.text) ? '^grand\\s*total' : GRAND_SRC) : '', checks: checks.slice(0, 2), detect,
+    subtotal, grand: grandRow ? (/^grand\s*total/i.test(grandRow.text) ? '^grand\\s*total' : GRAND_RE.test(grandRow.text) ? GRAND_SRC : '^total\\b(?!\\s+of\\b)') : '', checks: checks.slice(0, 2), detect,
   }
 }
 

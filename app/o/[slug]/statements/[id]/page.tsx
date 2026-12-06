@@ -144,7 +144,7 @@ export default async function StatementDetail({ params, searchParams }: { params
 
       {isPdf && !extracted && (
         <div className="card"><h2>PDF statement</h2>
-          <p className="sub">Text-based PDFs can be read with AI. The AI only proposes rows: each one is checked against the PDF text, and you review the result before anything is imported. Scanned images are not supported; ask the distributor for Excel or CSV.</p>
+          <p className="sub">Text-based PDFs can be read with AI. The AI only proposes rows: each one is checked against the PDF text, and you review the result before anything is imported. Scanned images are not supported; ask the distributor for Excel or CSV. Reading with AI can take a few minutes: you can stay on this page, or leave and come back later. The result, or the reason it did not work, is kept on this statement.</p>
           {can(ctx, 'statements.upload') && can(ctx, 'ai.use')
             ? <form action={convertPdf.bind(null, slug, id)}><Submit className="btn pri">Read PDF with AI</Submit></form>
             : <p><small>You need statement-upload and AI-use permissions to do this.</small></p>}

@@ -14,7 +14,7 @@ import { extractLines, parseNumber, type ColumnMap, type DateOrder, type RowDraf
 import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
 import { AVENUES_PROFILE } from '@/lib/statements/avenues'
-import { cellRowsToCsv, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
+import { cellRowsToCsv, cellRowsToStockCsv, isStockProfile, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
 import { UNIFIED_PROMPT, printedGrandTotal, shapeOf, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
 import { looksLikeInvoiceRegister, looksLikeStockSale } from '@/lib/statements/invoice-detect'
 import { suggestDraft, testDraft } from '@/lib/statements/layout-form'
@@ -157,16 +157,18 @@ export async function readPdfFile(o: {
     let runs: Run[][] | null = null
     for (const c of candidates) {
       if (!matchesProfile(text, c.profile)) continue
-      if (file.kind !== 'invoice') {  // it is a sales (invoice-line) report, whatever type was chosen
-        const { error: ke } = await db.from('statement_files').update({ kind: 'invoice', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
-        if (!ke) { file.kind = 'invoice'; file.value_basis = 'ptr' }
+      const stockLayout = isStockProfile(c.profile)
+      const want = stockLayout ? 'stock_sale' : 'invoice'
+      if (file.kind !== want) {  // the layout says what kind of report this is, whatever type was chosen
+        const { error: ke } = await db.from('statement_files').update({ kind: want, value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+        if (!ke) { file.kind = want; file.value_basis = 'ptr' }
       }
       runs ??= await pdfToRuns(buf).catch(() => [])
       const r = runCellProfile(runs, c.profile)
       if (!r.ok) { avWhy = avWhy || `${c.profile.name}: ${r.reason}`; continue }
       const withTax = r.totals.amount !== undefined && r.totals.amount !== r.totals.value ? ` (${r.totals.amount.toFixed(2)} with tax)` : ''
-      const note = `Read directly from the PDF with the layout "${c.profile.name}" (no AI): ${r.rows.length} invoice line(s) for ${r.chemists} chemist(s), value ${r.total.toFixed(2)}${withTax}, which matches the totals printed on the report. Compare the preview with the PDF before extracting.`
-      const bad = await store(cellRowsToCsv(r.rows, c.profile.valueField ?? 'value'), note)
+      const note = `Read directly from the PDF with the layout "${c.profile.name}" (no AI): ${r.rows.length} ${stockLayout ? 'product' : 'invoice'} line(s) for ${r.chemists} chemist(s), value ${r.total.toFixed(2)}${withTax}, which matches the totals printed on the report. Compare the preview with the PDF before extracting.`
+      const bad = await store(stockLayout ? cellRowsToStockCsv(r.rows) : cellRowsToCsv(r.rows, c.profile.valueField ?? 'value'), note)
       if (bad) return { ok: false, error: bad }
       if (c.id) await admin.from('statement_layouts').update({ times_used: c.times + 1, last_used_at: new Date().toISOString(), last_proof: 'both' }).eq('org_id', org.id).eq('id', c.id)
       return { ok: true, method: c.id ? 'profile' : 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, value ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
@@ -182,12 +184,14 @@ export async function readPdfFile(o: {
       const t = testDraft(runs, sd.draft, text)
       if (t.ok) {
         const r = t.result
-        const note = `Read directly from the PDF with an automatic column layout (no AI): ${r.rows.length} invoice line(s) for ${r.chemists || 'the'} chemist(s), value ${r.total.toFixed(2)}, which matches the total printed on the report. The layout is not saved: use “Set up the column layout” to keep it for this distributor. Compare the preview with the PDF before extracting.`
-        if (file.kind !== 'invoice') {
-          const { error: ke } = await db.from('statement_files').update({ kind: 'invoice', value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
-          if (!ke) { file.kind = 'invoice'; file.value_basis = 'ptr' }
+        const stockAuto = isStockProfile(t.profile)
+        const note = `Read directly from the PDF with an automatic column layout (no AI): ${r.rows.length} ${stockAuto ? 'product' : 'invoice'} line(s) for ${r.chemists || 'the'} chemist(s), value ${r.total.toFixed(2)}, which matches the total printed on the report. The layout is not saved: use “Set up the column layout” to keep it for this distributor. Compare the preview with the PDF before extracting.`
+        const wantAuto = stockAuto ? 'stock_sale' : 'invoice'
+        if (file.kind !== wantAuto) {
+          const { error: ke } = await db.from('statement_files').update({ kind: wantAuto, value_basis: 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+          if (!ke) { file.kind = wantAuto; file.value_basis = 'ptr' }
         }
-        const bad = await store(cellRowsToCsv(r.rows, t.profile.valueField ?? 'value'), note)
+        const bad = await store(stockAuto ? cellRowsToStockCsv(r.rows) : cellRowsToCsv(r.rows, t.profile.valueField ?? 'value'), note)
         if (bad) return { ok: false, error: bad }
         return { ok: true, method: 'direct', proved: true, rows: r.rows.length, note, message: `PDF read: ${r.rows.length} lines, value ${r.total.toFixed(2)} (matches the report). Check the rows below, then extract.` }
       }

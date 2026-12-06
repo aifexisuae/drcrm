@@ -87,7 +87,7 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
       rule = { id: '', name: 'AI proposal', priority: 9999, enabled: true, match_sender: null, match_subject: null, match_filename: null, match_folder: null, distributor_id: prop.distributor_id, kind: prop.kind, value_basis: 'ptr', period_mode: 'from_filename', autonomy: 'stage', allow_ai: false }
       how = `AI proposed ${prop.distributor_name} / ${prop.kind === 'stock_sale' ? 'stock and sale' : 'invoices'}; ${explicit.how}`
     } else {
-      return out('needs_review', prop ? 'The AI recognised the distributor but the file does not state its period, so nothing was imported.' : 'No rule matched and the AI could not tell which distributor this is.')
+      return out('needs_review', prop ? `The AI recognised the distributor (${prop.distributor_name}) but the file does not state its period, so nothing was imported. Use Manual upload on the Import agent page to choose the month yourself.` : 'No rule matched and the AI could not tell which distributor this is. Use Manual upload on the Import agent page to choose the distributor and month yourself.')
     }
   }
   if (!rule) { await trace.emit('ai', 'skip', source.ai_fallback ? 'AI is not set up' : 'AI fallback is off'); return out('skipped', 'No rule matched this file. Add a rule for it, then retry.') }
@@ -96,7 +96,7 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
   let period = explicit
   if (!period) {
     const d = derivePeriod(rule.period_mode, { filename: item.filename, receivedAt: item.receivedAt, text: rule.period_mode === 'from_content' || rule.period_mode === 'from_filename' ? await fileText() : null })
-    if (!d.period) return out('needs_review', d.why, { ruleId })
+    if (!d.period) return out('needs_review', `${d.why} Nothing was imported: use Manual upload on the Import agent page to choose the distributor and month for this file yourself.`, { ruleId })
     period = d.period
   }
 
@@ -150,7 +150,11 @@ async function handleFileSteps(ctx: Ctx, item: RemoteItem, buf: Buffer, contentT
     const readStart = new Date()
     await trace.emit('read', 'running', 'Reading the PDF')
     const r = await readPdfFile({ admin, db: admin, org, userId: null, file, ai: { allowed: rule.allow_ai && ctx.aiEnabled, denied: rule.allow_ai ? 'AI reading is not configured for this organisation.' : 'AI reading is not enabled for this rule.' } })
-    if (!r.ok) { await trace.emit('read', 'fail', r.error); return done('needs_review', r.error) }
+    if (!r.ok) {
+      await trace.emit('read', 'fail', r.error)
+      await admin.from('statement_files').update({ error: ('The last attempt to read this PDF did not work: ' + r.error).slice(0, 600) }).eq('id', fileId).eq('org_id', org.id)  // so the statement itself says why it has no rows
+      return done('needs_review', r.error)
+    }
     await trace.emit('read', 'ok', `Read ${r.rows} row(s), method ${r.method}`, { method: r.method, rows: r.rows, tokens: await trace.tokensSince(readStart) })
     status = 'read'
     proved = r.proved

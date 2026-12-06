@@ -1,6 +1,7 @@
 import 'server-only'
 import ExcelJS from 'exceljs'
 import { parseCsv } from './parse'
+import { liftHeadingRows } from './headings'
 
 export const MAX_ROWS = 50_000
 
@@ -28,6 +29,10 @@ export function kindOf(filename: string): FileKind {
 
 /** Returns every row of the first sheet that has data (xlsx) or of the file (csv) as plain values. */
 export async function readTable(buf: Buffer, filename: string): Promise<unknown[][]> {
+  return liftHeadingRows(await readRaw(buf, filename))
+}
+
+async function readRaw(buf: Buffer, filename: string): Promise<unknown[][]> {
   const kind = kindOf(filename)
   if (kind === 'csv') return parseCsv(buf.toString('utf8')).slice(0, MAX_ROWS)
   if (kind !== 'xlsx') throw new Error('This file type cannot be read yet.')

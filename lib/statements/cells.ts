@@ -4,6 +4,7 @@
 // Pure functions (no framework or database imports) so they can be unit tested.
 import { parseAmount, compilePattern } from './layout'
 import { HEADER } from './pdf'
+import { rsmToCsv } from './rsm'
 
 export type Run = { x: number; y: number; s: string }
 export type CellField = 'sr' | 'code' | 'product' | 'packing' | 'batch' | 'qty' | 'freeqty' | 'scheme' | 'rate' | 'value' | 'amount' | 'expiry' | 'invoice' | 'date' | 'customer'
@@ -48,6 +49,10 @@ function ok(y: number, mo: number, d: number): string {
   return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }
 
+/** A stock-and-sale report prints no invoice number or date: product, quantity and value per chemist. A layout with neither column (but product and quantity) is read that way. */
+export const isStockColumns = (cols: { field: CellField }[]) => !cols.some(c => c.field === 'invoice' || c.field === 'date') && cols.some(c => c.field === 'product') && cols.some(c => c.field === 'qty')
+export const isStockProfile = (p: CellProfile) => isStockColumns(p.columns)
+
 export function validateCellProfile(p: unknown): { ok: true; profile: CellProfile } | { ok: false; reason: string } {
   const o = p as Partial<CellProfile> | null
   if (!o || typeof o !== 'object' || o.type !== 'cells') return { ok: false, reason: 'not a cell layout' }
@@ -58,7 +63,8 @@ export function validateCellProfile(p: unknown): { ok: true; profile: CellProfil
     if (!c || !FIELDS.includes(c.field) || !isFinite(c.from) || !isFinite(c.to) || c.to <= c.from) return { ok: false, reason: 'a column is not valid' }
     cols.push({ field: c.field, from: c.from, to: c.to })
   }
-  for (const need of ['invoice', 'date', 'value'] as CellField[]) if (!cols.some(c => c.field === need)) return { ok: false, reason: `no column is mapped to ${need}` }
+  const stock = isStockColumns(cols)
+  for (const need of (stock ? ['product', 'qty', 'value'] : ['invoice', 'date', 'value']) as CellField[]) if (!cols.some(c => c.field === need)) return { ok: false, reason: `no column is mapped to ${need}` }
   if (!o.chemist && !cols.some(c => c.field === 'customer')) return { ok: false, reason: 'map a customer column or give a chemist heading pattern' }
   if (typeof o.grand !== 'string' || !o.grand.trim()) return { ok: false, reason: 'the layout has no Grand Total label' }
   if (!Array.isArray(o.checks) || !o.checks.length) return { ok: false, reason: 'the layout has no total to prove against' }
@@ -94,6 +100,7 @@ export function matchesProfile(text: string, p: CellProfile): boolean {
 /** Reads every page with the layout and proves the result. pages: the text runs of each page with their position. */
 export function runCellProfile(pages: Run[][], p: CellProfile): CellResult {
   const band = (x: number) => p.columns.find(c => x >= c.from && x < c.to)?.field
+  const stock = isStockProfile(p)
   const subRe = p.subtotal ? compilePattern(p.subtotal, 'subtotal') : null
   const grandRe = compilePattern(p.grand, 'grand')
   const chemRe = p.chemist ? compilePattern(p.chemist.pattern, 'chemist') : null
@@ -129,10 +136,11 @@ export function runCellProfile(pages: Run[][], p: CellProfile): CellResult {
       }
       const col = (f: CellField) => cells.filter(c => band(c.x) === f).map(c => c.s).join(' ').replace(/\s+/g, ' ').trim()
       const inv = col('invoice'), date = toIsoDate(col('date')), value = parseAmount(col('value'))
-      if (!inv || !date || value === null) continue  // titles, column headings and page furniture; a genuine line lost here fails the proof below
+      if (stock) { if (!col('product') || value === null || parseAmount(col('qty')) === null) continue }  // stock and sale: a line is a product with a quantity and a value
+      else if (!inv || !date || value === null) continue  // titles, column headings and page furniture; a genuine line lost here fails the proof below
       const amount = parseAmount(col('amount')) ?? value, qty = parseAmount(col('qty')) ?? 0
       const who = col('customer') || customer
-      if (!who) return { ok: false, reason: `a line for invoice ${inv} has no chemist above it` }
+      if (!who) return { ok: false, reason: stock ? `a line for ${col('product')} has no chemist` : `a line for invoice ${inv} has no chemist above it` }
       rows.push({ invoice_ref: inv, date, customer: who, chemist_code: code, code: col('code'), product: col('product'), packing: col('packing'), batch: col('batch'), qty, freeqty: col('freeqty'), scheme: col('scheme'), rate: col('rate'), value, amount, expiry: col('expiry') })
       sum.value += value; sum.amount += amount; block.value += value; block.amount += amount
     }
@@ -142,6 +150,11 @@ export function runCellProfile(pages: Run[][], p: CellProfile): CellResult {
   for (const c of p.checks) if (!near(sum[c.field], grand[c.field] ?? NaN)) return { ok: false, reason: `the lines add to ${sum[c.field].toFixed(2)} but the Grand Total is ${(grand[c.field] ?? 0).toFixed(2)}` }
   const field = p.valueField ?? 'value'
   return { ok: true, rows, chemists, total: sum[field], totals: { value: sum.value, amount: sum.amount } }
+}
+
+/** The same rows for a stock-and-sale report: chemist, product, sale and free quantity, and the printed sale value. */
+export function cellRowsToStockCsv(rows: CellRow[]): string {
+  return rsmToCsv(rows.map(r => ({ chemist: r.customer, chemist_code: r.chemist_code, product_code: r.code, product: r.product, sale_qty: r.qty, free_qty: parseAmount(r.freeqty) ?? 0, value: r.value })))
 }
 
 const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
@@ -171,7 +184,7 @@ export function cellRowsToCsv(rows: CellRow[], field: 'value' | 'amount' = 'valu
 
 /** Suggests column bands from the report's column-title row, to pre-fill the mapping screen. Bands run from the title's left edge to the next title's. */
 export function suggestColumns(runs: Run[]): { y: number; titles: { text: string; x: number; field: CellField | null }[] } | null {
-  const hints: [CellField, RegExp][] = [['invoice', /^(invoice|inv\.?|bill|doc|vch|voucher)\s*(no|number)?\.?$/i], ['date', /^((inv(oice)?|bill|vch|voucher|doc)\.?\s*)?date$/i], ['qty', /^qty\.?$|^quantity$/i], ['value', /(item|net|taxable)\s*(value|amt|amount)|^value$/i], ['amount', /^(total\s*|gross\s*|bill\s*)?(amount|value|amt)\.?\s*(\(.*\))?$/i], ['code', /^(item\s*)?code$/i], ['product', /^(product|item)(\s*name)?$/i], ['batch', /^batch/i], ['expiry', /^exp/i], ['customer', /^(customer|party|chemist|pharmacy|particulars)(\s*name)?(\s*\(.*\))?$/i], ['sr', /^(sr|s\.?\s*no)\.?$/i], ['freeqty', /^(free|bonus)(\s*(qty|quantity))?\.?$/i], ['rate', /^(rate|ptr|price)$/i], ['scheme', /^sch(eme)?\s*%?\.?$/i], ['packing', /^pack(ing)?$/i]]
+  const hints: [CellField, RegExp][] = [['invoice', /^(invoice|inv\.?|bill|doc|vch|voucher)\s*(no|number)?\.?$/i], ['date', /^((inv(oice)?|bill|vch|voucher|doc)\.?\s*)?date$/i], ['qty', /^((sale|sales)\s*)?(qty\.?|quantity)$/i], ['value', /(item|net|taxable)\s*(value|amt|amount)|^((sale|sales)\s*)?value$/i], ['amount', /^(total\s*|gross\s*|bill\s*)?(amount|value|amt)\.?\s*(\(.*\))?$/i], ['code', /^(item\s*)?code$/i], ['product', /^(product|item)(\s*name)?$/i], ['batch', /^batch/i], ['expiry', /^exp/i], ['customer', /^(customer|party|chemist|pharmacy|particulars)(\s*name)?(\s*\(.*\))?$/i], ['sr', /^(sr|sl|s\.?\s*no)\.?$/i], ['freeqty', /^(free|bonus)(\s*(qty|quantity))?\.?$/i], ['rate', /^(rate|ptr|price)$/i], ['scheme', /^sch(eme)?\s*%?\.?$/i], ['packing', /^pack(ing)?$/i]]
   const byY = new Map<number, Run[]>()
   for (const r of runs) { const k = Math.round(r.y * 10) / 10; byY.set(k, [...(byY.get(k) ?? []), r]) }
   let best: { y: number; titles: { text: string; x: number; field: CellField | null }[]; hit: number } | null = null
