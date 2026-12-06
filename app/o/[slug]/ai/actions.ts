@@ -16,7 +16,7 @@ export async function saveSettings(slug: string, formData: FormData) {
   if (!p.success) back(path, 'error', 'Check the numbers you entered.')
   const { error } = await sb.from('ai_settings').upsert({
     org_id: org.id, strategy: p.data.strategy, free_monthly_token_budget: p.data.free, paid_monthly_budget_usd: p.data.paid,
-    redact_pii: formData.get('redact') === 'on', updated_by: user.id, updated_at: new Date().toISOString(),
+    redact_pii: formData.get('redact') === 'on', allow_document_transfer: formData.get('docs') === 'on', updated_by: user.id, updated_at: new Date().toISOString(),
   })
   if (error) back(path, 'error', error.message)
   await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.settings_changed', p_entity: 'ai_settings', p_entity_id: org.id, p_details: { strategy: p.data.strategy } })

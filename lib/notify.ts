@@ -9,7 +9,7 @@ function senderAddress(): string {
 }
 
 /** Sends through Resend. `fromName` is the display name (e.g. the organisation), the address is one verified domain address. */
-export async function sendEmail(to: string, subject: string, text: string, opts?: { fromName?: string; button?: { label: string; url: string } }): Promise<{ ok: boolean; error?: string }> {
+export async function sendEmail(to: string, subject: string, text: string, opts?: { fromName?: string; button?: { label: string; url: string }; idempotencyKey?: string }): Promise<{ ok: boolean; error?: string }> {
   const key = process.env.RESEND_API_KEY
   if (!key) return { ok: false, error: 'RESEND_API_KEY not configured' }
   const name = (opts?.fromName ?? 'Nemus CRM').replace(/[<>",\r\n]/g, '').slice(0, 80) || 'Nemus CRM'
@@ -19,7 +19,7 @@ export async function sendEmail(to: string, subject: string, text: string, opts?
     + `</div>`
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(opts?.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}) },
     body: JSON.stringify({ from: `${name} <${senderAddress()}>`, to: [to], subject, text: opts?.button ? `${text}\n\n${opts.button.url}` : text, html }),
     signal: AbortSignal.timeout(15000),
   })

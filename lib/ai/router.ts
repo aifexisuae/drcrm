@@ -3,7 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { decryptSecret } from '@/lib/crypto'
 import { PROVIDERS, type Provider, type Tier } from './catalog'
 import { callProvider, ProviderError, type ChatMessage } from './providers'
-import { redact, redactLight } from './redact'
+import { redact, redactLight, redactDocument } from './redact'
+import { isDocumentPurpose, projectCostUsd } from './budget'
 import { defer } from '@/lib/defer'
 
 export type AIResult = {
@@ -32,11 +33,18 @@ export async function runAI(opts: {
   const { orgId, userId, purpose } = opts
   const trail: AIResult['trail'] = []
 
-  const [{ data: s }, { data: cfgs }, { data: usage }] = await Promise.all([
+  const [{ data: s, error: sErr }, { data: cfgs, error: cErr }, { data: usage, error: uErr }] = await Promise.all([
     admin.from('ai_settings').select('*').eq('org_id', orgId).maybeSingle(),
     admin.from('ai_model_configs').select('*').eq('org_id', orgId).eq('enabled', true).order('priority'),
     admin.rpc('ai_usage_this_month', { p_org: orgId }),
   ])
+  if (cErr) return { ok: false, trail: [{ label: 'AI settings', tier: 'free', outcome: 'error', detail: 'The model list could not be read: ' + cErr.message.slice(0, 120) }] }
+  // The documents switch: statement text and other documents are not sent to any provider when an administrator has turned it off.
+  if (s && s.allow_document_transfer === false && isDocumentPurpose(purpose)) {
+    return { ok: false, trail: [{ label: 'Documents', tier: 'free', outcome: 'skipped_budget', detail: 'Sending documents to AI is turned off for this organisation (AI settings).' }] }
+  }
+  // Without readable settings or usage the spend cannot be checked, so paid models are not used (free models cost nothing and still run).
+  const spendUnknown = !!(sErr || uErr)
   const strategy: string = s?.strategy ?? 'free_first'
   const redactPii: boolean = s?.redact_pii ?? true
   const freeBudget: number | null = s?.free_monthly_token_budget ?? null
@@ -52,7 +60,7 @@ export async function runAI(opts: {
   else if (strategy === 'paid_only') chain = chain.filter(c => c.tier === 'paid')
   else chain = [...chain.filter(c => c.tier === 'free'), ...chain.filter(c => c.tier === 'paid')]
 
-  const messages = redactPii ? opts.messages.map(m => ({ ...m, content: (opts.light ? redactLight : redact)(m.content) })) : opts.messages
+  const messages = redactPii ? opts.messages.map(m => ({ ...m, content: (isDocumentPurpose(purpose) ? redactDocument : opts.light ? redactLight : redact)(m.content) })) : opts.messages
   const log = (c: Record<string, any>, status: string, extra: Record<string, unknown> = {}) =>   // eslint-disable-line @typescript-eslint/no-explicit-any
     admin.from('ai_usage').insert({ org_id: orgId, user_id: userId, model_config_id: c.id, provider: c.provider, model: c.model, tier: c.tier, purpose, status, ...extra })
 
@@ -68,15 +76,33 @@ export async function runAI(opts: {
       }
       continue
     }
+    if (c.tier === 'paid' && spendUnknown) {
+      trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: 'Paid models are not used because the settings or this month\'s usage could not be read' })
+      continue
+    }
     if (c.tier === 'paid' && used.paidCost >= paidBudget) {
       trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: `Monthly paid cap of $${paidBudget} reached` })
       await log(c, 'skipped_budget')
       continue
     }
+    // Reserve the worst-case cost of this call before making it, under a lock in the database, so parallel calls cannot spend past the cap together.
+    let reservation: number | null = null
+    if (c.tier === 'paid') {
+      const projected = projectCostUsd(messages, c, opts.interactive?.maxTokens)
+      const { data: rid, error: rErr } = await admin.rpc('ai_reserve_paid', { p_org: orgId, p_user: userId, p_config: c.id, p_provider: c.provider, p_model: c.model, p_purpose: purpose, p_cap: paidBudget, p_projected: projected })
+      if (rErr || rid === null || rid === undefined) {
+        trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: rErr ? 'The spend could not be reserved: ' + rErr.message.slice(0, 100) : `This call could cost up to $${projected.toFixed(4)} and would pass the monthly paid cap of $${paidBudget}` })
+        if (!rErr) await log(c, 'skipped_budget')
+        continue
+      }
+      reservation = Number(rid)
+    }
+    const settle = async (patch: Record<string, unknown>) => { if (reservation !== null) { const { error: e } = await admin.from('ai_usage').update(patch).eq('id', reservation).eq('status', 'reserved'); if (e) console.error('ai_usage reservation could not be settled', reservation, e.message) } }
     let key: string | undefined
     let undecryptable = false
     try { key = c.api_key_encrypted ? decryptSecret(c.api_key_encrypted) : process.env[PROVIDERS.find(p => p.id === c.provider)!.keyEnv] } catch { key = undefined; undecryptable = true }
     if (!key) {
+      await settle({ status: 'error', cost_usd: 0, error: 'No API key' })
       trail.push({ label: c.label, tier: c.tier, outcome: 'no_key', detail: undecryptable ? 'The saved API key could not be read. Enter it again.' : 'No API key configured' })
       continue
     }
@@ -99,12 +125,14 @@ export async function runAI(opts: {
         ? (r.promptTokens * Number(c.input_cost_per_mtok ?? 0) + r.completionTokens * Number(c.output_cost_per_mtok ?? 0)) / 1e6
         : 0
       const done = r
-      await defer(() => log(c, 'ok', { prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost }))
+      if (reservation !== null) await settle({ status: 'ok', prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost })
+      else await defer(() => log(c, 'ok', { prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost }))
       trail.push({ label: c.label, tier: c.tier, outcome: 'used' })
       return { ok: true, text: r.text, model: `${c.provider}/${c.model}`, tier: c.tier, trail }
     } catch (e) {
       const pe = e instanceof ProviderError ? e : new ProviderError('error', (e as Error).message)
-      await log(c, pe.kind, { error: pe.message.slice(0, 500) })
+      if (reservation !== null) await settle({ status: pe.kind, cost_usd: 0, error: pe.message.slice(0, 500) })
+      else await log(c, pe.kind, { error: pe.message.slice(0, 500) })
       trail.push({ label: c.label, tier: c.tier, outcome: pe.kind, detail: pe.message.slice(0, 160) })
     }
   }

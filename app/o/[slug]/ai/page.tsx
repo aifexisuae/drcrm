@@ -124,6 +124,7 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
             <label className="lbl">Paid cap (USD / month)<input className="fld" type="number" min={0} step="0.01" name="paid" defaultValue={s?.paid_monthly_budget_usd ?? 50} disabled={!manage} /></label>
           </div>
           <label className="perm"><input type="checkbox" name="redact" defaultChecked={s?.redact_pii ?? true} disabled={!manage} /><span>Hide emails, phone numbers and IDs before sending</span></label>
+          <label className="perm"><input type="checkbox" name="docs" defaultChecked={s?.allow_document_transfer ?? true} disabled={!manage} /><span>Allow sending statements and other documents to AI models. Turn off to keep all document text inside the platform: PDFs are then not read by AI. Chemist names, product names, numbers and addresses are sent when this is on; emails, bank accounts, phone numbers and tax ids are hidden.</span></label>
           {manage && <div><Submit className="btn pri">Save</Submit></div>}
         </form>
       </details>
