@@ -12,3 +12,10 @@ describe('AI call log', () => {
     expect(router).toContain('response_excerpt')
   })
 })
+describe('output limit for long replies', () => {
+  it('statement reads ask for a larger output limit than the model default', () => {
+    const pipe = readFileSync('lib/statements/pipeline.ts', 'utf8')
+    expect(pipe).toMatch(/purpose: 'statement_pdf'[^\n]*minOutputTokens: 8000/)
+    expect(router).toContain('Math.max(c.max_output_tokens ?? 1024, opts.minOutputTokens ?? 0)')
+  })
+})

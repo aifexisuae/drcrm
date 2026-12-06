@@ -35,6 +35,8 @@ export async function runAI(opts: {
   interactive?: { timeoutMs: number; maxTokens: number }
   /** Optional: the statement file this call is for and a short note on the request (e.g. "chunk 3 of 12"). Only used for the AI call log. */
   context?: { fileId?: string; note?: string }
+  /** The reply may be long (e.g. many statement rows): use at least this many output tokens even if the model is set lower. Capped at 32000. */
+  minOutputTokens?: number
 }): Promise<AIResult> {
   const admin = supabaseAdmin()
   const { orgId, userId, purpose } = opts
@@ -76,6 +78,8 @@ export async function runAI(opts: {
   const log = (c: Record<string, any>, status: string, extra: Record<string, unknown> = {}) =>   // eslint-disable-line @typescript-eslint/no-explicit-any
     admin.from('ai_usage').insert({ org_id: orgId, user_id: userId, model_config_id: c.id, provider: c.provider, model: c.model, tier: c.tier, purpose, status, ...tag, ...extra })
 
+  // A model's own limit (default 1024) is far too small for a statement chunk, and reasoning models also spend it on thinking, which cuts the reply off mid-row.
+  const outCap = (c: Record<string, any>) => Math.min(32000, Math.max(c.max_output_tokens ?? 1024, opts.minOutputTokens ?? 0))   // eslint-disable-line @typescript-eslint/no-explicit-any
   let freeExhaustedNotified = false
   for (const c of chain) {
     if (Date.now() > deadline - MIN_CALL_MS) { trail.push({ label: c.label, tier: c.tier, outcome: 'error', detail: 'Ran out of time' }); continue }
@@ -100,7 +104,7 @@ export async function runAI(opts: {
     // Reserve the worst-case cost of this call before making it, under a lock in the database, so parallel calls cannot spend past the cap together.
     let reservation: number | null = null
     if (c.tier === 'paid') {
-      const projected = projectCostUsd(messages, c, opts.interactive?.maxTokens)
+      const projected = projectCostUsd(messages, { ...c, max_output_tokens: outCap(c) }, opts.interactive?.maxTokens)
       const { data: rid, error: rErr } = await admin.rpc('ai_reserve_paid', { p_org: orgId, p_user: userId, p_config: c.id, p_provider: c.provider, p_model: c.model, p_purpose: purpose, p_cap: paidBudget, p_projected: projected })
       if (rErr || rid === null || rid === undefined) {
         trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: rErr ? 'The spend could not be reserved: ' + rErr.message.slice(0, 100) : `This call could cost up to $${projected.toFixed(4)} and would pass the monthly paid cap of $${paidBudget}` })
@@ -122,7 +126,7 @@ export async function runAI(opts: {
       // A busy model (HTTP 503 / 429 / 5xx) is usually back within seconds: retry it twice before moving to the next model.
       let r: Awaited<ReturnType<typeof callProvider>> | undefined
       for (let attempt = 0; ; attempt++) {
-        try { r = await callProvider(c.provider as Provider, c.model, key, messages, Math.min(c.max_output_tokens ?? 1024, opts.interactive?.maxTokens ?? 1e9), Math.max(MIN_CALL_MS, Math.min(opts.interactive?.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now() - 1000))); break }
+        try { r = await callProvider(c.provider as Provider, c.model, key, messages, Math.min(outCap(c), opts.interactive?.maxTokens ?? 1e9), Math.max(MIN_CALL_MS, Math.min(opts.interactive?.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now() - 1000))); break }
         catch (err) {
           const st = err instanceof ProviderError ? err.status : undefined
           const spent = err instanceof ProviderError && /exceeded your current quota|billing details|quota/i.test(err.message)  // out of quota: retrying only burns more of it
