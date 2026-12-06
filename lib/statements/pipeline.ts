@@ -251,7 +251,7 @@ export async function readPdfFile(o: {
     if (!ke) { file.kind = conv.kind; if (conv.kind === 'invoice') file.value_basis = 'ptr' }
   }
   const printed = printedGrandTotal(text), got = ok.reduce((t, r) => t + (parseNumber(r.amount as string | number) ?? 0), 0)
-  const totalNote = printed !== null && shape !== 'product' && Math.abs(Math.abs(got) - printed) > 1 ? `The rows add up to ${got.toFixed(2)} but the statement prints a total of ${printed.toFixed(2)}, so rows may be missing or wrong.` : ''
+  const totalNote = printed !== null && (shape !== 'product' || ok.every(r => parseNumber(r.amount as string | number) !== null)) && Math.abs(Math.abs(got) - printed) > 1 ? `The rows add up to ${got.toFixed(2)} but the statement prints a total of ${printed.toFixed(2)}, so rows may be missing or wrong.` : ''
   const note = [
     `Read from the PDF with AI as ${shape === 'invoice' ? 'invoice lines' : shape === 'product' ? 'product lines per chemist' : 'chemist amounts'}: ${ok.length} row(s) kept.`,
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
