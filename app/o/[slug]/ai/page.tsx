@@ -4,6 +4,8 @@ import { saveSettings, addModel, addChosenModel, setKey, toggleModel, deleteMode
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { Submit } from '@/components/Submit'
 
+export const maxDuration = 60
+
 export default async function AI({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
   const f = flash(await searchParams)

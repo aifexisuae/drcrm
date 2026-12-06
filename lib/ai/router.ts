@@ -2,7 +2,7 @@ import 'server-only'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { decryptSecret } from '@/lib/crypto'
 import { PROVIDERS, type Provider, type Tier } from './catalog'
-import { callProvider, ProviderError, type ChatMessage } from './providers'
+import { callProvider, ProviderError, CALL_TIMEOUT_MS, type ChatMessage } from './providers'
 import { redact, redactLight, redactDocument } from './redact'
 import { isDocumentPurpose, projectCostUsd } from './budget'
 import { defer } from '@/lib/defer'
@@ -22,6 +22,11 @@ export type AIResult = {
  * organisation's monthly free budget is skipped, and the next model is tried. Paid models stop at the paid USD cap.
  * Callers MUST have authorised the user (ai.use) before calling this.
  */
+/** Longest a whole run (all models together) may take when the caller sets no deadline of its own. */
+const DEFAULT_TOTAL_MS = 100_000
+/** A model is not started with less time than this left. */
+const MIN_CALL_MS = 5_000
+
 export async function runAI(opts: {
   orgId: string; userId: string | null; purpose: string; messages: ChatMessage[]; light?: boolean
   /** Epoch ms. After this no further model is tried, so a caller with a hard time limit gets an answer instead of a crash. */
@@ -32,6 +37,8 @@ export async function runAI(opts: {
   const admin = supabaseAdmin()
   const { orgId, userId, purpose } = opts
   const trail: AIResult['trail'] = []
+  // Every call has an overall time limit, so a slow or silent model ends in a clear message instead of an endless wait.
+  const deadline = opts.deadline ?? Date.now() + DEFAULT_TOTAL_MS
 
   const [{ data: s, error: sErr }, { data: cfgs, error: cErr }, { data: usage, error: uErr }] = await Promise.all([
     admin.from('ai_settings').select('*').eq('org_id', orgId).maybeSingle(),
@@ -66,7 +73,7 @@ export async function runAI(opts: {
 
   let freeExhaustedNotified = false
   for (const c of chain) {
-    if (opts.deadline && Date.now() > opts.deadline) { trail.push({ label: c.label, tier: c.tier, outcome: 'error', detail: 'Ran out of time' }); continue }
+    if (Date.now() > deadline - MIN_CALL_MS) { trail.push({ label: c.label, tier: c.tier, outcome: 'error', detail: 'Ran out of time' }); continue }
     if (c.tier === 'free' && freeBudget !== null && used.free >= freeBudget) {
       trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: 'Monthly free token budget reached' })
       await log(c, 'skipped_budget')
@@ -110,13 +117,13 @@ export async function runAI(opts: {
       // A busy model (HTTP 503 / 429 / 5xx) is usually back within seconds: retry it twice before moving to the next model.
       let r: Awaited<ReturnType<typeof callProvider>> | undefined
       for (let attempt = 0; ; attempt++) {
-        try { r = await callProvider(c.provider as Provider, c.model, key, messages, Math.min(c.max_output_tokens ?? 1024, opts.interactive?.maxTokens ?? 1e9), opts.interactive?.timeoutMs); break }
+        try { r = await callProvider(c.provider as Provider, c.model, key, messages, Math.min(c.max_output_tokens ?? 1024, opts.interactive?.maxTokens ?? 1e9), Math.max(MIN_CALL_MS, Math.min(opts.interactive?.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now() - 1000))); break }
         catch (err) {
           const st = err instanceof ProviderError ? err.status : undefined
           const spent = err instanceof ProviderError && /exceeded your current quota|billing details|quota/i.test(err.message)  // out of quota: retrying only burns more of it
           const busy = !spent && (st === 408 || st === 429 || st === 503 || st === 502 || st === 504 || st === 500)
           const wait = [3000, 8000][attempt] + Math.floor(Math.random() * 1000)
-          if (!busy || opts.interactive || attempt >= (st === 408 ? 1 : 2) || (opts.deadline && Date.now() + wait + 90_000 > opts.deadline)) throw err
+          if (!busy || opts.interactive || attempt >= (st === 408 ? 1 : 2) || (Date.now() + wait + MIN_CALL_MS > deadline)) throw err
           await new Promise(res => setTimeout(res, wait))
         }
       }

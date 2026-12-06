@@ -107,7 +107,7 @@ export async function testAI(slug: string, formData: FormData) {
   try { await assertPerm(sb, org.id, 'ai.use') } catch (e) { back(path, 'error', (e as Error).message) }
   const prompt = String(formData.get('prompt') ?? '').slice(0, 2000)
   if (!prompt.trim()) back(path, 'error', 'Enter a prompt.')
-  const r = await runAI({ orgId: org.id, userId: user.id, purpose: 'test', messages: [{ role: 'user', content: prompt }] })
+  const r = await runAI({ orgId: org.id, userId: user.id, purpose: 'test', interactive: { timeoutMs: 15_000, maxTokens: 100 }, deadline: Date.now() + 50_000, messages: [{ role: 'user', content: prompt }] })
   const trail = r.trail.map(t => `${t.label} (${t.tier}): ${t.outcome}`).join(' → ')
   if (!r.ok) back(path, 'error', `No model could answer. ${trail}`)
   back(path, 'ok', `${r.model} (${r.tier}) replied: ${(r.text ?? '').slice(0, 250)} | Trail: ${trail}`)
