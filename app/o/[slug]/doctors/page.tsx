@@ -17,10 +17,12 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   const PAGE = 50, page = Math.max(0, (Number(sp.page) || 1) - 1)
   const term = String(sp.q ?? '').trim().replace(/[%,()*\\]/g, ' ').slice(0, 80)
   const status = sp.status === 'active' || sp.status === 'inactive' ? sp.status : ''
+  const territory = String(sp.territory ?? '').slice(0, 120)
   const COLS = 'id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active'
   let dq = ctx.sb.from('doctors').select(COLS, { count: 'exact' }).eq('org_id', ctx.org.id)
   if (term) dq = dq.or(`name.ilike.%${term}%,code.ilike.%${term}%,territory.ilike.%${term}%,specialty.ilike.%${term}%`)
   if (status) dq = dq.eq('active', status === 'active')
+  if (territory) dq = dq.eq('territory', territory)
   const [{ data: docs, count: total }, { count: allCount }, { count: activeCount }, terr, team] = await Promise.all([
     dq.order('code').order('id').range(page * PAGE, page * PAGE + PAGE - 1),
     ctx.sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id),
@@ -28,8 +30,9 @@ export default async function Doctors({ params, searchParams }: { params: Promis
     pageAllWaves<{ territory: string | null }>((a, b) => ctx.sb.from('doctors').select('territory').eq('org_id', ctx.org.id).not('territory', 'is', null).order('id').range(a, b)),
     people(ctx),
   ])
+  const territories = [...new Set(terr.map(d => d.territory ?? '').filter(t => t.trim()))].sort((a, b) => a.localeCompare(b))
   const pages = Math.max(1, Math.ceil((total ?? 0) / PAGE))
-  const link = (p: number) => `/o/${slug}/doctors?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}page=${p}`
+  const link = (p: number) => `/o/${slug}/doctors?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}${territory ? `territory=${encodeURIComponent(territory)}&` : ''}page=${p}`
   const picker = (name: string, def?: string | null) => (
     <select className="fld" name={name} defaultValue={def ?? ''} aria-label={name === 'mr_user_id' ? 'Medical representative' : 'Area sales manager'}>
       <option value="">— none —</option>
@@ -71,10 +74,11 @@ export default async function Doctors({ params, searchParams }: { params: Promis
         <form method="get" className="row" style={{ marginBottom: 12 }}>
           <input className="fld" name="q" defaultValue={term} placeholder="Search name, code, territory or specialty" aria-label="Search doctors" />
           <select className="fld" name="status" defaultValue={status} aria-label="Status"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+          <select className="fld" name="territory" defaultValue={territory} aria-label="Territory"><option value="">All territories</option>{territories.map(t => <option key={t} value={t}>{t}</option>)}{territory && !territories.includes(territory) && <option value={territory}>{territory}</option>}</select>
           <button className="btn auto" type="submit">Search</button>
-          {(term || status) && <Link className="btn auto" href={`/o/${slug}/doctors`}>Clear</Link>}
+          {(term || status || territory) && <Link className="btn auto" href={`/o/${slug}/doctors`}>Clear</Link>}
         </form>
-        {!docs?.length ? <div className="empty">{term || status ? 'No doctor matches that search.' : <>No doctors yet.{manage ? ' Add the first one above.' : ''}</>}</div> : (
+        {!docs?.length ? <div className="empty">{term || status || territory ? 'No doctor matches that search.' : <>No doctors yet.{manage ? ' Add the first one above.' : ''}</>}</div> : (
           <>
             <div className="scroll">
               <table>
