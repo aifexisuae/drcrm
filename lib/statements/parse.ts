@@ -1,4 +1,4 @@
-import { rowFields } from './rowfields'
+import { rowFields, printedProductName } from './rowfields'
 // Pure parsing helpers for distributor statements. No framework or database imports, so they can be unit tested.
 
 export type Field =
@@ -232,7 +232,7 @@ export function extractLines(opts: {
       line_no: rowNo, doc_type, invoice_ref: inv, line_ref, txn_date: date, pharmacy_name_raw: name,
       pharmacy_tax_id_raw: clean(cell(r, 'pharmacy_tax_id')) || null, pharmacy_address_raw: clean(cell(r, 'pharmacy_address')) || null, sku: clean(cell(r, 'sku')) || null,
       quantity: parseNumber(cell(r, 'quantity')), value: signed, collected_value: col, dedupe_key: key,
-      product_raw: clean(cell(r, 'sku')) || null, free_quantity: rf.free_qty, rate: rf.rate,
+      product_raw: printedProductName(detail) ?? (clean(cell(r, 'sku')) || null), free_quantity: rf.free_qty, rate: rf.rate,
     })
   }
   return { lines, issues, duplicates, outOfPeriod, rowLog }

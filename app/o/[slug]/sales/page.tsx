@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { isMissingColumn } from '@/lib/db-errors'
 import { Suspense } from 'react'
 import { loadOrg, requirePerm, type OrgCtx } from '@/lib/auth'
 import { chemistName, day, money } from '@/lib/format'
@@ -98,7 +99,8 @@ async function Table({ ctx, f, dists }: { ctx: OrgCtx; f: F; dists: { id: string
   }
   const BASE = 'id,txn_date,distributor_id,pharmacy_id,pharmacy_name_raw,sku,product_id,quantity,value,doc_type,category'
   let res = await query(`${BASE},free_quantity,rate,product_raw`)
-  if (res.error) res = await query(BASE)
+  if (res.error && isMissingColumn(res.error)) res = await query(BASE)
+  if (res.error) throw new Error('Could not read the sales ledger: ' + res.error.message)
   const { data: rows, count } = res
   const list = (rows ?? []) as unknown as Row[]
 

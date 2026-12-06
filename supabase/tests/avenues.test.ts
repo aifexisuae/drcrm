@@ -86,10 +86,30 @@ describe('every line keeps the same fields', () => {
     const h = csv[0].split(','), m = autoMap(h)
     const rows = csv.filter(Boolean).map(l => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
     const ex = extractLines({ rows, headerIdx: 0, map: m, dateOrder: 'ymd', distributorId: 'd', periodStart: '2026-10-01', periodEnd: '2026-10-31' })
-    expect(ex.lines[0].rate).toBe(48); expect(ex.lines[0].free_quantity).toBe(0); expect(ex.lines[0].product_raw).toBe('PROD103')
+    expect(ex.lines[0].rate).toBe(48); expect(ex.lines[0].free_quantity).toBe(0); expect(ex.lines[0].product_raw).toBe('MINOIL 400 IU DROPS'); expect(ex.lines[0].sku).toBe('PROD103')
   })
   it('stock-and-sale rate is the value over the quantity, empty when there is none', async () => {
     const { unitRate } = await import('../../lib/statements/stocksale')
     expect(unitRate(6, 2372.58)).toBe(395.43); expect(unitRate(0, 10)).toBeNull(); expect(unitRate(-4, -10)).toBeNull(); expect(unitRate(3, null)).toBeNull()
+  })
+})
+
+describe('printed product name versus item code', () => {
+  const run = (header: string[], row: string[]) => {
+    const m = autoMap(header)
+    return extractLines({ rows: [header, row], headerIdx: 0, map: m, dateOrder: 'ymd', distributorId: 'd', periodStart: '2026-10-01', periodEnd: '2026-10-31' }).lines[0]
+  }
+  const H = ['Invoice No', 'Invoice Date', 'Customer Name', 'Item Code', 'Product Name', 'Qty', 'Amount']
+  it('with both columns, the printed product is the NAME and the code stays in sku', () => {
+    const l = run(H, ['A1', '2026-10-03', 'Some Chemist', 'F0043', 'NEGRIBEST CREAM 60GM', '2', '100'])
+    expect(l.sku).toBe('F0043'); expect(l.product_raw).toBe('NEGRIBEST CREAM 60GM')
+  })
+  it('with only a code column, the code is what was printed', () => {
+    const l = run(['Invoice No', 'Invoice Date', 'Customer Name', 'Item Code', 'Qty', 'Amount'], ['A1', '2026-10-03', 'Some Chemist', 'F0043', '2', '100'])
+    expect(l.product_raw).toBe('F0043')
+  })
+  it('with only a name column, the name is what was printed', () => {
+    const l = run(['Invoice No', 'Invoice Date', 'Customer Name', 'Product Name', 'Qty', 'Amount'], ['A1', '2026-10-03', 'Some Chemist', 'NEGRIBEST CREAM 60GM', '2', '100'])
+    expect(l.product_raw).toBe('NEGRIBEST CREAM 60GM')
   })
 })

@@ -56,3 +56,14 @@ export function rowFields(detail: Record<string, unknown> | null | undefined): R
   }
   return out
 }
+
+/** The product NAME as the distributor printed it, from a column titled like a product name. Empty when the file has only an item code. */
+export function printedProductName(detail: Record<string, unknown> | null | undefined): string | null {
+  if (!detail) return null
+  for (const [k, raw] of Object.entries(detail)) {
+    if (!k.startsWith('col:') || raw === null || raw === undefined) continue
+    const h = norm(k.slice(4)), val = String(raw).trim()
+    if (val && /^(product|product name|product description|item name|item description|description|particulars|medicine|medicine name|drug name|material|material name|article|article name)$/.test(h)) return val.slice(0, 160)
+  }
+  return null
+}

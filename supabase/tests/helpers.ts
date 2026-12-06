@@ -5,6 +5,14 @@ import { join } from 'node:path'
 const ADMIN_URL = process.env.TEST_PG_ADMIN_URL ?? 'postgres://postgres@/postgres?host=/tmp&port=54329'
 const DB = 'nemus_rls_test'
 
+/** The admin URL with its database name replaced by the disposable test database. Works for both "…/postgres" and "…/postgres?host=…" forms. */
+export function testDbUrl(adminUrl: string = ADMIN_URL): string {
+  // Not new URL(): a socket URL such as postgres://postgres@/postgres?host=/tmp has no host and is not a valid WHATWG URL.
+  const m = /^(postgres(?:ql)?:\/\/[^/?#]*)(?:\/([^?#]*))?(\?[^#]*)?$/.exec(adminUrl)
+  if (!m) throw new Error('TEST_PG_ADMIN_URL is not a postgres:// URL')
+  return `${m[1]}/${DB}${m[3] ?? ''}`
+}
+
 export async function resetDatabase() {
   const admin = new Client({ connectionString: ADMIN_URL })
   await admin.connect()
@@ -19,9 +27,11 @@ export async function resetDatabase() {
 }
 
 export async function connect() {
-  const url = ADMIN_URL.replace('/postgres?', `/${DB}?`)
-  const c = new Client({ connectionString: url })
+  const c = new Client({ connectionString: testDbUrl() })
   await c.connect()
+  // Never run the bootstrap SQL against anything but the disposable database (the admin database survives resets).
+  const { rows } = await c.query('select current_database() as db')
+  if (rows[0].db !== DB) { await c.end(); throw new Error(`Refusing to use database "${rows[0].db}": tests run only in ${DB}`) }
   await c.query("set timezone = 'UTC'")   // as on Supabase: current_date must match the UTC dates the tests compute
   return c
 }

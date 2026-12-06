@@ -1,4 +1,5 @@
 import { pageAllWaves } from '@/lib/parallel'
+import { isMissingColumn } from '@/lib/db-errors'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
@@ -64,6 +65,7 @@ export default async function StatementDetail({ params, searchParams }: { params
       (async () => {
         const q = (cols: string) => ctx.sb.from('statement_lines').select(cols).eq('file_id', id).order('line_no').limit(300)
         const r = await q('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value,product_raw,rate')
+        if (r.error && !isMissingColumn(r.error)) throw new Error('Could not read the statement lines: ' + r.error.message)
         return r.error ? q('id,line_no,doc_type,invoice_ref,line_ref,txn_date,pharmacy_name_raw,value,match_status,match_method,match_confidence,pharmacy_id,sku,quantity,free_quantity,product_id,ptr_value') : r
       })(),
       salesTotals(ctx.sb, { org: ctx.org.id, file: id }),

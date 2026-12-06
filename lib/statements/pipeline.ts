@@ -437,6 +437,7 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
   } catch (e) {
     const msg = (e as Error).message
     const clash = /dedupe_key|duplicate key/i.test(msg)
+    if (/product_raw|"rate"|column .*rate/i.test(msg) && /does not exist|could not find/i.test(msg)) return { ok: false, message: 'Import failed and nothing was saved: the database is missing migration 44 (product, free quantity and rate on each line). Run it in Supabase, then extract again.', counts: none, dry, learned: [] }
     return { ok: false, message: 'Import failed and nothing was saved: ' + (clash ? 'another statement saved some of the same rows at the same moment. Retry: those rows will then be recognised as already imported.' : friendly(msg)), counts: none, dry, learned: [] }
   }
   return { ok: true, message: `Extracted ${lineRows.length} line(s): ${counts.matched} matched automatically, ${counts.exception} need review in Exceptions, ${counts.floating} floating (chemist not in master).`, counts: tally, dry, learned, leftOutProducts: leftOut.length }
