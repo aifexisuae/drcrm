@@ -3,6 +3,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createPharmacy, approveAllMappings } from './actions'
 import { Avatar, Stat, ICON } from '@/components/ui'
 import { Submit } from '@/components/Submit'
+import { LiveSearch } from '@/components/LiveSearch'
 
 export default async function Pharmacies({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -20,7 +21,7 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
     return q
   }
   let pq = ctx.sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id,active', { count: 'exact' }).eq('org_id', ctx.org.id)
-  if (term) pq = pq.or(`registered_name.ilike.%${term}%,trading_name.ilike.%${term}%,code.ilike.%${term}%,tax_id.ilike.%${term}%`)
+  for (const w of term.split(/\s+/).filter(Boolean).slice(0, 5)) pq = pq.or(`registered_name.ilike.%${w}%,trading_name.ilike.%${w}%,code.ilike.%${w}%,tax_id.ilike.%${w}%`)  // every typed word must match somewhere, in any order
   const [{ data: rows, count: total }, { count: allCount }, { count: nApproved }, { count: nProposed }, { count: proposedByMe }, { count: proposedByOthers }] = await Promise.all([
     pq.order('code').order('id').range(page * PAGE, page * PAGE + PAGE - 1),
     ctx.sb.from('pharmacies').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id),
@@ -80,11 +81,7 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
         </details>
       )}
       <div className="card listcard">
-        <form method="get" className="row" style={{ marginBottom: 12 }}>
-          <input className="fld" name="q" defaultValue={term} placeholder="Search name, code or tax ID" aria-label="Search chemists" />
-          <button className="btn auto" type="submit">Search</button>
-          {term && <Link className="btn auto" href={`/o/${slug}/pharmacies`}>Clear</Link>}
-        </form>
+        <LiveSearch base={`/o/${slug}/pharmacies`} q={term} placeholder="Search name, code or tax ID" label="Search chemists" />
         {!rows?.length ? <div className="empty">{term ? 'No chemist matches that search.' : 'No chemists yet.'}</div> : (
           <><div className="scroll"><table>
             <thead><tr><th>Chemist</th><th>Tax ID</th><th>Aliases</th><th>Doctors</th></tr></thead>
