@@ -5,6 +5,7 @@ import { createDoctor } from './actions'
 import { Avatar, Tag, Who, Stat, ICON, PinIcon } from '@/components/ui'
 import { pageAllWaves } from '@/lib/parallel'
 import { Submit } from '@/components/Submit'
+import { LiveFilters } from '@/components/LiveFilters'
 
 export default async function Doctors({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -20,7 +21,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   const territory = String(sp.territory ?? '').slice(0, 120)
   const COLS = 'id,code,name,specialty,territory,scheme,mr_user_id,mr_name,asm_user_id,active'
   let dq = ctx.sb.from('doctors').select(COLS, { count: 'exact' }).eq('org_id', ctx.org.id)
-  if (term) dq = dq.or(`name.ilike.%${term}%,code.ilike.%${term}%,territory.ilike.%${term}%,specialty.ilike.%${term}%`)
+  for (const w of term.split(/\s+/).filter(Boolean).slice(0, 5)) dq = dq.or(`name.ilike.%${w}%,code.ilike.%${w}%,territory.ilike.%${w}%,specialty.ilike.%${w}%`)  // every typed word must match somewhere, in any order
   if (status) dq = dq.eq('active', status === 'active')
   if (territory) dq = dq.eq('territory', territory)
   const [{ data: docs, count: total }, { count: allCount }, { count: activeCount }, terr, team] = await Promise.all([
@@ -71,13 +72,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
         </details>
       )}
       <div className="card listcard">
-        <form method="get" className="row" style={{ marginBottom: 12 }}>
-          <input className="fld" name="q" defaultValue={term} placeholder="Search name, code, territory or specialty" aria-label="Search doctors" />
-          <select className="fld" name="status" defaultValue={status} aria-label="Status"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
-          <select className="fld" name="territory" defaultValue={territory} aria-label="Territory"><option value="">All territories</option>{territories.map(t => <option key={t} value={t}>{t}</option>)}{territory && !territories.includes(territory) && <option value={territory}>{territory}</option>}</select>
-          <button className="btn auto" type="submit">Search</button>
-          {(term || status || territory) && <Link className="btn auto" href={`/o/${slug}/doctors`}>Clear</Link>}
-        </form>
+        <LiveFilters base={`/o/${slug}/doctors`} q={term} status={status} territory={territory} territories={territories} placeholder="Search name, code, territory or specialty" />
         {!docs?.length ? <div className="empty">{term || status || territory ? 'No doctor matches that search.' : <>No doctors yet.{manage ? ' Add the first one above.' : ''}</>}</div> : (
           <>
             <div className="scroll">
