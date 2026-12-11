@@ -20,21 +20,24 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   const term = String(sp.q ?? '').trim().replace(/[%,()*\\]/g, ' ').slice(0, 80)
   const status = sp.status === 'active' || sp.status === 'inactive' ? sp.status : ''
   const territory = String(sp.territory ?? '').slice(0, 120)
+  const hq = String(sp.hq ?? '').slice(0, 120)
   const COLS = 'id,code,name,specialty,territory,hq,scheme,mr_user_id,mr_name,asm_user_id,active'
   let dq = ctx.sb.from('doctors').select(COLS, { count: 'exact' }).eq('org_id', ctx.org.id)
   for (const w of term.split(/\s+/).filter(Boolean).slice(0, 5)) dq = dq.or(`name.ilike.%${w}%,code.ilike.%${w}%,territory.ilike.%${w}%,hq.ilike.%${w}%,specialty.ilike.%${w}%`)  // every typed word must match somewhere, in any order
   if (status) dq = dq.eq('active', status === 'active')
   if (territory) dq = dq.eq('territory', territory)
+  if (hq) dq = dq.eq('hq', hq)
   const [{ data: docs, count: total }, { count: allCount }, { count: activeCount }, terr, team] = await Promise.all([
     dq.order('code').order('id').range(page * PAGE, page * PAGE + PAGE - 1),
     ctx.sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id),
     ctx.sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('active', true),
-    pageAllWaves<{ territory: string | null }>((a, b) => ctx.sb.from('doctors').select('territory').eq('org_id', ctx.org.id).not('territory', 'is', null).order('id').range(a, b)),
+    pageAllWaves<{ territory: string | null; hq: string | null }>((a, b) => ctx.sb.from('doctors').select('territory,hq').eq('org_id', ctx.org.id).order('id').range(a, b)),
     people(ctx),
   ])
   const territories = [...new Set(terr.map(d => d.territory ?? '').filter(t => t.trim()))].sort((a, b) => a.localeCompare(b))
+  const hqs = [...new Set(terr.map(d => d.hq ?? '').filter(t => t.trim()))].sort((a, b) => a.localeCompare(b))
   const pages = Math.max(1, Math.ceil((total ?? 0) / PAGE))
-  const link = (p: number) => `/o/${slug}/doctors?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}${territory ? `territory=${encodeURIComponent(territory)}&` : ''}page=${p}`
+  const link = (p: number) => `/o/${slug}/doctors?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}${territory ? `territory=${encodeURIComponent(territory)}&` : ''}${hq ? `hq=${encodeURIComponent(hq)}&` : ''}page=${p}`
   const picker = (name: string, def?: string | null) => (
     <select className="fld" name={name} defaultValue={def ?? ''} aria-label={name === 'mr_user_id' ? 'Medical representative' : 'Area sales manager'}>
       <option value="">— none —</option>
@@ -50,7 +53,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
       <div className="stats">
         <Stat icon={ICON.doctor} label="Total doctors" value={allCount ?? 0} color="indigo" />
         <Stat icon={ICON.check} label="Active" value={activeCount ?? 0} color="green" />
-        <Stat icon={ICON.pin} label="Territories" value={new Set(terr.map(d => d.territory)).size} color="amber" />
+        <Stat icon={ICON.pin} label="Territories" value={new Set(terr.map(d => d.territory).filter(Boolean)).size} color="amber" />
       </div>
       {manage && (
         <details className="add">
@@ -77,8 +80,8 @@ export default async function Doctors({ params, searchParams }: { params: Promis
         </details>
       )}
       <div className="card listcard">
-        <LiveFilters base={`/o/${slug}/doctors`} q={term} status={status} territory={territory} territories={territories} placeholder="Search name, code, territory, HQ or specialty" />
-        {!docs?.length ? <div className="empty">{term || status || territory ? 'No doctor matches that search.' : <>No doctors yet.{manage ? ' Add the first one above.' : ''}</>}</div> : (
+        <LiveFilters base={`/o/${slug}/doctors`} q={term} status={status} territory={territory} territories={territories} hq={hq} hqs={hqs} placeholder="Search name, code, territory, HQ or specialty" />
+        {!docs?.length ? <div className="empty">{term || status || territory || hq ? 'No doctor matches that search.' : <>No doctors yet.{manage ? ' Add the first one above.' : ''}</>}</div> : (
           <>
             <div className="scroll">
               <table>

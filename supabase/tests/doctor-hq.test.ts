@@ -33,3 +33,13 @@ describe('doctor HQ / City', () => {
     expect(parseTable('doctors', [['Doctor code', 'Name', 'Territory'], ['D1', 'Dr A', 'Z']]).fatal).toMatch(/HQ \/ City/)
   })
 })
+
+describe('doctors list HQ filter', () => {
+  it('has an HQ / City filter that searches live and is kept in the paging links', () => {
+    const page = readFileSync('app/o/[slug]/doctors/page.tsx', 'utf8')
+    expect(page).toContain("dq = dq.eq('hq', hq)")
+    expect(page).toContain('hqs={hqs}')
+    expect(page).toContain('hq=${encodeURIComponent(hq)}')
+    expect(readFileSync('components/LiveFilters.tsx', 'utf8')).toContain('aria-label="HQ / City"')
+  })
+})
