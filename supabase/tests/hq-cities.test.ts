@@ -12,7 +12,7 @@ describe('HQ / City list (source)', () => {
   })
   it('doctor actions and import check the list; forms use a dropdown', () => {
     expect(readFileSync('app/o/[slug]/doctors/actions.ts', 'utf8')).toContain("from('hq_cities')")
-    expect(readFileSync('lib/import/service.ts', 'utf8')).toMatch(/is not in the HQ \/ Cities list/)
+    expect(readFileSync('lib/import/doctors-plan.ts', 'utf8')).toMatch(/is not in the HQ \/ Cities list/)
     expect(readFileSync('app/o/[slug]/doctors/page.tsx', 'utf8')).toMatch(/<select className="fld" name="hq"/)
     expect(readFileSync('app/o/[slug]/doctors/[id]/page.tsx', 'utf8')).toMatch(/<select className="fld" name="hq"/)
   })

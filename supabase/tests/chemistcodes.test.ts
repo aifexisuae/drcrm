@@ -23,11 +23,11 @@ describe('chemist code matching', () => {
 })
 
 describe('import specs', () => {
-  it('requires the doctor code', () => {
+  it('keeps the doctor code optional (blank = new doctor)', () => {
     const p = parseTable('doctors', [['Doctor code', 'Name', 'Territory', 'HQ', 'MR name'], ['', 'Dr A', 'Z', 'H', 'Ravi'], ['DR-1', 'Dr B', 'Z', 'H', 'Ravi']])
-    expect(p.rows).toHaveLength(1)
+    expect(p.rows).toHaveLength(2)
     expect(p.rows[0].v.mr_name).toBe('Ravi')
-    expect(p.errors).toHaveLength(1)
+    expect(p.errors).toHaveLength(0)
   })
   it('reads chemist codes and templates exist', () => {
     const p = parseTable('chemistcodes', [['Distributor', 'Chemist code', 'Pharmacy name'], ['Gulf Med', '104522', 'Sri Ram']])

@@ -8,7 +8,7 @@ type Spec = { columns: { key: string; label: string; required?: boolean; synonym
 
 export const SPECS: Record<Kind, Spec> = {
   doctors: { columns: [
-    { key: 'code', label: 'Doctor code', required: true, synonyms: ['doctor code', 'dr code', 'code'], example: 'DR-0001' },
+    { key: 'code', label: 'Doctor code (blank = new doctor; filled = update)', synonyms: ['doctor code', 'dr code', 'code'], example: '' },
     { key: 'name', label: 'Name', required: true, synonyms: ['name', 'doctor name', 'doctor'], example: 'Dr Layla Hassan' },
     { key: 'specialty', label: 'Specialty', synonyms: ['specialty', 'speciality'], example: 'Cardiology' },
     { key: 'territory', label: 'Territory', required: true, synonyms: ['territory', 'area', 'region', 'place', 'town'], example: 'Bagalkot' },

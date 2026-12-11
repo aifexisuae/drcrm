@@ -5,11 +5,12 @@ import type { OrgCtx } from '@/lib/auth'
 import { normalizeName } from '@/lib/forms'
 import { readTable, kindOf } from '@/lib/statements/read'
 import { parseTable, parseDay, parseClearedTill, nextCodes, type Kind, type RowErr } from './rows'
+import { planDoctors, type ExistingDoctor } from './doctors-plan'
 import { normCode } from '@/lib/statements/match'
 import { parseNumber } from '@/lib/statements/parse'
 import { priceDate } from '@/lib/statements/stocksale'
 
-export type ImportResult = { dry: boolean; kind: Kind; total: number; created: number; skipped: number; errors: RowErr[]; fatal?: string }
+export type ImportResult = { dry: boolean; kind: Kind; total: number; created: number; updated?: number; skipped: number; errors: RowErr[]; fatal?: string }
 
 async function all<T>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
   const out: T[] = []
@@ -54,6 +55,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
   const errors: RowErr[] = [...parsed.errors]
   const skip = (row: number, message: string) => { errors.push({ row, message }) }
   let created = 0
+  let updated = 0
 
   if (kind === 'hqs') {
     const existing = await all<{ name: string }>((a, b) => sb.from('hq_cities').select('name').eq('org_id', org.id).order('id').range(a, b))
@@ -75,32 +77,25 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     // HQ / City must be one of the names in the HQ / Cities list (any capitals; the list's own spelling is stored).
     const hqList = await all<{ name: string }>((a, b) => sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
     const hqByKey = new Map(hqList.map(h => [h.name.replace(/\s+/g, ' ').trim().toLowerCase(), h.name]))
-    const existing = await all<{ code: string }>((a, b) => sb.from('doctors').select('code').eq('org_id', org.id).order('id').range(a, b))
-    const taken = new Set(existing.map(d => d.code.toLowerCase()))
+    const existing = await all<ExistingDoctor>((a, b) => sb.from('doctors').select('id,code,name,territory,hq').eq('org_id', org.id).order('id').range(a, b))
     const { data: mem } = await sb.from('memberships').select('user_id,profile:profiles!memberships_user_id_fkey(email)').eq('org_id', org.id).in('status', ['active', 'invited'])
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const byEmail = new Map((mem ?? []).map(m => [String((m as any).profile?.email ?? '').toLowerCase(), m.user_id as string]))
-    const seen = new Set<string>()
-    const good: { row: number; rec: Record<string, unknown>; needsCode: boolean }[] = []
-    for (const { row, v } of parsed.rows) {
-      const code = v.code
-      { const k = code.toLowerCase(); if (taken.has(k) || seen.has(k)) { skip(row, `Doctor code ${code} already exists.`); continue }; seen.add(k) }
-      const hq = hqByKey.get(v.hq.replace(/\s+/g, ' ').trim().toLowerCase())
-      if (!hq) { skip(row, hqByKey.size ? `HQ / City “${v.hq}” is not in the HQ / Cities list. Fix the spelling, or add it to the list first.` : 'The HQ / Cities list is empty. Import or add the HQ / Cities first.'); continue }
-      const country = (v.country || org.country).toUpperCase()
-      if (!/^[A-Z]{2}$/.test(country)) { skip(row, `Country “${v.country}” must be a two-letter code such as AE or IN.`); continue }
-      const cleared = v.cleared_till ? parseClearedTill(v.cleared_till) : null
-      if (v.cleared_till && !cleared) { skip(row, `Cleared till “${v.cleared_till}” is not a month or date. Use 2026-09 or 30/09/2026.`); continue }
-      let mr: string | null = null, asm: string | null = null
-      if (v.mr_email) { mr = byEmail.get(v.mr_email.toLowerCase()) ?? null; if (!mr) { skip(row, `MR ${v.mr_email} is not a user in this organisation.`); continue } }
-      if (v.asm_email) { asm = byEmail.get(v.asm_email.toLowerCase()) ?? null; if (!asm) { skip(row, `ASM ${v.asm_email} is not a user in this organisation.`); continue } }
-      good.push({ row, needsCode: false, rec: { org_id: org.id, code, mr_name: v.mr_name || null, cleared_till: cleared, name: v.name, specialty: v.specialty || null, territory: v.territory, hq, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
+    const userByEmail = new Map((mem ?? []).map(m => [String((m as any).profile?.email ?? '').toLowerCase(), m.user_id as string]))
+    const plan = planDoctors({ rows: parsed.rows, existing, hqByKey, userByEmail, orgId: org.id, orgCountry: org.country })
+    errors.push(...plan.errors)
+    if (dry) { created = plan.creates.length; updated = plan.updates.length }
+    else {
+      created = (await insertChunks(plan.creates.map(g => g.rec), 'doctors', ctx, i => plan.creates[i].row, errors)).length
+      // Updates go through in small parallel groups so a big file does not take minutes.
+      for (let u = 0; u < plan.updates.length; u += 20) {
+        await Promise.all(plan.updates.slice(u, u + 20).map(async x => {
+          const { error, count } = await sb.from('doctors').update(x.patch, { count: 'exact' }).eq('id', x.id).eq('org_id', org.id)
+          if (error) errors.push({ row: x.row, message: error.message.includes('row-level') ? `Not permitted. The database refused this row (${error.message}).` : error.message })
+          else if (!count) errors.push({ row: x.row, message: 'Not permitted or not found.' })
+          else updated++
+        }))
+      }
     }
-    const gen = nextCodes('DR', new Set([...taken, ...seen]), good.filter(g => g.needsCode).length)
-    let gi = 0
-    for (const g of good) if (g.needsCode) g.rec.code = gen[gi++]
-    if (!dry) created = (await insertChunks(good.map(g => g.rec), 'doctors', ctx, i => good[i].row, errors)).length
-    else created = good.length
   }
 
   if (kind === 'pharmacies') {
@@ -292,5 +287,5 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     }
   }
 
-  return { dry, kind, total: parsed.rows.length + parsed.errors.length, created, skipped: errors.length, errors: errors.sort((a, b) => a.row - b.row) }
+  return { dry, kind, total: parsed.rows.length + parsed.errors.length, created, updated, skipped: errors.length, errors: errors.sort((a, b) => a.row - b.row) }
 }
