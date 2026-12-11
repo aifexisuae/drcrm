@@ -43,3 +43,13 @@ describe('doctors list HQ filter', () => {
     expect(readFileSync('components/LiveFilters.tsx', 'utf8')).toContain('aria-label="HQ / City"')
   })
 })
+
+describe('filter row does not shift', () => {
+  it('the Clear button always keeps its space and the Searching note is out of the layout', () => {
+    for (const f of ['components/LiveFilters.tsx', 'components/LiveSearch.tsx']) {
+      const s = readFileSync(f, 'utf8')
+      expect(s).toContain("visibility:")
+      expect(s).toMatch(/position: 'absolute'/)
+    }
+  })
+})
