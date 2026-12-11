@@ -31,7 +31,7 @@ async function insertChunks(rows: Record<string, unknown>[], table: string, ctx:
     if (!error && data) { data.forEach((d, k) => made.push({ id: d.id, i: s + k })); continue }
     for (let k = 0; k < part.length; k++) {
       const one = await ctx.sb.from(table).insert(part[k]).select('id').single()
-      if (one.error) errors.push({ row: rowOf(s + k), message: one.error.message.includes('row-level') ? 'Not permitted.' : one.error.message })
+      if (one.error) errors.push({ row: rowOf(s + k), message: one.error.message.includes('row-level') ? `Not permitted. The database refused this row (${one.error.message}).` : one.error.message })
       else made.push({ id: one.data.id, i: s + k })
     }
   }
