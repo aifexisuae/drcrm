@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { planDoctors, type ExistingDoctor } from '../../lib/import/doctors-plan'
 import { parseTable, templateCsv } from '../../lib/import/rows'
 import { parseCsv } from '../../lib/statements/parse'
@@ -27,9 +28,9 @@ describe('doctors upload: update or create', () => {
     expect(p.updates).toHaveLength(0)
     expect(p.creates[0].rec).toMatchObject({ code: 'NEW-9', org_id: 'org', country: 'IN', hq: 'BENGALURU' })
   })
-  it('a blank code creates a doctor with the next free DR-number', () => {
+  it('a blank code creates a doctor with the next running DR-number (after the 2 existing doctors)', () => {
     const p = plan([row(2, { name: 'Dr A' }), row(3, { name: 'Dr B' })])
-    expect(p.creates.map(c => c.rec.code)).toEqual(['DR-0002', 'DR-0003'])
+    expect(p.creates.map(c => c.rec.code)).toEqual(['DR-0003', 'DR-0004'])
   })
   it('a blank-code row that matches an existing doctor (name, territory, HQ) is skipped, not duplicated', () => {
     const p = plan([row(2, { name: 'dr  jasavaroyan', territory: 'indiranagar', hq: 'BENGALURU' })])
@@ -49,5 +50,18 @@ describe('doctors upload: update or create', () => {
     const p = parseTable('doctors', parseCsv(templateCsv('doctors')))
     expect(p.errors).toEqual([]); expect(p.rows[0].v.code).toBe('')
     expect(parseTable('doctors', [['Name', 'Territory', 'HQ'], ['Dr A', 'Z', 'Pune']]).rows).toHaveLength(1)
+  })
+})
+
+describe('doctor codes are a running number', () => {
+  it('continues from the highest DR- number or the doctor count, whichever is higher, and never reuses a number', async () => {
+    const { runningCodes } = await import('../../lib/import/rows')
+    // 841 doctors with their own codes (none DR-): the next ones follow the count, like the Add doctor form
+    expect(runningCodes('DR', ['OTB29682', 'PDB27494'], 841, 2)).toEqual(['DR-0842', 'DR-0843'])
+    // highest DR number wins when it is above the count; gaps are not refilled
+    expect(runningCodes('DR', ['DR-0001', 'DR-0050', 'x'], 3, 2)).toEqual(['DR-0051', 'DR-0052'])
+    // case-insensitive, and an empty list starts at 1
+    expect(runningCodes('DR', ['dr-0007'], 0, 1)).toEqual(['DR-0008']); expect(runningCodes('DR', [], 0, 1)).toEqual(['DR-0001'])
+    expect(readFileSync('app/o/[slug]/doctors/actions.ts', 'utf8')).toContain("runningCodes('DR'")
   })
 })

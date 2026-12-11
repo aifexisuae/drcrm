@@ -138,6 +138,23 @@ export function nextCodes(prefix: string, taken: Set<string>, count: number): st
   return out
 }
 
+/**
+ * Running numbers (DR-0842, DR-0843 …): one past the highest number already used with this prefix, or one past the number of
+ * records already held, whichever is higher. A number is never reused, even after a delete or an undo.
+ */
+export function runningCodes(prefix: string, taken: Iterable<string>, existingCount: number, count: number): string[] {
+  const re = new RegExp(`^${prefix}-(\\d+)$`, 'i')
+  const used = new Set<string>()
+  let highest = 0
+  for (const c of taken) { used.add(c.toUpperCase()); const m = re.exec(c); if (m) highest = Math.max(highest, Number(m[1])) }
+  const out: string[] = []
+  for (let n = Math.max(highest, existingCount) + 1; out.length < count; n++) {
+    const c = `${prefix}-${String(n).padStart(4, '0')}`
+    if (!used.has(c.toUpperCase())) out.push(c)
+  }
+  return out
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 /** "Cleared till" as the last day of a month (2026-09, 09/2026, Sep-2026) or an exact date. Returns null when it cannot be read. */
 export function parseClearedTill(s: string): string | null {

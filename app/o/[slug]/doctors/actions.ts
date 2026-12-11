@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
+import { runningCodes } from '@/lib/import/rows'
 
 const Create = z.object({
   code: z.string().max(30).optional(),
@@ -31,8 +32,10 @@ export async function createDoctor(slug: string, fd: FormData) {
   if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
   let code = p.data.code
   if (!code) {
+    // Running number: one past the highest DR- number, or the number of doctors, whichever is higher (same rule as the bulk import).
     const { count } = await sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', org.id)
-    code = 'DR-' + String((count ?? 0) + 1).padStart(4, '0')
+    const { data: top } = await sb.from('doctors').select('code').eq('org_id', org.id).ilike('code', 'DR-%').order('code', { ascending: false }).limit(200)
+    code = runningCodes('DR', (top ?? []).map(d => d.code as string), count ?? 0, 1)[0]
   }
   const { error } = await sb.from('doctors').insert({
     org_id: org.id, code, name: p.data.name, specialty: p.data.specialty ?? null, country: org.country,

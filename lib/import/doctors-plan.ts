@@ -1,9 +1,9 @@
 // Decides, row by row, what a doctors upload does. Pure (no database), so it can be tested.
 //   code given and found  -> UPDATE that doctor with the values in the row
 //   code given, not found -> CREATE a doctor with that code
-//   no code               -> CREATE a doctor with the next free DR-number (unless the same name + territory + HQ already exists)
+//   no code               -> CREATE a doctor with the next running DR-number (unless the same name + territory + HQ already exists)
 import { normalizeName } from '../forms'
-import { parseClearedTill, nextCodes, type RowErr } from './rows'
+import { parseClearedTill, runningCodes, type RowErr } from './rows'
 
 export type ExistingDoctor = { id: string; code: string; name: string; territory: string | null; hq: string | null }
 export type DoctorPlan = {
@@ -66,7 +66,7 @@ export function planDoctors(input: {
     plan.creates.push({ row, needsCode: true, rec: { org_id: orgId, country: orgCountry, ...filled } })
   }
   // Numbers for the rows that came without a code, skipping every code already used.
-  const gen = nextCodes('DR', new Set([...byCode.keys(), ...seenCode].map(c => c.toUpperCase())), plan.creates.filter(c => c.needsCode).length)
+  const gen = runningCodes('DR', [...byCode.keys(), ...seenCode], existing.length, plan.creates.filter(c => c.needsCode).length)
   let gi = 0
   for (const c of plan.creates) if (c.needsCode) c.rec.code = gen[gi++]
   return plan
