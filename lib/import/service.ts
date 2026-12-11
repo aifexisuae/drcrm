@@ -55,7 +55,26 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
   const skip = (row: number, message: string) => { errors.push({ row, message }) }
   let created = 0
 
+  if (kind === 'hqs') {
+    const existing = await all<{ name: string }>((a, b) => sb.from('hq_cities').select('name').eq('org_id', org.id).order('id').range(a, b))
+    const taken = new Set(existing.map(h => h.name.trim().toLowerCase()))
+    const good: { row: number; rec: Record<string, unknown> }[] = []
+    for (const { row, v } of parsed.rows) {
+      const name = v.name.replace(/\s+/g, ' ').trim()
+      if (name.length > 120) { skip(row, 'The HQ / City name is longer than 120 characters.'); continue }
+      const k = name.toLowerCase()
+      if (taken.has(k)) { skip(row, `${name} is already in the list.`); continue }
+      taken.add(k)
+      good.push({ row, rec: { org_id: org.id, name } })
+    }
+    if (!dry) created = (await insertChunks(good.map(g => g.rec), 'hq_cities', ctx, i => good[i].row, errors)).length
+    else created = good.length
+  }
+
   if (kind === 'doctors') {
+    // HQ / City must be one of the names in the HQ / Cities list (any capitals; the list's own spelling is stored).
+    const hqList = await all<{ name: string }>((a, b) => sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
+    const hqByKey = new Map(hqList.map(h => [h.name.replace(/\s+/g, ' ').trim().toLowerCase(), h.name]))
     const existing = await all<{ code: string }>((a, b) => sb.from('doctors').select('code').eq('org_id', org.id).order('id').range(a, b))
     const taken = new Set(existing.map(d => d.code.toLowerCase()))
     const { data: mem } = await sb.from('memberships').select('user_id,profile:profiles!memberships_user_id_fkey(email)').eq('org_id', org.id).in('status', ['active', 'invited'])
@@ -66,6 +85,8 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     for (const { row, v } of parsed.rows) {
       const code = v.code
       { const k = code.toLowerCase(); if (taken.has(k) || seen.has(k)) { skip(row, `Doctor code ${code} already exists.`); continue }; seen.add(k) }
+      const hq = hqByKey.get(v.hq.replace(/\s+/g, ' ').trim().toLowerCase())
+      if (!hq) { skip(row, hqByKey.size ? `HQ / City “${v.hq}” is not in the HQ / Cities list. Fix the spelling, or add it to the list first.` : 'The HQ / Cities list is empty. Import or add the HQ / Cities first.'); continue }
       const country = (v.country || org.country).toUpperCase()
       if (!/^[A-Z]{2}$/.test(country)) { skip(row, `Country “${v.country}” must be a two-letter code such as AE or IN.`); continue }
       const cleared = v.cleared_till ? parseClearedTill(v.cleared_till) : null
@@ -73,7 +94,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       let mr: string | null = null, asm: string | null = null
       if (v.mr_email) { mr = byEmail.get(v.mr_email.toLowerCase()) ?? null; if (!mr) { skip(row, `MR ${v.mr_email} is not a user in this organisation.`); continue } }
       if (v.asm_email) { asm = byEmail.get(v.asm_email.toLowerCase()) ?? null; if (!asm) { skip(row, `ASM ${v.asm_email} is not a user in this organisation.`); continue } }
-      good.push({ row, needsCode: false, rec: { org_id: org.id, code, mr_name: v.mr_name || null, cleared_till: cleared, name: v.name, specialty: v.specialty || null, territory: v.territory, hq: v.hq, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
+      good.push({ row, needsCode: false, rec: { org_id: org.id, code, mr_name: v.mr_name || null, cleared_till: cleared, name: v.name, specialty: v.specialty || null, territory: v.territory, hq, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
     }
     const gen = nextCodes('DR', new Set([...taken, ...seen]), good.filter(g => g.needsCode).length)
     let gi = 0

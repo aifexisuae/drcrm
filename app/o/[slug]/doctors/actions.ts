@@ -14,12 +14,21 @@ const Create = z.object({
   asm_user_id: z.string().uuid().optional(),
 })
 
+/** The HQ / City must be one of the active names in the HQ / Cities list; the list's own spelling is stored. */
+async function pickHq(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId: string, typed: string): Promise<string | null> {
+  const { data } = await sb.from('hq_cities').select('name').eq('org_id', orgId).eq('active', true).limit(5000)
+  const key = typed.replace(/\s+/g, ' ').trim().toLowerCase()
+  return (data ?? []).find(h => h.name.replace(/\s+/g, ' ').trim().toLowerCase() === key)?.name ?? null
+}
+
 export async function createDoctor(slug: string, fd: FormData) {
   const path = `/o/${slug}/doctors`
   const { sb, org } = await loadOrg(slug, path)
   const p = Create.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Enter the doctor’s name (at least 2 characters), the Territory and the HQ / City. All three are required.')
   try { await assertPerm(sb, org.id, 'doctors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  const hq = await pickHq(sb, org.id, p.data.hq)
+  if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
   let code = p.data.code
   if (!code) {
     const { count } = await sb.from('doctors').select('id', { count: 'exact', head: true }).eq('org_id', org.id)
@@ -27,7 +36,7 @@ export async function createDoctor(slug: string, fd: FormData) {
   }
   const { error } = await sb.from('doctors').insert({
     org_id: org.id, code, name: p.data.name, specialty: p.data.specialty ?? null, country: org.country,
-    territory: p.data.territory, hq: p.data.hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
   })
   if (error) back(path, 'error', friendly(error.message, { 'doctors_org_id_code_key': `Code ${code} is already used. Enter a different code.` }))
   back(path, 'ok', `Doctor ${p.data.name} added (${code}).`)
@@ -50,8 +59,10 @@ export async function updateDoctor(slug: string, fd: FormData) {
   const { sb, org } = await loadOrg(slug, path)
   const p = Update.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Territory and HQ / City are required.')
+  const hq = await pickHq(sb, org.id, p.data.hq)
+  if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
   const { error, count } = await sb.from('doctors').update({
-    territory: p.data.territory, hq: p.data.hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
     active: p.data.active === 'true', cleared_till: p.data.cleared_till || null,
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))

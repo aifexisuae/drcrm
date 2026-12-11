@@ -27,6 +27,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
   // Row-level security already limits an ASM or MR to their own doctors, so an unassigned doctor is simply not found.
   const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,hq,scheme,country,mr_user_id,asm_user_id,active,cleared_till').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!doc) notFound()
+  const { data: hqRows } = can(ctx, 'doctors.manage') ? await sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
 
   const [commits, maps, phs, advs, sets, team] = await Promise.all([
     can(ctx, 'commitments.view') ? sb.from('commitments').select('id,percentage,start_date,end_date,version,status,note,created_by,approved_by,created_at').eq('org_id', org.id).eq('doctor_id', id).order('version', { ascending: false }) : Promise.resolve({ data: null }),
@@ -90,7 +91,10 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
             <input type="hidden" name="id" value={doc.id} /><input type="hidden" name="from" value="detail" />
             <div className="row">
               <label className="lbl">Territory<input className="fld" name="territory" required maxLength={80} defaultValue={doc.territory ?? ''} /></label>
-              <label className="lbl">HQ / City<input className="fld" name="hq" required maxLength={120} defaultValue={doc.hq ?? ''} /></label>
+              <label className="lbl">HQ / City
+                <select className="fld" name="hq" required defaultValue={doc.hq && hqRows?.some(h => h.name === doc.hq) ? doc.hq : ''}><option value="" disabled>{hqRows?.length ? 'Select HQ / City' : 'No HQ / City yet'}</option>{hqRows?.map(h => <option key={h.name} value={h.name}>{h.name}</option>)}</select>
+                {!hqRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</small>}
+              </label>
               <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={doc.scheme ?? ''} placeholder="e.g. 10+2" /></label>
               <label className="lbl">Medical representative<select className="fld" name="mr_user_id" defaultValue={doc.mr_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
               <label className="lbl">Area sales manager<select className="fld" name="asm_user_id" defaultValue={doc.asm_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>

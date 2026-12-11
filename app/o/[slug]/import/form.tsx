@@ -3,9 +3,9 @@ import { useActionState } from 'react'
 import { importFile } from './actions'
 import type { ImportResult } from '@/lib/import/service'
 
-const NAME = { distributors: 'distributors', doctors: 'doctors', pharmacies: 'chemists', mappings: 'doctor–chemist mappings', products: 'products and prices', chemistcodes: 'chemist codes' } as const
+const NAME = { distributors: 'distributors', doctors: 'doctors', pharmacies: 'chemists', mappings: 'doctor–chemist mappings', products: 'products and prices', chemistcodes: 'chemist codes', hqs: 'HQ / Cities (the list doctors choose from)' } as const
 
-export default function ImportForm({ slug, allowed }: { slug: string; allowed: ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes')[] }) {
+export default function ImportForm({ slug, allowed }: { slug: string; allowed: ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs')[] }) {
   const [res, act, pending] = useActionState(importFile.bind(null, slug), null as ImportResult | null)
   return (
     <form action={act} encType="multipart/form-data" className="card">
