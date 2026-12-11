@@ -41,9 +41,9 @@ describe('doctors upload: update or create', () => {
     const p = plan([row(2, { code: 'DR-0001' }), row(3, { code: 'dr-0001' })])
     expect(p.updates).toHaveLength(1); expect(p.errors[0].row).toBe(3)
   })
-  it('an HQ that is not in the list, or an unknown MR, is refused with a clear message', () => {
+  it('an HQ that is not in the list is refused; an unknown MR or ASM email is not validated (row still imported)', () => {
     expect(plan([row(2, { hq: 'Mumbai' })]).errors[0].message).toMatch(/not in the HQ \/ Cities list/)
-    expect(plan([row(2, { mr_email: 'nobody@x.com' })]).errors[0].message).toMatch(/not a user/)
+    { const r = plan([row(2, { mr_email: 'nobody@x.com', asm_email: 'nobody2@x.com' })]); expect(r.errors).toEqual([]); expect(r.creates).toHaveLength(1); expect(r.creates[0].rec).not.toHaveProperty('mr_user_id') }
   })
   it('the template has a blank code, and a file needs no code column to be accepted', () => {
     const p = parseTable('doctors', parseCsv(templateCsv('doctors')))

@@ -36,8 +36,9 @@ export function planDoctors(input: {
     const cleared = v.cleared_till ? parseClearedTill(v.cleared_till) : null
     if (v.cleared_till && !cleared) { fail(row, `Cleared till “${v.cleared_till}” is not a month or date. Use 2026-09 or 30/09/2026.`); continue }
     let mr: string | undefined, asm: string | undefined
-    if (v.mr_email) { mr = userByEmail.get(v.mr_email.toLowerCase()); if (!mr) { fail(row, `MR ${v.mr_email} is not a user in this organisation.`); continue } }
-    if (v.asm_email) { asm = userByEmail.get(v.asm_email.toLowerCase()); if (!asm) { fail(row, `ASM ${v.asm_email} is not a user in this organisation.`); continue } }
+    // MR / ASM emails are not validated: if the email belongs to a user here the doctor is linked to that login, otherwise it is simply not linked (the row is still imported).
+    if (v.mr_email) mr = userByEmail.get(v.mr_email.toLowerCase())
+    if (v.asm_email) asm = userByEmail.get(v.asm_email.toLowerCase())
 
     // Only cells that have a value are written, so an update never blanks something the file leaves empty.
     const filled: Record<string, unknown> = { name: v.name, territory: v.territory, hq }
