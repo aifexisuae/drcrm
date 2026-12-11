@@ -1,5 +1,6 @@
 import { loadOrg, can } from '@/lib/auth'
 import ImportForm from './form'
+import UndoButton from './undo'
 
 export const maxDuration = 300
 
@@ -7,6 +8,10 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
   const { slug } = await params
   const ctx = await loadOrg(slug, `/o/${slug}/import`)
   const allowed = ([can(ctx, 'distributors.manage') && 'distributors', can(ctx, 'doctors.manage') && 'hqs', can(ctx, 'doctors.manage') && 'doctors', can(ctx, 'pharmacies.manage') && 'pharmacies', can(ctx, 'pharmacies.manage') && 'chemistcodes', can(ctx, 'pharmacies.manage') && 'mappings', can(ctx, 'products.manage') && 'products'].filter(Boolean)) as ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs')[]
+  const canUndo = can(ctx, 'doctors.manage')
+  const { data: batches } = canUndo
+    ? await ctx.sb.from('import_batches').select('id,kind,file_name,created_ids,created_at,undone_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(10)
+    : { data: null }
   return (
     <main>
       <h1>Bulk import</h1>
@@ -33,6 +38,24 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
             </ul>
           </div>
           <ImportForm slug={slug} allowed={allowed} />
+          {!!batches?.length && (
+            <div className="card">
+              <h2>Recent imports</h2>
+              <p className="sub">New doctors and new HQ / Cities that an import created can be undone here, as long as nothing else uses them yet. Changes to existing doctors are not undone.</p>
+              <div className="scroll"><table>
+                <thead><tr><th>When</th><th>What</th><th>File</th><th>New records</th><th></th></tr></thead>
+                <tbody>{batches.map(b => (
+                  <tr key={b.id}>
+                    <td>{new Date(b.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC</td>
+                    <td>{b.kind === 'doctors' ? 'Doctors' : 'HQ / Cities'}</td>
+                    <td>{b.file_name}</td>
+                    <td>{(b.created_ids as string[]).length}</td>
+                    <td>{b.undone_at ? <span className="muted">Undone</span> : <UndoButton slug={slug} batchId={b.id} count={(b.created_ids as string[]).length} what={b.kind === 'doctors' ? 'doctor(s)' : 'HQ / City name(s)'} />}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            </div>
+          )}
         </>
       )}
     </main>

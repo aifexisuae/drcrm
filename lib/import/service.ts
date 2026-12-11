@@ -6,11 +6,12 @@ import { normalizeName } from '@/lib/forms'
 import { readTable, kindOf } from '@/lib/statements/read'
 import { parseTable, parseDay, parseClearedTill, nextCodes, type Kind, type RowErr } from './rows'
 import { planDoctors, type ExistingDoctor } from './doctors-plan'
+import { checkFileMatchesKind, sampleRows } from './guard'
 import { normCode } from '@/lib/statements/match'
 import { parseNumber } from '@/lib/statements/parse'
 import { priceDate } from '@/lib/statements/stocksale'
 
-export type ImportResult = { dry: boolean; kind: Kind; total: number; created: number; updated?: number; skipped: number; errors: RowErr[]; fatal?: string }
+export type ImportResult = { dry: boolean; kind: Kind; total: number; created: number; updated?: number; skipped: number; errors: RowErr[]; fatal?: string; warnings?: string[]; sample?: { cols: string[]; rows: string[][] } }
 
 async function all<T>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
   const out: T[] = []
@@ -39,7 +40,13 @@ async function insertChunks(rows: Record<string, unknown>[], table: string, ctx:
   return made
 }
 
-export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolean): Promise<ImportResult> {
+/** Remembers which records an import created, so they can be undone later (doctors and HQ / Cities only). */
+async function recordBatch(ctx: OrgCtx, kind: 'doctors' | 'hqs', fileName: string, ids: string[]) {
+  if (!ids.length) return
+  await ctx.sb.from('import_batches').insert({ org_id: ctx.org.id, kind, file_name: fileName.slice(0, 300), created_ids: ids })
+}
+
+export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolean, ack = false): Promise<ImportResult> {
   const base: ImportResult = { dry, kind, total: 0, created: 0, skipped: 0, errors: [] }
   if (file.size === 0) return { ...base, fatal: 'The file is empty.' }
   if (file.size > 4 * 1024 * 1024) return { ...base, fatal: 'The file is larger than 4 MB. Split it into parts.' }
@@ -49,6 +56,10 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
   const bad = contentProblem(file.name, bytes)
   if (bad) return { ...base, fatal: bad }
   try { table = await readTable(bytes, file.name) } catch (e) { return { ...base, fatal: (e as Error).message } }
+  // Safety: the columns (and the file name) must fit what was chosen, or nothing is imported.
+  const guard = checkFileMatchesKind(kind, table, file.name)
+  if (guard.block) return { ...base, fatal: guard.block }
+  if (!dry && guard.warnings.length && !ack) return { ...base, warnings: guard.warnings, fatal: 'Nothing was imported. Run Check file again and tick the box to confirm the warning(s).' }
   const parsed = parseTable(kind, table)
   if (parsed.fatal) return { ...base, fatal: parsed.fatal }
   const { sb, org } = ctx
@@ -69,7 +80,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       taken.add(k)
       good.push({ row, rec: { org_id: org.id, name } })
     }
-    if (!dry) created = (await insertChunks(good.map(g => g.rec), 'hq_cities', ctx, i => good[i].row, errors)).length
+    if (!dry) { const made = await insertChunks(good.map(g => g.rec), 'hq_cities', ctx, i => good[i].row, errors); created = made.length; await recordBatch(ctx, 'hqs', file.name, made.map(m => m.id)) }
     else created = good.length
   }
 
@@ -85,7 +96,9 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     errors.push(...plan.errors)
     if (dry) { created = plan.creates.length; updated = plan.updates.length }
     else {
-      created = (await insertChunks(plan.creates.map(g => g.rec), 'doctors', ctx, i => plan.creates[i].row, errors)).length
+      const made = await insertChunks(plan.creates.map(g => g.rec), 'doctors', ctx, i => plan.creates[i].row, errors)
+      created = made.length
+      await recordBatch(ctx, 'doctors', file.name, made.map(m => m.id))
       // Updates go through in small parallel groups so a big file does not take minutes.
       for (let u = 0; u < plan.updates.length; u += 20) {
         await Promise.all(plan.updates.slice(u, u + 20).map(async x => {
@@ -287,5 +300,5 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     }
   }
 
-  return { dry, kind, total: parsed.rows.length + parsed.errors.length, created, updated, skipped: errors.length, errors: errors.sort((a, b) => a.row - b.row) }
+  return { dry, kind, total: parsed.rows.length + parsed.errors.length, created, updated, skipped: errors.length, errors: errors.sort((a, b) => a.row - b.row), warnings: guard.warnings, sample: sampleRows(kind, parsed.rows) }
 }
