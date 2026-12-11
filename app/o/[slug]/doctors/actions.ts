@@ -7,7 +7,8 @@ const Create = z.object({
   code: z.string().max(30).optional(),
   name: z.string().min(2).max(120),
   specialty: z.string().max(80).optional(),
-  territory: z.string().max(80).optional(),
+  territory: z.string().trim().min(1).max(80),
+  hq: z.string().trim().min(1).max(120),
   scheme: z.string().max(40).optional(),
   mr_user_id: z.string().uuid().optional(),
   asm_user_id: z.string().uuid().optional(),
@@ -17,7 +18,7 @@ export async function createDoctor(slug: string, fd: FormData) {
   const path = `/o/${slug}/doctors`
   const { sb, org } = await loadOrg(slug, path)
   const p = Create.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Enter the doctor’s name (at least 2 characters).')
+  if (!p.success) back(path, 'error', 'Enter the doctor’s name (at least 2 characters), the Territory and the HQ / City. All three are required.')
   try { await assertPerm(sb, org.id, 'doctors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   let code = p.data.code
   if (!code) {
@@ -26,7 +27,7 @@ export async function createDoctor(slug: string, fd: FormData) {
   }
   const { error } = await sb.from('doctors').insert({
     org_id: org.id, code, name: p.data.name, specialty: p.data.specialty ?? null, country: org.country,
-    territory: p.data.territory ?? null, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory, hq: p.data.hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
   })
   if (error) back(path, 'error', friendly(error.message, { 'doctors_org_id_code_key': `Code ${code} is already used. Enter a different code.` }))
   back(path, 'ok', `Doctor ${p.data.name} added (${code}).`)
@@ -34,7 +35,8 @@ export async function createDoctor(slug: string, fd: FormData) {
 
 const Update = z.object({
   id: z.string().uuid(),
-  territory: z.string().max(80).optional(),
+  territory: z.string().trim().min(1).max(80),
+  hq: z.string().trim().min(1).max(120),
   scheme: z.string().max(40).optional(),
   mr_user_id: z.string().uuid().optional(),
   asm_user_id: z.string().uuid().optional(),
@@ -47,9 +49,9 @@ export async function updateDoctor(slug: string, fd: FormData) {
   const path = fd.get('from') === 'detail' && /^[0-9a-f-]{36}$/.test(id0) ? `/o/${slug}/doctors/${id0}` : `/o/${slug}/doctors`
   const { sb, org } = await loadOrg(slug, path)
   const p = Update.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Invalid input.')
+  if (!p.success) back(path, 'error', 'Territory and HQ / City are required.')
   const { error, count } = await sb.from('doctors').update({
-    territory: p.data.territory ?? null, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory, hq: p.data.hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
     active: p.data.active === 'true', cleared_till: p.data.cleared_till || null,
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))

@@ -24,7 +24,7 @@ describe('chemist code matching', () => {
 
 describe('import specs', () => {
   it('requires the doctor code', () => {
-    const p = parseTable('doctors', [['Doctor code', 'Name', 'MR name'], ['', 'Dr A', 'Ravi'], ['DR-1', 'Dr B', 'Ravi']])
+    const p = parseTable('doctors', [['Doctor code', 'Name', 'Territory', 'HQ', 'MR name'], ['', 'Dr A', 'Z', 'H', 'Ravi'], ['DR-1', 'Dr B', 'Z', 'H', 'Ravi']])
     expect(p.rows).toHaveLength(1)
     expect(p.rows[0].v.mr_name).toBe('Ravi')
     expect(p.errors).toHaveLength(1)

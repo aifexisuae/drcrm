@@ -39,7 +39,7 @@ describe('cleared till', () => {
     expect(parseClearedTill('nonsense')).toBeNull()
   })
   it('doctor import carries the column and mapping import carries the product', () => {
-    const d = parseTable('doctors', [['Doctor code', 'Name', 'Cleared till'], ['D1', 'Dr A', 'Sep-2026']])
+    const d = parseTable('doctors', [['Doctor code', 'Name', 'Territory', 'HQ', 'Cleared till'], ['D1', 'Dr A', 'Z', 'H', 'Sep-2026']])
     expect(d.rows[0].v.cleared_till).toBe('Sep-2026')
     const mp = parseTable('mappings', [['Doctor code', 'Pharmacy code', 'Product code', 'Valid from'], ['D1', 'P1', 'PR-1', '2026-10-01']])
     expect(mp.rows[0].v.product_code).toBe('PR-1')

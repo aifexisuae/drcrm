@@ -114,7 +114,7 @@ describe('products import spec', () => {
     expect(t.rows).toHaveLength(2)   // NRV and PTR are optional columns; a half-filled price is rejected when the file is imported
   })
   it('doctors file accepts Scheme and Place', () => {
-    const t = parseTable('doctors', [['Dr Code', 'Doctor name', 'Place', 'Scheme'], ['DR-9', 'Dr Priyanka Bairgend', 'Bagalkot', '10+2']])
+    const t = parseTable('doctors', [['Dr Code', 'Doctor name', 'Place', 'HQ', 'Scheme'], ['DR-9', 'Dr Priyanka Bairgend', 'Bagalkot', 'Bengaluru', '10+2']])
     expect(t.rows[0].v.territory).toBe('Bagalkot')
     expect(t.rows[0].v.scheme).toBe('10+2')
   })

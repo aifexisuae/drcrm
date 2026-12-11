@@ -26,9 +26,9 @@ describe('bulk import parsing', () => {
     expect(p.rows[0].row).toBe(4)
   })
   it('reports rows missing required values and skips blank rows', () => {
-    const p = parseTable('doctors', [['Doctor code', 'Name', 'Territory'], ['D1', 'Dr A', 'X'], ['D2', '', 'Y'], ['', '', '']])
+    const p = parseTable('doctors', [['Doctor code', 'Name', 'Territory', 'HQ/City'], ['D1', 'Dr A', 'X', 'H'], ['D2', '', 'Y', 'H'], ['D3', 'Dr C', 'Y', ''], ['', '', '', '']])
     expect(p.rows).toHaveLength(1)
-    expect(p.errors).toEqual([{ row: 3, message: 'Missing Name.' }])
+    expect(p.errors).toEqual([{ row: 3, message: 'Missing Name.' }, { row: 4, message: 'Missing HQ / City.' }])
   })
   it('refuses a file without the required columns', () => {
     expect(parseTable('mappings', [['foo', 'bar']]).fatal).toMatch(/header row/)

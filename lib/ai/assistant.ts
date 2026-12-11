@@ -128,7 +128,7 @@ async function chatFacts(ctx: OrgCtx, question: string, waitingP: Promise<Card[]
   // Only gather what the question can need. Everything that is needed is fetched at the same time, not one after another.
   const overview = t.money || t.distributors || t.advances || /overview|how (are|is) (we|things|it|business)|summary|status|doing|year/i.test(question)
   const wantDocs = /\b(dr\.?|doctor|doctors)\b/i.test(question) || t.money || t.advances || overview
-  const docsP = wantDocs && can(ctx, 'doctors.view') ? Promise.resolve(sb.from('doctors').select('id,code,name,specialty,territory,active,mr_user_id,asm_user_id').eq('org_id', org.id).limit(3000)).then(r => r.data ?? []) : Promise.resolve([] as Row[])
+  const docsP = wantDocs && can(ctx, 'doctors.view') ? Promise.resolve(sb.from('doctors').select('id,code,name,specialty,territory,hq,active,mr_user_id,asm_user_id').eq('org_id', org.id).limit(3000)).then(r => r.data ?? []) : Promise.resolve([] as Row[])
   const yr = defaultRange()
   const repP = overview && can(ctx, 'settlements.view') ? loadReport(ctx, yr.from, yr.to, t.distributors) : Promise.resolve(null)
   const salesP = t.sales && can(ctx, 'statements.view') ? salesFacts(ctx, question) : Promise.resolve(null)
@@ -166,7 +166,7 @@ async function chatFacts(ctx: OrgCtx, question: string, waitingP: Promise<Card[]
       return { d, coms, sets, advs }
     }))
     for (const { d, coms, sets, advs } of per) {
-      parts.push(`DOCTOR ${d.name} (${d.code})${d.specialty ? `, ${d.specialty}` : ''}${d.territory ? `, territory ${d.territory}` : ''}. MR: ${nameOf(team, d.mr_user_id)}. ASM: ${nameOf(team, d.asm_user_id)}.
+      parts.push(`DOCTOR ${d.name} (${d.code})${d.specialty ? `, ${d.specialty}` : ''}${d.territory ? `, territory ${d.territory}` : ''}${d.hq ? `, HQ ${d.hq}` : ''}. MR: ${nameOf(team, d.mr_user_id)}. ASM: ${nameOf(team, d.asm_user_id)}.
 Commitments: ${(coms ?? []).map(c => `v${c.version} ${n(c.percentage)}% ${c.status} from ${c.start_date}${c.end_date ? ` to ${c.end_date}` : ''}`).join('; ') || 'none visible'}
 Settlements (latest first): ${(sets ?? []).map(s => `${s.period_start} to ${s.period_end} ${s.status}: eligible ${fmt(s.eligible_business)}, ${n(s.percentage)}% = ${fmt(s.entitlement)}, advances ${fmt(s.advances_applied)}, other ${fmt(s.other_deductions)}, payable ${fmt(s.payable)}${s.paid_on ? `, paid ${s.paid_on} by ${s.payment_mode} ref ${s.payment_reference}` : ''}`).join(' | ') || 'none visible'}
 Advances: ${(advs ?? []).map(a => `${fmt(a.amount)} on ${a.paid_on} ref ${a.reference} (${a.status})`).join('; ') || 'none visible'}`)

@@ -73,7 +73,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       let mr: string | null = null, asm: string | null = null
       if (v.mr_email) { mr = byEmail.get(v.mr_email.toLowerCase()) ?? null; if (!mr) { skip(row, `MR ${v.mr_email} is not a user in this organisation.`); continue } }
       if (v.asm_email) { asm = byEmail.get(v.asm_email.toLowerCase()) ?? null; if (!asm) { skip(row, `ASM ${v.asm_email} is not a user in this organisation.`); continue } }
-      good.push({ row, needsCode: false, rec: { org_id: org.id, code, mr_name: v.mr_name || null, cleared_till: cleared, name: v.name, specialty: v.specialty || null, territory: v.territory || null, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
+      good.push({ row, needsCode: false, rec: { org_id: org.id, code, mr_name: v.mr_name || null, cleared_till: cleared, name: v.name, specialty: v.specialty || null, territory: v.territory, hq: v.hq, scheme: v.scheme || null, country, mr_user_id: mr, asm_user_id: asm } })
     }
     const gen = nextCodes('DR', new Set([...taken, ...seen]), good.filter(g => g.needsCode).length)
     let gi = 0

@@ -25,7 +25,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
   const { sb, org } = ctx
   const cur = String(org.reporting_currency)
   // Row-level security already limits an ASM or MR to their own doctors, so an unassigned doctor is simply not found.
-  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,scheme,country,mr_user_id,asm_user_id,active,cleared_till').eq('id', id).eq('org_id', org.id).maybeSingle()
+  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,hq,scheme,country,mr_user_id,asm_user_id,active,cleared_till').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!doc) notFound()
 
   const [commits, maps, phs, advs, sets, team] = await Promise.all([
@@ -75,6 +75,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
             {doc.specialty ? <Tag>{doc.specialty}</Tag> : null}
             <span className={doc.active ? 'chip green' : 'chip'}>{doc.active ? 'Active' : 'Inactive'}</span>
             {doc.territory ? <span className="chip blue">{doc.territory}</span> : null}
+            {doc.hq ? <span className="chip blue">HQ {doc.hq}</span> : <span className="chip amber">HQ missing</span>}
             {doc.scheme ? <span className="chip amber">Scheme {doc.scheme}</span> : null}
             <span className="muted">MR</span> <Who label={nameOf(team, doc.mr_user_id)} /> <span className="muted">ASM</span> <Who label={nameOf(team, doc.asm_user_id)} />
           </div>
@@ -88,7 +89,8 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           <form className="card" action={updateDoctor.bind(null, slug)}>
             <input type="hidden" name="id" value={doc.id} /><input type="hidden" name="from" value="detail" />
             <div className="row">
-              <label className="lbl">Territory<input className="fld" name="territory" defaultValue={doc.territory ?? ''} /></label>
+              <label className="lbl">Territory<input className="fld" name="territory" required maxLength={80} defaultValue={doc.territory ?? ''} /></label>
+              <label className="lbl">HQ / City<input className="fld" name="hq" required maxLength={120} defaultValue={doc.hq ?? ''} /></label>
               <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={doc.scheme ?? ''} placeholder="e.g. 10+2" /></label>
               <label className="lbl">Medical representative<select className="fld" name="mr_user_id" defaultValue={doc.mr_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
               <label className="lbl">Area sales manager<select className="fld" name="asm_user_id" defaultValue={doc.asm_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
