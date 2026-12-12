@@ -49,6 +49,11 @@ describe('approval progress on the settlements list', () => {
     expect(p.doneCount).toBe(2)
     expect(p.steps.map(s => s.detail)).toEqual(['ASM Two · 2026-12-11', 'Anita · 2026-12-12', 'Waiting for a third person to authorise', ''])
   })
+  it('submitting from the list keeps the scroll position', () => {
+    const page = readFileSync('app/o/[slug]/settlements/page.tsx', 'utf8')
+    expect(page).toContain('data-keep-scroll'); expect(page).toContain('<KeepScroll />')
+    expect(readFileSync('components/KeepScroll.tsx', 'utf8')).toContain('sessionStorage')
+  })
   it('the list shows the column', () => {
     const page = readFileSync('app/o/[slug]/settlements/page.tsx', 'utf8')
     expect(page).toContain('className="apv-row"'); expect(page).toContain('<ApprovalProgress p={progressOf(r)}>')

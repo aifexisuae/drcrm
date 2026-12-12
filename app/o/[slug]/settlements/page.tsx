@@ -1,6 +1,7 @@
 import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
-import { Fragment } from 'react'
+import { Fragment, Suspense } from 'react'
+import { KeepScroll } from '@/components/KeepScroll'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chipClass, day, money } from '@/lib/format'
 import { calculateSettlement, askPayoutReview, submitSettlement } from './actions'
@@ -112,6 +113,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
       )}
 
       <div className="card scroll">
+        <Suspense fallback={null}><KeepScroll /></Suspense>
         <div className="row" style={{ marginBottom: 10 }}>
           <h2 style={{ margin: 0 }}>All settlements</h2>
           <div className="auto">
@@ -138,7 +140,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
                   <td colSpan={8}>
                     <ApprovalProgress p={progressOf(r)}>
                       {calc && r.status === 'draft' && (
-                        <form action={submitSettlement.bind(null, slug)}>
+                        <form action={submitSettlement.bind(null, slug)} data-keep-scroll>
                           <input type="hidden" name="id" value={r.id} /><input type="hidden" name="from" value="list" />
                           <Submit className="btn sm pri">Submit for verification</Submit>
                         </form>
