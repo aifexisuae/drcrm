@@ -2,14 +2,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 /** Workflow steps an organisation can configure. The database is the source of truth; this mirrors it for screens and server actions. */
 export type StepKey = 'commitment' | 'mapping' | 'advance' | 'rule' | 'pack' | 'adjustment' | 'mr' | 'asm' | 'settlement' | 'payment'
-export type StepDef = { key: StepKey; label: string; perm: string; amount?: string; single?: boolean; locked?: boolean; selfDefault?: boolean; help: string }
+export type StepDef = { hidden?: boolean; key: StepKey; label: string; perm: string; amount?: string; single?: boolean; locked?: boolean; selfDefault?: boolean; help: string }
 
 export const STEPS: StepDef[] = [
   { key: 'commitment', label: 'Doctor commitment', perm: 'commitments.approve', help: 'A new commitment percentage for a doctor' },
   { key: 'mapping', label: 'Doctor–chemist mapping', perm: 'mappings.approve', help: 'Which chemists count towards a doctor' },
   { key: 'advance', label: 'Doctor advance', perm: 'advances.approve', amount: 'advance amount', help: 'An advance paid to a doctor, before it can be deducted' },
   { key: 'rule', label: 'Business rule version', perm: 'rules.approve', help: 'A new version of the calculation rules' },
-  { key: 'pack', label: 'Country rule pack', perm: 'compliance.approve', help: 'The compliance pack for a country' },
+  { hidden: true, key: 'pack', label: 'Country rule pack', perm: 'compliance.approve', help: 'The compliance pack for a country' },
   { key: 'adjustment', label: 'Settlement adjustment', perm: 'settlements.approve', amount: 'adjustment amount', help: 'A manual deduction or addition on a draft settlement' },
   { key: 'mr', label: 'MR verification', perm: 'settlements.verify_mr', amount: 'payable amount', single: true, selfDefault: true, help: 'The medical representative confirms the business' },
   { key: 'asm', label: 'ASM verification', perm: 'settlements.verify_asm', amount: 'payable amount', single: true, selfDefault: true, help: 'The area sales manager confirms the business' },

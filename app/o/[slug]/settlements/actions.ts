@@ -196,7 +196,7 @@ export async function approveSettlement(slug: string, fd: FormData) {
     if (!r.done) back(path, 'ok', waitingMessage(r))
   } catch (e) { back(path, 'error', (e as Error).message) }
   const { error, count } = await sb.from('settlements').update({ status: 'approved' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'verified')
-  if (error) back(path, 'error', friendly(error.message, { 'Maker-checker': 'You created this settlement, so someone else must approve it.', 'Compliance gate': error.message.replace('Compliance gate: ', 'Compliance gate: ') + '. Ask the Compliance Officer to approve the country rule pack.' }))
+  if (error) back(path, 'error', friendly(error.message, { 'Maker-checker': 'You created this settlement, so someone else must approve it.'}))
   if (!count) back(path, 'error', 'Not permitted or not in the verified state.')
   back(path, 'ok', 'Approved. A third person with payment-authorisation rights must now authorise the payment.')
 }

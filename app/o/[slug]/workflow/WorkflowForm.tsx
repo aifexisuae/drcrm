@@ -2,6 +2,9 @@
 import { useState } from 'react'
 import { STEPS, PRESETS, type Setting, type StepKey } from '@/lib/workflow'
 
+// Steps offered on screen (the country rule pack is no longer part of settlement approval).
+const SHOWN = STEPS.filter(s => !s.hidden)
+
 type Role = { id: string; name: string }
 
 export function WorkflowForm({ initial, roles, currency, canManage, action }: {
@@ -10,9 +13,9 @@ export function WorkflowForm({ initial, roles, currency, canManage, action }: {
   const [v, setV] = useState<Record<StepKey, Setting>>(initial)
   const set = (k: StepKey, patch: Partial<Setting>) => setV(p => ({ ...p, [k]: { ...p[k], ...patch } }))
   const preset = (n: 'strict' | 'standard' | 'lean') => setV(p => Object.fromEntries(STEPS.map(s => [s.key, { ...p[s.key], ...PRESETS[n][s.key] }])) as Record<StepKey, Setting>)
-  const on = STEPS.filter(s => v[s.key].enabled).length
-  const multi = STEPS.filter(s => v[s.key].enabled && v[s.key].approvals_required > 1).length
-  const self = STEPS.filter(s => v[s.key].enabled && v[s.key].allow_self_approval && !s.selfDefault).length
+  const on = SHOWN.filter(s => v[s.key].enabled).length
+  const multi = SHOWN.filter(s => v[s.key].enabled && v[s.key].approvals_required > 1).length
+  const self = SHOWN.filter(s => v[s.key].enabled && v[s.key].allow_self_approval && !s.selfDefault).length
   const bothOff = !v.mr.enabled && !v.asm.enabled
   return (
     <form action={action}>
@@ -24,7 +27,7 @@ export function WorkflowForm({ initial, roles, currency, canManage, action }: {
         <table>
           <thead><tr><th>Step</th><th>Check</th><th>Approvals</th><th>Who can approve</th><th>Maker may approve</th><th>Check applies above ({currency})</th></tr></thead>
           <tbody>
-            {STEPS.map(s => {
+            {SHOWN.map(s => {
               const r = v[s.key]; const dis = !canManage
               return (
                 <tr key={s.key} style={r.enabled ? undefined : { opacity: 0.6 }}>
@@ -53,7 +56,7 @@ export function WorkflowForm({ initial, roles, currency, canManage, action }: {
         </table>
       </div>
       {/* Disabled controls are not submitted, so mirror the state in hidden fields. */}
-      {STEPS.map(s => { const r = v[s.key]; return (
+      {SHOWN.map(s => { const r = v[s.key]; return (
         <span key={s.key}>
           {(!canManage || !r.enabled) && <>
             {r.enabled && <input type="hidden" name={`${s.key}_enabled`} value="on" />}
@@ -66,7 +69,7 @@ export function WorkflowForm({ initial, roles, currency, canManage, action }: {
       <div className="card" style={{ marginTop: 12 }}>
         {bothOff
           ? <span style={{ color: 'var(--bad, #b42318)' }}>Keep at least one of MR verification and ASM verification switched on.</span>
-          : <span>{on} of {STEPS.length} steps require a check. {multi} need more than one approver. {self ? `${self} allow the maker to approve their own work.` : 'The maker can never approve their own work except in the verification steps, as before.'} Payment authorisation stays with a third person.</span>}
+          : <span>{on} of {SHOWN.length} steps require a check. {multi} need more than one approver. {self ? `${self} allow the maker to approve their own work.` : 'The maker can never approve their own work except in the verification steps, as before.'} Payment authorisation stays with a third person.</span>}
       </div>
       {canManage && <div className="row" style={{ marginTop: 12 }}><button className="btn pri" type="submit" disabled={bothOff}>Save workflow</button></div>}
     </form>

@@ -35,7 +35,6 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   }
 
   const { data: pack } = await admin.from('country_rule_packs').select('config').eq('org_id', org.id).eq('country', doc.country).eq('status', 'approved').maybeSingle()
-  if (!pack) notes.push(`No approved compliance rule pack for ${doc.country} yet. You can calculate and verify, but approval for payment will be blocked until one is approved.`)
   const maxPct = (pack?.config as { max_percentage?: number } | null)?.max_percentage ?? null
 
   const { data: maps } = await sb.from('doctor_pharmacy_map').select('doctor_id,pharmacy_id,product_id,valid_from,valid_to').eq('org_id', org.id).eq('doctor_id', doc.id).eq('status', 'approved')

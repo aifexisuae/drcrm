@@ -147,11 +147,10 @@ describe('settlement workflow and mandatory controls', () => {
     await asUser(c, U.salesops, () => denied(c, async () => q(`update settlements set status='approved' where id=$1`, [settlement]), /Not allowed to approve|row-level/))
     await asUser(c, U.mrA, () => denied(c, async () => q(`update settlements set status='approved' where id=$1`, [settlement]), /row-level|Not allowed/))
   })
-  it('compliance gate: cannot approve until the country has an approved rule pack', async () => {
-    await asUser(c, U.financeA, () => denied(c, async () => q(`update settlements set status='approved' where id=$1`, [settlement]), /Compliance gate: no approved rule pack for AE/))
-    await asUserCommit(c, U.adminA, async () => { await q(`insert into country_rule_packs (org_id,country) values ($1,'AE')`, [org]) })
-    await asUser(c, U.adminA, () => denied(c, async () => q(`update country_rule_packs set status='approved' where org_id=$1`, [org]), /check|violates/))
-    await asUserCommit(c, U.complianceA, async () => { await q(`update country_rule_packs set status='approved' where org_id=$1`, [org]) })
+  it('no country rule pack is needed to approve (the compliance gate was removed in migration 53)', async () => {
+    expect((await q(`select count(*)::int n from country_rule_packs where org_id=$1 and status='approved'`, [org])).rows[0].n).toBe(0)
+    // the creator still cannot approve their own settlement, and an approval without the permission is still refused
+    await asUser(c, U.mrA, () => denied(c, async () => q(`update settlements set status='approved' where id=$1`, [settlement]), /row-level|Not allowed/))
   })
   it('approval by a different person works, and notifies the people who authorise payment', async () => {
     await asUserCommit(c, U.financeA, async () => { await q(`update settlements set status='approved' where id=$1`, [settlement]) })
