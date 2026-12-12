@@ -55,6 +55,9 @@ export default async function Doctors({ params, searchParams }: { params: Promis
         <Stat icon={ICON.check} label="Active" value={activeCount ?? 0} color="green" />
         <Stat icon={ICON.pin} label="Territories" value={new Set(terr.map(d => d.territory).filter(Boolean)).size} color="amber" />
       </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: -4 }}>
+        <a className="btn sm" href={`/o/${slug}/doctors/export?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}${territory ? `territory=${encodeURIComponent(territory)}&` : ''}${hq ? `hq=${encodeURIComponent(hq)}` : ''}`} title="Download the doctors shown (all, or the current search and filters) as a file for Excel">Export{term || status || territory || hq ? ' this list' : ' all'} (CSV)</a>
+      </div>
       {manage && (
         <details className="add">
           <summary className="btn pri">+ Add doctor</summary>

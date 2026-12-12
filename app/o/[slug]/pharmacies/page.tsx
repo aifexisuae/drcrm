@@ -62,6 +62,9 @@ export default async function Pharmacies({ params, searchParams }: { params: Pro
           </div>
         </form>
       )}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: -4 }}>
+        <a className="btn sm" href={`/o/${slug}/pharmacies/export${term ? `?q=${encodeURIComponent(term)}` : ''}`} title="Download the chemists shown (all, or the current search) as a file for Excel">Export{term ? ' this list' : ' all'} (CSV)</a>
+      </div>
       {manage && (
         <details className="add"><summary className="btn pri">+ Add chemist</summary>
         <form className="card" action={createPharmacy.bind(null, slug)}>

@@ -25,7 +25,12 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
               {allowed.includes('hqs') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=hqs`}>HQ / Cities template</a>{' '}</>}
               {allowed.includes('doctors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=doctors`}>Doctors template</a>{' '}</>}
               {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=pharmacies`}>Chemists template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=chemistcodes`}>Chemist codes template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=mappings`}>Mappings template</a></>}
-              {allowed.includes('products') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=products`}>Products and prices template</a></>}
+              {allowed.includes('products') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=products`}>Products and prices template</a>{' '}</>}
+            </p>
+            <p style={{ marginTop: -6 }}>
+              <small className="muted">Existing records, with their codes (to copy into the Mappings file, or to edit and upload again): </small>
+              {allowed.includes('doctors') && <><a className="btn sm" href={`/o/${slug}/doctors/export`}>Download current doctors</a>{' '}</>}
+              {allowed.includes('pharmacies') && <a className="btn sm" href={`/o/${slug}/pharmacies/export`}>Download current chemists</a>}
             </p>
             <ul>
               <li><b>HQ / Cities</b>: load this list first. A doctor’s HQ / City must be one of the names in it (spelling and capital letters do not matter). Upload it again with new names at any time; names already in the list are skipped.</li>
