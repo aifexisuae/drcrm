@@ -17,6 +17,9 @@ const Date_ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const list = (slug: string) => `/o/${slug}/settlements`
 const one = (slug: string, id: string) => `/o/${slug}/settlements/${id}`
 
+/** When the page was opened from the Approval inbox, a finished decision goes back to the inbox so the next item can be handled. */
+const after = (slug: string, fd: FormData, path: string) => (fd.get('from') === 'inbox' ? `/o/${slug}/inbox` : path)
+
 export async function calculateSettlement(slug: string, fd: FormData) {
   const path = list(slug)
   const { sb, org } = await loadOrg(slug, path)
@@ -150,7 +153,7 @@ export async function returnToDraft(slug: string, fd: FormData) {
   const { error, count } = await sb.from('settlements').update({ status: 'draft' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'pending_verification')
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted or not awaiting verification.')
-  back(path, 'ok', 'Returned to draft. Earlier confirmations no longer count, so both parties must confirm again after you resubmit.')
+  back(after(slug, fd, path), 'ok', 'Returned to draft. Earlier confirmations no longer count, so both parties must confirm again after you resubmit.')
 }
 
 export async function voidSettlement(slug: string, fd: FormData) {
@@ -185,8 +188,8 @@ export async function verifySettlement(slug: string, fd: FormData) {
   if (assigned !== user.id) back(path, 'error', `Only the doctor’s assigned ${p.data.step.toUpperCase()} can confirm this step.`)
   const { error } = await sb.from('settlement_approvals').insert({ org_id: org.id, settlement_id: p.data.id, step: p.data.step, decision: p.data.decision, user_id: user.id, comment: p.data.comment ?? null })
   if (error) back(path, 'error', friendly(error.message))
-  if (p.data.decision === 'approved' && await autoApprove(sb, org.id, p.data.id)) back(path, 'ok', 'Your confirmation is recorded. No further approval is required, so the settlement is approved.')
-  back(path, 'ok', p.data.decision === 'approved' ? 'Your confirmation is recorded.' : 'Recorded. The settlement has been returned to draft with your comment.')
+  if (p.data.decision === 'approved' && await autoApprove(sb, org.id, p.data.id)) back(after(slug, fd, path), 'ok', 'Your confirmation is recorded. No further approval is required, so the settlement is approved.')
+  back(after(slug, fd, path), 'ok', p.data.decision === 'approved' ? 'Your confirmation is recorded.' : 'Recorded. The settlement has been returned to draft with your comment.')
 }
 
 export async function approveSettlement(slug: string, fd: FormData) {
@@ -198,12 +201,12 @@ export async function approveSettlement(slug: string, fd: FormData) {
   try { await assertPerm(sb, org.id, 'settlements.approve') } catch (e) { back(path, 'error', (e as Error).message) }
   try {
     const r = await approveStep(sb, org.id, 'settlement', id.data)
-    if (!r.done) back(path, 'ok', waitingMessage(r))
+    if (!r.done) back(after(slug, fd, path), 'ok', waitingMessage(r))
   } catch (e) { back(path, 'error', (e as Error).message) }
   const { error, count } = await sb.from('settlements').update({ status: 'approved' }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'verified')
   if (error) back(path, 'error', friendly(error.message, { 'Maker-checker': 'You created this settlement, so someone else must approve it.'}))
   if (!count) back(path, 'error', 'Not permitted or not in the verified state.')
-  back(path, 'ok', 'Approved. A third person with payment-authorisation rights must now authorise the payment.')
+  back(after(slug, fd, path), 'ok', 'Approved. A third person with payment-authorisation rights must now authorise the payment.')
 }
 
 export async function holdSettlement(slug: string, fd: FormData) {
@@ -214,7 +217,7 @@ export async function holdSettlement(slug: string, fd: FormData) {
   const { error, count } = await sb.from('settlements').update({ status: 'on_hold', hold_reason: p.data.reason }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).in('status', ['verified', 'approved'])
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted or cannot be held in this state.')
-  back(path, 'ok', 'Settlement placed on hold.')
+  back(after(slug, fd, path), 'ok', 'Settlement placed on hold.')
 }
 
 export async function releaseSettlement(slug: string, fd: FormData) {
@@ -225,7 +228,7 @@ export async function releaseSettlement(slug: string, fd: FormData) {
   const { error, count } = await sb.from('settlements').update({ status: 'verified', hold_reason: null }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'on_hold')
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted or not on hold.')
-  back(path, 'ok', 'Released. It returns to “verified” and needs approval again.')
+  back(after(slug, fd, path), 'ok', 'Released. It returns to “verified” and needs approval again.')
 }
 
 export async function authorisePayment(slug: string, fd: FormData) {
@@ -237,7 +240,7 @@ export async function authorisePayment(slug: string, fd: FormData) {
   const { error, count } = await sb.from('settlements').update({ authorised_by: user.id }, { count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('status', 'approved').is('authorised_by', null)
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted, not approved, or already authorised.')
-  back(path, 'ok', 'Payment authorised. Finance can now pay and record the payment reference.')
+  back(after(slug, fd, path), 'ok', 'Payment authorised. Finance can now pay and record the payment reference.')
 }
 
 const Pay = z.object({ id: Id, payment_reference: z.string().min(3).max(80), payment_mode: z.enum(['Bank transfer', 'Cheque', 'Cash', 'UPI / online', 'Other']), paid_on: Date_ })

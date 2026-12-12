@@ -53,7 +53,7 @@ function Row({ i, slug }: { i: InboxItem; slug: string }) {
     <div className="inbox-row">
       <div className="inbox-kind"><span className={TINT[i.group] ?? 'chip'}>{i.label}</span></div>
       <div className="inbox-main">
-        <b><Link href={`/o/${slug}${i.href}`}>{i.title}</Link></b>
+        <b><Link href={`/o/${slug}${i.href}${i.href.includes('?') ? '&' : '?'}from=inbox`}>{i.title}</Link></b>
         <small>{i.detail}</small>
       </div>
       <div className={`inbox-wait${late ? ' late' : ''}`}>{waitingText(i.since)}</div>
@@ -70,7 +70,7 @@ function Row({ i, slug }: { i: InboxItem; slug: string }) {
             <Submit className="btn sm pri">Approve</Submit>
           </form>
         )}
-        <Link className={`btn sm ${i.inline ? '' : 'pri'}`} href={`/o/${slug}${i.href}`}>{i.inline ? 'Open' : i.action}</Link>
+        <Link className={`btn sm ${i.inline ? '' : 'pri'}`} href={`/o/${slug}${i.href}${i.href.includes('?') ? '&' : '?'}from=inbox`}>{i.inline ? 'Open' : i.action}</Link>
       </div>
     </div>
   )

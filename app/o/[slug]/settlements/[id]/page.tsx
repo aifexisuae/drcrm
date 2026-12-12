@@ -20,7 +20,9 @@ const STEPS = ['draft', 'pending_verification', 'verified', 'approved', 'paid']
 
 export default async function SettlementDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
-  const f = flash(await searchParams)
+  const sp = await searchParams
+  const f = flash(sp)
+  const fromInbox = sp.from === 'inbox'
   const ctx = await loadOrg(slug, `/o/${slug}/settlements/${id}`)
   requirePerm(ctx, 'settlements.view')
   const { sb, org, user } = ctx
@@ -77,7 +79,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
 
   return (
     <main>
-      <p><Link href={`/o/${slug}/settlements`}>← All settlements</Link></p>
+      <p>{fromInbox ? <Link href={`/o/${slug}/inbox`}>← Back to Approval inbox</Link> : <Link href={`/o/${slug}/settlements`}>← All settlements</Link>}</p>
       <h1>{doc?.name} <small>({doc?.code})</small></h1>
       <p className="sub">{day(s.period_start)} – {day(s.period_end)} · <span className={s.status === 'paid' || s.status === 'approved' ? 'chip green' : s.status === 'on_hold' ? 'chip red' : 'chip amber'}>{LABEL[s.status]}</span> · <Link href={`/o/${slug}/settlements/${id}/print`}>Printable statement</Link> · <a href={`/o/${slug}/settlements/${id}/export`}>Download CSV</a></p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
@@ -118,7 +120,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
           <>
             <p>ASM: <b>{nameOf(team, doc?.asm_user_id)}</b> {asmDone ? <span className="chip green">confirmed</span> : <span className="chip amber">waiting</span>} · MR: <b>{nameOf(team, doc?.mr_user_id)}</b> {mrDone ? <span className="chip green">confirmed</span> : <span className="chip amber">waiting</span>}</p>
             {myStep ? (
-              <form action={verifySettlement.bind(null, slug)}>
+              <form action={verifySettlement.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}
                 <input type="hidden" name="id" value={id} /><input type="hidden" name="step" value={myStep} />
                 <label className="lbl">Comment (required if you do not confirm)<input className="fld" name="comment" maxLength={500} placeholder="e.g. Chemist X volume looks too high" /></label>
                 <div className="row" style={{ marginTop: 12 }}>
@@ -127,7 +129,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
                 </div>
               </form>
             ) : <p><small>Only the doctor’s assigned ASM and MR can confirm. Others can only watch.</small></p>}
-            {can(ctx, 'settlements.calculate') && <form style={{ marginTop: 12 }} action={returnToDraft.bind(null, slug)}><input type="hidden" name="id" value={id} /><Submit className="btn sm">Withdraw to draft</Submit></form>}
+            {can(ctx, 'settlements.calculate') && <form style={{ marginTop: 12 }} action={returnToDraft.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}<input type="hidden" name="id" value={id} /><Submit className="btn sm">Withdraw to draft</Submit></form>}
           </>
         )}
         {s.status === 'verified' && (
@@ -136,7 +138,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
             <div className="row">
               {can(ctx, 'settlements.approve') && (isMaker
                 ? <p className="auto"><small>You created this settlement, so someone else must approve it.</small></p>
-                : <form className="auto" action={approveSettlement.bind(null, slug)}><input type="hidden" name="id" value={id} /><Submit className="btn pri">Approve settlement</Submit></form>)}
+                : <form className="auto" action={approveSettlement.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}<input type="hidden" name="id" value={id} /><Submit className="btn pri">Approve settlement</Submit></form>)}
             </div>
           </>
         )}
@@ -146,7 +148,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
             {!s.authorised_by && can(ctx, 'settlements.authorise_payment') && (
               (isMaker || s.approved_by === user.id)
                 ? <small>You created or approved this settlement, so someone else must authorise the payment.</small>
-                : <form action={authorisePayment.bind(null, slug)}><input type="hidden" name="id" value={id} /><Submit className="btn pri">Authorise payment</Submit></form>)}
+                : <form action={authorisePayment.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}<input type="hidden" name="id" value={id} /><Submit className="btn pri">Authorise payment</Submit></form>)}
             {s.authorised_by && can(ctx, 'settlements.record_payment') && (
               <form action={recordPayment.bind(null, slug)} encType="multipart/form-data">
                 <input type="hidden" name="id" value={id} />
@@ -166,12 +168,12 @@ export default async function SettlementDetail({ params, searchParams }: { param
         )}
         {s.status === 'void' && <p>This settlement was voided. Its statement lines and advances are free to use again.</p>}
         {['verified', 'approved'].includes(s.status) && (can(ctx, 'settlements.approve') || can(ctx, 'compliance.approve')) && (
-          <form style={{ marginTop: 14 }} action={holdSettlement.bind(null, slug)}>
+          <form style={{ marginTop: 14 }} action={holdSettlement.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}
             <input type="hidden" name="id" value={id} />
             <div className="row"><label className="lbl">Place on hold (reason)<input className="fld" name="reason" minLength={5} required /></label><Submit className="btn danger auto">Hold</Submit></div>
           </form>)}
         {s.status === 'on_hold' && (can(ctx, 'settlements.approve') || can(ctx, 'compliance.approve')) && (
-          <form action={releaseSettlement.bind(null, slug)}><input type="hidden" name="id" value={id} /><Submit className="btn pri">Release hold</Submit></form>)}
+          <form action={releaseSettlement.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}<input type="hidden" name="id" value={id} /><Submit className="btn pri">Release hold</Submit></form>)}
       </div>
 
       {can(ctx, 'ai.use') && (
