@@ -1,5 +1,6 @@
-import { contentProblem } from '@/lib/statements/content'
 import 'server-only'
+import { addDefaultRates } from '@/lib/commitments/default'
+import { contentProblem } from '@/lib/statements/content'
 import { loadSettings } from '@/lib/workflow'
 import type { OrgCtx } from '@/lib/auth'
 import { normalizeName } from '@/lib/forms'
@@ -99,6 +100,7 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       const made = await insertChunks(plan.creates.map(g => g.rec), 'doctors', ctx, i => plan.creates[i].row, errors)
       created = made.length
       await recordBatch(ctx, 'doctors', file.name, made.map(m => m.id))
+      await addDefaultRates(org.id, made.map(m => m.id))   // new doctors start at the default percentage
       // Updates go through in small parallel groups so a big file does not take minutes.
       for (let u = 0; u < plan.updates.length; u += 20) {
         await Promise.all(plan.updates.slice(u, u + 20).map(async x => {

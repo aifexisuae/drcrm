@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 import { runningCodes } from '@/lib/import/rows'
+import { addDefaultRates, DEFAULT_RATE_PCT } from '@/lib/commitments/default'
 
 const Create = z.object({
   code: z.string().max(30).optional(),
@@ -37,12 +38,14 @@ export async function createDoctor(slug: string, fd: FormData) {
     const { data: top } = await sb.from('doctors').select('code').eq('org_id', org.id).ilike('code', 'DR-%').order('code', { ascending: false }).limit(200)
     code = runningCodes('DR', (top ?? []).map(d => d.code as string), count ?? 0, 1)[0]
   }
-  const { error } = await sb.from('doctors').insert({
+  const { data: created, error } = await sb.from('doctors').insert({
     org_id: org.id, code, name: p.data.name, specialty: p.data.specialty ?? null, country: org.country,
     territory: p.data.territory, hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
-  })
+  }).select('id').single()
   if (error) back(path, 'error', friendly(error.message, { 'doctors_org_id_code_key': `Code ${code} is already used. Enter a different code.` }))
-  back(path, 'ok', `Doctor ${p.data.name} added (${code}).`)
+  // New doctors start at the default percentage; change it on the Commitments page.
+  const rate = await addDefaultRates(org.id, [created!.id as string])
+  back(path, 'ok', `Doctor ${p.data.name} added (${code}).` + (rate.failed ? ' The default percentage could not be set. Set it under Commitments.' : ` Percentage set to ${DEFAULT_RATE_PCT}% (change it under Commitments).`))
 }
 
 const Update = z.object({

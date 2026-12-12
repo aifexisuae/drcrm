@@ -110,8 +110,11 @@ describe('import batches and undo (database, migration 51)', () => {
       // another organisation cannot see or undo it
       expect(await asUser(c, other, async () => (await c.query('select count(*)::int n from import_batches')).rows[0].n)).toBe(0)
       await denied(c, () => asUser(c, other, async () => { await c.query('select undo_import_batch($1)', [batch]) }))
+      // the new doctors carry an untouched default percentage (migration 52): undo removes it with them
+      await c.query(`insert into commitments (org_id,doctor_id,percentage,start_date,version,status,note) select $1,id,30,'2000-01-01',1,'approved','Default rate (system)' from doctors where id = any($2)`, [o1, [n1, n2]])
       // undo the doctors batch
       await asUserCommit(c, admin, async () => { expect((await c.query('select undo_import_batch($1) n', [batch])).rows[0].n).toBe(2) })
+      expect((await c.query('select id from commitments where doctor_id = any($1)', [[n1, n2]])).rowCount).toBe(0)
       expect((await c.query('select code from doctors where org_id=$1 order by code', [o1])).rows.map(r => r.code)).toEqual(['OLD1'])
       expect((await c.query('select id from doctors where id=$1', [keep])).rowCount).toBe(1)
       // a second undo is refused
