@@ -235,7 +235,13 @@ export async function readPdfFile(o: {
   }
 
   // 4. The AI reads the statement whatever its type: the same fields every time, each row checked against the PDF text, then the rows are put in the form the pipeline needs.
-  const { chunks, truncated } = chunkText(text)
+  // Some PDFs print narrow columns so close together that the plain text glues them ("389.85" + free 0 + qty 3 becomes "389.8503"). The AI cannot read that
+  // reliably and the row check cannot find the figures. The column-aware text keeps them apart, so it is what the AI reads in that case, and it also backs the check.
+  const gridText = (await getGrid()).join('\n')
+  const glued = gridText.length > 0 && (text.match(/\b\d+\.\d{4,5}\b/g) ?? []).length >= 5
+  const aiText = glued ? gridText : text
+  const proofText = gridText ? `${text}\n${gridText}` : text
+  const { chunks, truncated } = chunkText(aiText)
   const results = await mapPool(chunks, 3, (c, i) => runAI({
     orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true, deadline, minOutputTokens: 8000, context: { fileId: file.id, note: `part ${i + 1} of ${chunks.length}` },
     messages: [{ role: 'system', content: UNIFIED_PROMPT }, { role: 'user', content: userPrompt(c) }],
@@ -246,7 +252,7 @@ export async function readPdfFile(o: {
     return { ok: false, error: 'No AI model could read the PDF. ' + why.slice(0, 250) }
   }
   const proposed = results.flatMap(r => (r.ok ? (parseAiRows(r.text ?? '') as unknown as URow[]) : []))
-  const { ok, rejected, unproven } = verifyUnified(proposed, text)
+  const { ok, rejected, unproven } = verifyUnified(proposed, proofText)
   if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (proposed.length ? ` (The AI proposed ${proposed.length} row(s); ${rejected.length} were rejected, for example: ${rejected.slice(0, 2).map(x => x.why).join('; ') || 'none'}.)` : ' (The AI returned no rows.)') + (autoWhy ? ` (Automatic column layout: ${autoWhy}.)` : '') + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
   const shape = shapeOf(ok)
   const conv = unifiedToCsv(ok, shape, { periodEnd: String(file.period_end ?? ''), key: String(file.sha256 ?? '').slice(0, 6).toUpperCase() || 'ST' })
