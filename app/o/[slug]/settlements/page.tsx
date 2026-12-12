@@ -4,6 +4,11 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chipClass, day, money } from '@/lib/format'
 import { calculateSettlement, askPayoutReview } from './actions'
 import { Submit } from '@/components/Submit'
+import { ApprovalProgress } from '@/components/ApprovalProgress'
+import { approvalProgress } from '@/lib/settlements/progress'
+import { loadSettings } from '@/lib/workflow'
+import { people, nameOf } from '@/lib/members'
+import { chunk, mapPool } from '@/lib/parallel'
 
 export const maxDuration = 300
 
@@ -18,12 +23,24 @@ export default async function Settlements({ params, searchParams }: { params: Pr
   requirePerm(ctx, 'settlements.view')
   const calc = can(ctx, 'settlements.calculate')
   const status = sp.status && LABEL[sp.status] ? sp.status : ''
-  let q = ctx.sb.from('settlements').select('id,doctor_id,period_start,period_end,status,eligible_business,percentage,entitlement,advances_applied,payable,currency,created_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200)
+  let q = ctx.sb.from('settlements').select('id,doctor_id,period_start,period_end,status,eligible_business,percentage,entitlement,advances_applied,payable,currency,created_at,submitted_at,approved_by,authorised_by,paid_on,payment_mode').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200)
   if (status) q = q.eq('status', status)
   const [{ data: rows }, { data: docs }] = await Promise.all([
     q,
-    pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
+    pageAllWaves<any>((a, b) => ctx.sb.from('doctors').select('id,code,name,asm_user_id,mr_user_id').eq('org_id', ctx.org.id).eq('active', true).order('name').order('id').range(a, b)).then(data => ({ data })),
   ])
+  // Where each settlement stands in its approval chain (who confirmed, who it is waiting for).
+  const [wf, team] = await Promise.all([loadSettings(ctx.sb, ctx.org.id), people(ctx)])
+  const approvals = new Map<string, { step: string; decision: string; decided_at: string }[]>()
+  await mapPool(chunk((rows ?? []).filter(r => r.status !== 'draft' || r.submitted_at).map(r => r.id as string), 100), 4, async part => {
+    const { data } = await ctx.sb.from('settlement_approvals').select('settlement_id,step,decision,decided_at').eq('org_id', ctx.org.id).in('settlement_id', part)
+    for (const a of data ?? []) (approvals.get(a.settlement_id) ?? approvals.set(a.settlement_id, []).get(a.settlement_id)!).push(a)
+  })
+  const progressOf = (r: NonNullable<typeof rows>[number]) => {
+    const d = docs?.find(x => x.id === r.doctor_id)
+    return approvalProgress(r, approvals.get(r.id) ?? [], { asm: wf.asm.enabled, mr: wf.mr.enabled },
+      { asm: nameOf(team, d?.asm_user_id) || 'not assigned', mr: nameOf(team, d?.mr_user_id) || 'not assigned', approver: nameOf(team, r.approved_by), authoriser: nameOf(team, r.authorised_by) }, day)
+  }
   const dn = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
   const { data: packs } = calc ? await ctx.sb.from('payout_review_packs').select('id,doctor_id,period_start,period_end,pack,narrative,refreshed_at').eq('org_id', ctx.org.id).order('refreshed_at', { ascending: false }).limit(10) : { data: null }
   const thisMonth = new Date().toISOString().slice(0, 7)
@@ -104,7 +121,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
         </div>
         {!rows?.length ? <div className="empty">No settlements{status ? ' in this state' : ' yet'}.</div> : (
           <table>
-            <thead><tr><th>Doctor</th><th>Period</th><th>Eligible business</th><th>%</th><th>Entitlement</th><th>Advances</th><th>Payable</th><th>Status</th></tr></thead>
+            <thead><tr><th>Doctor</th><th>Period</th><th>Eligible business</th><th>%</th><th>Entitlement</th><th>Advances</th><th>Payable</th><th>Status</th><th>Approval progress</th></tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.id}>
@@ -114,6 +131,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
                   <td>{money(r.entitlement, r.currency)}</td><td>{money(r.advances_applied, r.currency)}</td>
                   <td><b>{money(r.payable, r.currency)}</b></td>
                   <td><span className={STATUS_CHIP[r.status] ?? chipClass(r.status)}>{LABEL[r.status] ?? r.status}</span></td>
+                  <td><ApprovalProgress p={progressOf(r)} /></td>
                 </tr>
               ))}
             </tbody>

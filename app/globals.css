@@ -640,3 +640,21 @@ tr.cm-on td{background:#eef2ff}
 .exc-act form:last-child{flex:1 1 340px}
 .exc-act .fld{height:34px;min-height:34px;font-size:12.5px;flex:1 1 180px;min-width:0}
 .exc-alias{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
+
+/* Settlements list: approval progress */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.apv{min-width:380px;padding-bottom:2px}
+.apv-steps{display:flex;align-items:flex-start;list-style:none;margin:0 22px 0 22px;padding:0}
+.apv-step{display:flex;align-items:flex-start;flex:1 1 auto}
+.apv-step:last-child{flex:0 0 auto}
+.apv-dot{width:18px;height:18px;border-radius:50%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;line-height:1;background:#fff;border:2px solid #c9ccd8;color:#fff;flex:0 0 auto}
+.apv-step{position:relative;padding-bottom:0}
+.apv-lbl{position:absolute;top:21px;left:-22px;width:62px;text-align:center;font-size:10.5px;line-height:12px;color:var(--ink2);font-weight:500}
+.apv-line{flex:1 1 10px;min-width:8px;height:2px;margin:8px 3px 0;background:#e1e3ec}
+.apv-step.done .apv-dot{background:#17784a;border-color:#17784a}
+.apv-step.done .apv-line{background:#17784a}
+.apv-step.wait .apv-dot{border-color:#b45309;color:#b45309;font-size:16px}
+.apv-step.wait .apv-lbl,.apv-step.bad .apv-lbl,.apv-step.done .apv-lbl{color:var(--ink);font-weight:600}
+.apv-step.bad .apv-dot{background:#c0392b;border-color:#c0392b}
+.apv-msg{margin-top:24px;font-size:12px;font-weight:500;color:var(--ink2)}
+.apv-msg.wait{color:#b45309}.apv-msg.done{color:#17784a}.apv-msg.bad{color:#c0392b}
