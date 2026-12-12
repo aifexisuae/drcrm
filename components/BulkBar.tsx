@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 
 /** Toolbar for ticking exception cards. The checkboxes live in the cards (class "bulk-pick", form="bulk") and are found by the page. */
-export function BulkBar({ formId, action, kinds }: { formId: string; action: (fd: FormData) => void | Promise<void>; kinds: { key: string; label: string; count: number }[] }) {
+export function BulkBar({ formId, action, kinds, file }: { formId: string; action: (fd: FormData) => void | Promise<void>; kinds: { key: string; label: string; count: number }[]; file?: string }) {
   const [n, setN] = useState(0)
   const boxes = () => [...document.querySelectorAll<HTMLInputElement>('input.bulk-pick')]
   const recount = () => setN(boxes().filter(b => b.checked).length)
@@ -10,6 +10,7 @@ export function BulkBar({ formId, action, kinds }: { formId: string; action: (fd
   const select = (kind: string | null) => { boxes().forEach(b => { b.checked = kind === null ? false : kind === '*' || b.dataset.kind === kind }); recount() }
   return (
     <form id={formId} action={action} className="card bulkbar">
+      {file && <input type="hidden" name="file" value={file} />}
       <div className="row" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <b>Bulk actions</b>
         <button type="button" className="btn sm" onClick={() => select('*')}>Select all shown</button>

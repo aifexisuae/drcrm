@@ -20,8 +20,26 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
   const resolve = can(ctx, 'exceptions.resolve')
   const ai = can(ctx, 'ai.use')
   const cur = ctx.org.reporting_currency as string
-  const { data: exs } = await ctx.sb.from('match_exceptions').select('id,line_id,kind,suggested_pharmacy_id,confidence,detail,created_at').eq('org_id', ctx.org.id).eq('status', 'open').order('created_at').limit(200)
-  const { count: totalOpen } = await ctx.sb.from('match_exceptions').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', 'open')
+  // Opened from a statement ("?file=<id>"): show only that statement's open exceptions.
+  const sp = await searchParams
+  const file = /^[0-9a-f-]{36}$/i.test(String(sp.file ?? '')) ? String(sp.file) : ''
+  const SEL = 'id,line_id,kind,suggested_pharmacy_id,confidence,detail,created_at'
+  let exs: Record<string, any>[] | null, totalOpen: number | null, fileName = '', allOpen: number | null = null   // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (file) {
+    const [{ data: sf }, lineRows, open] = await Promise.all([
+      ctx.sb.from('statement_files').select('filename').eq('id', file).eq('org_id', ctx.org.id).maybeSingle(),
+      pageAllWaves<{ id: string }>((a, b) => ctx.sb.from('statement_lines').select('id').eq('org_id', ctx.org.id).eq('file_id', file).order('id').range(a, b)),
+      pageAllWaves<{ id: string; line_id: string | null }>((a, b) => ctx.sb.from('match_exceptions').select('id,line_id').eq('org_id', ctx.org.id).eq('status', 'open').order('created_at').order('id').range(a, b)),
+    ])
+    fileName = sf?.filename ?? 'this statement'
+    const inFile = new Set(lineRows.map(l => l.id))
+    const ids = open.filter(o => o.line_id && inFile.has(o.line_id)).map(o => o.id)
+    totalOpen = ids.length; allOpen = open.length
+    exs = ids.length ? (await ctx.sb.from('match_exceptions').select(SEL).eq('org_id', ctx.org.id).in('id', ids.slice(0, 200)).order('created_at').order('id')).data : []
+  } else {
+    exs = (await ctx.sb.from('match_exceptions').select(SEL).eq('org_id', ctx.org.id).eq('status', 'open').order('created_at').limit(200)).data
+    totalOpen = (await ctx.sb.from('match_exceptions').select('id', { count: 'exact', head: true }).eq('org_id', ctx.org.id).eq('status', 'open')).count
+  }
   const lineIds = (exs ?? []).map(e => e.line_id).filter(Boolean) as string[]
   const [{ data: lines }, { data: phs }] = await Promise.all([
     lineIds.length ? ctx.sb.from('statement_lines').select('id,file_id,invoice_ref,txn_date,pharmacy_name_raw,pharmacy_tax_id_raw,value').in('id', lineIds) : Promise.resolve({ data: [] as Record<string, any>[] }),   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -38,14 +56,20 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
     <main>
       <h1>Exceptions</h1>
       <p className="sub">Lines the system could not safely match to a chemist. Nothing here counts towards any doctor until a person resolves it. Assigning a chemist can also save the statement’s spelling as an alias, so it matches automatically next time.</p>
+      {file && (
+        <div className="flash ok" role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ flex: '1 1 320px' }}>Showing only the exceptions of <b>{fileName}</b> ({totalOpen ?? 0} open). <Link href={`/o/${slug}/statements/${file}`}>Back to the statement</Link></span>
+          <Link className="btn sm" href={`/o/${slug}/exceptions`}>Show all exceptions{allOpen != null ? ` (${allOpen})` : ''}</Link>
+        </div>
+      )}
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {resolve && !!exs?.some(e => e.line_id) && (
-        <BulkBar formId="bulk" action={bulkExclude.bind(null, slug)}
+        <BulkBar formId="bulk" action={bulkExclude.bind(null, slug)} file={file}
           kinds={Object.entries(KIND).map(([key, v]) => ({ key, label: v.label.toLowerCase(), count: exs.filter(e => e.kind === key && e.line_id).length })).filter(k => k.count > 0)} />
       )}
       {!!totalOpen && !!exs && totalOpen > exs.length && <p className="sub">Showing the first {exs.length} of {totalOpen} open items. Resolve these and the next ones appear.</p>}
-      {!exs?.length ? <div className="card"><div className="empty">Nothing waiting. All extracted lines are matched.</div></div> : exs.map(e => {
+      {!exs?.length ? <div className="card"><div className="empty">{file ? 'Nothing waiting for this statement. All its lines are matched.' : 'Nothing waiting. All extracted lines are matched.'}</div></div> : exs.map(e => {
         const l = L(e.line_id); const sug = P(e.suggested_pharmacy_id); const k = KIND[e.kind] ?? { label: e.kind, cls: 'chip' }
         return (
           <div className="card" key={e.id}>
@@ -64,7 +88,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
             ) })()}
             {resolve && l && (
               <form action={investigateException.bind(null, slug)} style={{ marginTop: 6 }}>
-                <input type="hidden" name="id" value={e.id} />
+                <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
                 <Submit className="btn auto">Investigate with AI agent</Submit>
               </form>
             )}
@@ -72,7 +96,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
             {resolve && l && (
               <div className="row" style={{ marginTop: 10 }}>
                 <form className="stack" action={assignException.bind(null, slug)}>
-                  <input type="hidden" name="id" value={e.id} />
+                  <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
                   <label className="lbl">Belongs to
                     <select className="fld" name="pharmacy_id" required defaultValue={e.suggested_pharmacy_id ?? ''}>
                       <option value="" disabled>Choose a chemist…</option>
@@ -83,7 +107,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
                   <Submit className="btn pri">Assign chemist</Submit>
                 </form>
                 <form className="stack" action={excludeException.bind(null, slug)}>
-                  <input type="hidden" name="id" value={e.id} />
+                  <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
                   <label className="lbl">Or exclude this line (reason required)<input className="fld" name="reason" minLength={5} placeholder="e.g. not a chemist sale" required /></label>
                   <Submit className="btn danger">Exclude line</Submit>
                 </form>
@@ -91,7 +115,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
             )}
             {resolve && !l && (
               <form className="row" style={{ marginTop: 10 }} action={acknowledgeException.bind(null, slug)}>
-                <input type="hidden" name="id" value={e.id} />
+                <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
                 <label className="lbl">Note<input className="fld" name="note" placeholder="optional" /></label>
                 <Submit className="btn auto">Acknowledge</Submit>
               </form>

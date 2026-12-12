@@ -175,7 +175,7 @@ export default async function StatementDetail({ params, searchParams }: { params
           )}
           <p className="sub" style={{ margin: '0 0 8px' }}><b>Distributor:</b> {dist?.name ?? '—'} · <b>Period:</b> {day(file.period_start)} to {day(file.period_end)}</p>
           {totals.floating > 0 && <p className="sub"><Link href={`/o/${slug}/floating`}>{totals.floating} line(s) are floating sales: chemist not in master, kept apart from doctor settlement →</Link></p>}
-          {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
+          {totals.exception > 0 && can(ctx, 'exceptions.view') && <p className="sub"><Link href={`/o/${slug}/exceptions?file=${id}`}>Resolve {totals.exception} line(s) in Exceptions →</Link></p>}
           <div className="card scroll">
             <table>
               <thead><tr><th>Row</th><th>Name on statement</th><th>Chemist (our master)</th><th>Product on statement</th><th>Product (our list)</th><th className="num">Qty</th><th className="num">Free</th><th className="num">Rate</th><th>Value</th><th>Match</th></tr></thead>
