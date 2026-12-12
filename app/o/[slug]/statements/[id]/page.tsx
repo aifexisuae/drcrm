@@ -23,6 +23,8 @@ import { SalesTiles } from '@/components/SalesTiles'
 import { salesTotals } from '@/lib/sales'
 const CATEGORIES_VALUE = (t: Awaited<ReturnType<typeof salesTotals>>) => t.commissionable.value + t.no_doctor.value + t.floating.value + t.no_product.value
 import { analyse, type Analysis } from '@/lib/statements/review'
+import { StatementProgress } from '@/components/StatementProgress'
+import { statementProgress } from '@/lib/statements/progress'
 
 export const maxDuration = 300
 
@@ -44,7 +46,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   // The AI call log for this file (visible to people with ai.view; others get no rows).
   const { data: aiCalls } = await ctx.sb.from('ai_usage').select('id,created_at,purpose,provider,model,tier,status,prompt_tokens,completion_tokens,request_note,response_excerpt,error').eq('org_id', ctx.org.id).eq('file_id', id).order('created_at', { ascending: false }).limit(40)
   const { data: attempts } = await ctx.sb.from('statement_attempts').select('id,source,kind,triggered_by,trigger_label,status,started_at,finished_at,rows_published,exceptions_published,error,params').eq('org_id', ctx.org.id).eq('file_id', id).order('started_at', { ascending: false }).limit(20)
-  const whoIds = [...new Set((attempts ?? []).map(a => a.triggered_by).filter(Boolean))] as string[]
+  const whoIds = [...new Set([...(attempts ?? []).map(a => a.triggered_by), file.uploaded_by].filter(Boolean))] as string[]
   const { data: whoRows } = whoIds.length ? await ctx.sb.from('profiles').select('id,full_name,email').in('id', whoIds) : { data: [] as { id: string; full_name: string | null; email: string }[] }
   const who: Record<string, string> = Object.fromEntries((whoRows ?? []).map(w => [w.id, w.full_name || w.email]))
   const processing = file.status === 'processing'
@@ -145,6 +147,19 @@ export default async function StatementDetail({ params, searchParams }: { params
         {can(ctx, 'statements.upload') && <form action={clearExtraction.bind(null, slug, id)}><Submit className="btn sm" title="Removes the extracted lines and your review draft so you can start again. Master data is not touched.">Clear imported data &amp; start again</Submit></form>}
         {can(ctx, 'statements.upload') && <details className="del"><summary className="btn sm danger">Delete this statement…</summary><form action={deleteStatement.bind(null, slug, id)} className="card" style={{ marginTop: 8 }}><p className="sub">This removes the uploaded file and everything extracted from it. It cannot be undone. Your products, chemists, aliases and codes are not touched.</p><Submit className="btn danger">Yes, delete the whole statement</Submit></form></details>}
       </div>
+
+      <StatementProgress
+        nextHref={can(ctx, 'exceptions.view') && totals.exception > 0 ? `/o/${slug}/exceptions?file=${id}` : undefined}
+        p={statementProgress({
+          file: { status: file.status, filed: file.filed ?? null, created_at: file.created_at, row_count: file.row_count, error: file.error },
+          attempt: latest ? { status: latest.status, started_at: latest.started_at, finished_at: latest.finished_at, source: latest.source, trigger_label: latest.trigger_label, exceptions_published: latest.exceptions_published, error: latest.error } : null,
+          uploadedBy: file.uploaded_by ? who[file.uploaded_by] ?? null : null,
+          triggeredBy: latest?.triggered_by ? who[latest.triggered_by] ?? null : null,
+          context: `${dist?.name ?? ''} · ${day(file.period_start)} to ${day(file.period_end)}`,
+          saved: { withChemist: ledger ? ledger.commissionable.lines + ledger.no_doctor.lines : 0, floating: ledger?.floating.lines ?? 0, noProduct: ledger?.no_product.lines ?? 0 },
+          heldBack: totals.exception, canResolve: can(ctx, 'exceptions.view'),
+        })}
+      />
 
       {isPdf && !extracted && (
         <div className="card"><h2>PDF statement</h2>

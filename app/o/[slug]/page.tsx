@@ -11,6 +11,7 @@ import { loadInbox } from '@/lib/approvals/inbox'
 import { loadCockpit } from '@/lib/cockpit/load'
 import { resolvePeriod, PERIODS } from '@/lib/cockpit/period'
 import { readiness, type Tone } from '@/lib/cockpit/readiness'
+import { loadRoleTiles } from '@/lib/cockpit/roles'
 
 type Tile = { l: string; v: number; s: string; k: string; href: string }
 const TONE: Record<Tone, string> = { green: '#16a34a', amber: '#d97706', red: '#dc2626', grey: '#94a3b8' }
@@ -26,9 +27,10 @@ export default async function Home({ params, searchParams }: { params: Promise<{
   const p = resolvePeriod(sp, new Date().toISOString().slice(0, 10), String(org.country))
   const ok = (perm: string) => can(ctx, perm)
   const base = `/o/${slug}`
-  const [d, inbox] = await Promise.all([
+  const [d, inbox, roleSections] = await Promise.all([
     loadCockpit(ctx.sb, { org: org.id, cur, from: p.from, to: p.to, can: ok }),
     loadSettings(ctx.sb, org.id).then(wf => loadInbox({ sb: ctx.sb, orgId: org.id, userId: ctx.user.id, perms: ctx.perms, wf })).catch(() => []),
+    loadRoleTiles(ctx.sb, { org: org.id, userId: ctx.user.id, base, can: ok }).catch(() => []),
   ])
   const T = d.totals
   const sett = (s: string) => d.settlements[s] ?? { n: 0, payable: 0 }
@@ -123,6 +125,15 @@ export default async function Home({ params, searchParams }: { params: Promise<{
         </section>
       )}
 
+      {roleSections.map(s => (
+        <div key={`role-${s.name}`}>
+          <div className="ck-sec"><h2>{s.name}</h2><small>{s.note} · counts are right now, not for the period</small></div>
+          <div className="ck-tiles">{s.tiles.map(t => (
+            <Link key={t.l} href={t.href} className="ck-tile" style={{ ['--k' as string]: t.k }}><div className="l">{t.l}</div><div className="v">{t.v.toLocaleString('en-IN')}</div><div className="s">{t.s}</div><div className="go">View list →</div></Link>
+          ))}</div>
+        </div>
+      ))}
+
       {sections.map(s => (
         <div key={s.name}>
           <div className="ck-sec"><h2>{s.name}</h2><small>{s.note}</small></div>
@@ -131,7 +142,7 @@ export default async function Home({ params, searchParams }: { params: Promise<{
           ))}</div>
         </div>
       ))}
-      {sections.length === 0 && <div className="card empty">Your role has no statement, sales or settlement figures to show here. Use the menu to open the screens you work in.</div>}
+      {sections.length === 0 && roleSections.length === 0 && <div className="card empty">Your role has no statement, sales or settlement figures to show here. Use the menu to open the screens you work in.</div>}
       <p className="sub" style={{ fontSize: 12.5 }}>Sales values count each statement line once, even when it has more than one issue. Lists open in their own screens; the sales ledger follows the month shown here, other lists show everything open.</p>
       <Suspense fallback={<OverviewSkeleton />}><Overview ctx={ctx} slug={slug} /></Suspense>
       <Suspense fallback={<BusinessSkeleton />}><BusinessSection ctx={ctx} slug={slug} /></Suspense>
