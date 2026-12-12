@@ -1,4 +1,5 @@
 'use server'
+import { flushSoon } from '@/lib/notify-outbox'
 import { z } from 'zod'
 import { pageAllWaves } from '@/lib/parallel'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
@@ -92,6 +93,7 @@ export async function calculateSettlement(slug: string, fd: FormData) {
 }
 
 export async function recalculate(slug: string, fd: FormData) {
+  flushSoon()
   const { sb, org } = await loadOrg(slug, list(slug))
   const id = Id.safeParse(fd.get('id'))
   if (!id.success) back(list(slug), 'error', 'Invalid input.')
@@ -117,6 +119,7 @@ async function autoApprove(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId:
 }
 
 export async function submitSettlement(slug: string, fd: FormData) {
+  flushSoon()
   const { sb, org } = await loadOrg(slug, list(slug))
   const id = Id.safeParse(fd.get('id'))
   if (!id.success) back(list(slug), 'error', 'Invalid input.')
@@ -168,6 +171,7 @@ export async function voidSettlement(slug: string, fd: FormData) {
 
 const Verify = z.object({ id: Id, step: z.enum(['asm', 'mr']), decision: z.enum(['approved', 'rejected', 'discrepancy']), comment: z.string().max(500).optional() })
 export async function verifySettlement(slug: string, fd: FormData) {
+  flushSoon()
   const { sb, org, user } = await loadOrg(slug, list(slug))
   const p = Verify.safeParse(fields(fd))
   if (!p.success) back(list(slug), 'error', 'Invalid input.')
@@ -186,6 +190,7 @@ export async function verifySettlement(slug: string, fd: FormData) {
 }
 
 export async function approveSettlement(slug: string, fd: FormData) {
+  flushSoon()
   const { sb, org } = await loadOrg(slug, list(slug))
   const id = Id.safeParse(fd.get('id'))
   if (!id.success) back(list(slug), 'error', 'Invalid input.')
@@ -268,6 +273,7 @@ async function refigurePayable(orgId: string, settlementId: string) {
 
 const Adj = z.object({ id: Id, amount: z.coerce.number().refine(n => n !== 0 && Math.abs(n) < 1e9), reason: z.string().min(5).max(400) })
 export async function proposeAdjustment(slug: string, fd: FormData) {
+  flushSoon()
   const { sb, org } = await loadOrg(slug, list(slug))
   const p = Adj.safeParse(fields(fd))
   if (!p.success) back(list(slug), 'error', 'Enter an amount (not zero) and a reason of at least 5 characters.')

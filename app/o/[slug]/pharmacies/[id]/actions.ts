@@ -1,4 +1,5 @@
 'use server'
+import { flushSoon } from '@/lib/notify-outbox'
 import { z } from 'zod'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
@@ -69,6 +70,7 @@ export async function unlinkDistributor(slug: string, pharmacyId: string, fd: Fo
 const Propose = z.object({ doctor_id: Id, valid_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().max(300).optional(), product_id: z.string().uuid().optional() })
 
 export async function proposeMapping(slug: string, pharmacyId: string, fd: FormData) {
+  flushSoon()
   const path = `/o/${slug}/pharmacies/${pharmacyId}`
   const { sb, org } = await loadOrg(slug, path)
   const p = Propose.safeParse(fields(fd))

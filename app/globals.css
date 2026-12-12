@@ -658,3 +658,22 @@ tr.apv-row td{padding-top:0;border-top:0}
 .apv-msg{font-size:12px;font-weight:500;color:var(--ink2)}
 .apv-msg.wait{color:#b45309}.apv-msg.done{color:#17784a}.apv-msg.bad{color:#c0392b}
 .apv-act{margin-left:auto}
+
+/* Approval inbox */
+.inbox-tiles{display:flex;gap:14px;margin:12px 0}
+.inbox-tiles .card{flex:1 1 0;padding:14px 18px;margin:0}
+.inbox-tiles .lbl{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);font-weight:600}
+.inbox-tiles b{font-size:26px;color:var(--ink)}
+.inbox-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.inbox-list{padding:0;overflow:hidden}
+.inbox-row{display:flex;align-items:center;gap:16px;padding:14px 20px;border-top:1px solid #eceef5;flex-wrap:wrap}
+.inbox-row:first-child{border-top:0}
+.inbox-kind{flex:0 0 190px}
+.inbox-main{flex:1 1 260px;min-width:0}
+.inbox-main b{display:block;font-size:14px}
+.inbox-main small{display:block;color:var(--ink2);margin-top:3px}
+.inbox-wait{flex:0 0 150px;font-size:12px;font-weight:600;color:var(--ink2)}
+.inbox-wait.late{color:#c0392b}
+.inbox-act{display:flex;gap:8px;flex:0 0 auto}
+.inbox-act form{margin:0}
+.nav-badge{background:#e0523f;color:#fff;border-radius:99px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:8px}

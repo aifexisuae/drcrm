@@ -1,4 +1,5 @@
 'use server'
+import { flushSoon } from '@/lib/notify-outbox'
 import { z } from 'zod'
 import { chunk, mapPool, pageAllWaves } from '@/lib/parallel'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage } from '@/lib/workflow'
@@ -30,6 +31,7 @@ async function supersedeOlder(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], org
 }
 
 export async function proposeCommitment(slug: string, fd: FormData) {
+  flushSoon()
   const path = `/o/${slug}/commitments`
   const { sb, org } = await loadOrg(slug, path)
   const p = Propose.safeParse(fields(fd))
@@ -98,7 +100,7 @@ export async function proposeCommitment(slug: string, fd: FormData) {
 
 export async function approveCommitment(slug: string, fd: FormData) {
   const dq = String(fd.get('doctor') ?? '')
-  const path = `/o/${slug}/commitments${/^[0-9a-f-]{36}$/i.test(dq) ? `?doctor=${dq}` : ''}`
+  const path = fd.get('from') === 'inbox' ? `/o/${slug}/inbox` : `/o/${slug}/commitments${/^[0-9a-f-]{36}$/i.test(dq) ? `?doctor=${dq}` : ''}`
   const { sb, org } = await loadOrg(slug, path)
   const id = z.string().uuid().safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')
@@ -143,6 +145,7 @@ export async function openCommitmentDocument(slug: string, fd: FormData) {
 
 /** Approves pending commitments that someone else proposed, using the same rules as approving one at a time. Works in a time-boxed batch: press again to continue. */
 export async function approveAllCommitments(slug: string) {
+  flushSoon()
   const path = `/o/${slug}/commitments`
   const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'commitments.approve') } catch (e) { back(path, 'error', (e as Error).message) }

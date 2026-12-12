@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { loadOrg, flash } from '@/lib/auth'
 import { EVENT_TYPES } from '@/lib/permissions'
-import { savePrefs } from '../notifications/actions'
+import { savePrefs, saveMyApprovalEmails } from '../notifications/actions'
 import { Submit } from '@/components/Submit'
 
 export default async function MySettings({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -9,6 +9,7 @@ export default async function MySettings({ params, searchParams }: { params: Pro
   const f = flash(await searchParams)
   const { sb, user, org, roleName } = await loadOrg(slug, `/o/${slug}/settings`)
   const { data: prefs } = await sb.from('notification_preferences').select('event_type,in_app,email').eq('user_id', user.id).eq('org_id', org.id)
+  const { data: mine } = await sb.from('approval_email_user').select('email_enabled,reminders_enabled').eq('org_id', org.id).eq('user_id', user.id).maybeSingle()
   const pref = (t: string) => prefs?.find(p => p.event_type === t) ?? { in_app: true, email: false }
   return (
     <main>
@@ -26,6 +27,13 @@ export default async function MySettings({ params, searchParams }: { params: Pro
               <dt>Organisation</dt><dd>{org.name}</dd>
             </dl>
           </div>
+          <form className="card" action={saveMyApprovalEmails.bind(null, slug)}>
+            <h2>My approval emails</h2>
+            <p className="sub">Things waiting for your approval are always in your Approval inbox. Choose whether they are also emailed to you.</p>
+            <label className="lbl"><span><input type="checkbox" name="email" defaultChecked={mine?.email_enabled ?? true} /> Email me when something needs my approval</span></label>
+            <label className="lbl"><span><input type="checkbox" name="reminders" defaultChecked={mine?.reminders_enabled ?? true} /> Remind me about items still waiting (when the organisation sends reminders)</span></label>
+            <Submit className="btn pri">Save</Submit>
+          </form>
           <div className="card">
             <h2>Sign-in and security</h2>
             <p className="sub">Change your password, or add two-step verification with an authenticator app.</p>

@@ -1,4 +1,5 @@
 'use server'
+import { flushSoon } from '@/lib/notify-outbox'
 import { z } from 'zod'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
@@ -12,6 +13,7 @@ const Propose = z.object({
 })
 
 export async function proposeRule(slug: string, fd: FormData) {
+  flushSoon()
   const path = `/o/${slug}/rules`
   const { sb, org } = await loadOrg(slug, path)
   const p = Propose.safeParse(fields(fd))

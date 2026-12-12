@@ -17,6 +17,7 @@ async function BellLoader({ ctx, slug }: { ctx: OrgCtx; slug: string }) {
 }
 import { Submit } from '@/components/Submit'
 import { Heartbeat } from '@/components/Heartbeat'
+import { InboxBadge } from '@/components/InboxBadge'
 
 export default async function OrgLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params
@@ -30,7 +31,7 @@ export default async function OrgLayout({ children, params }: { children: React.
         {groups.map(g => (
           <div key={g}>
             <div className="grp">{g}</div>
-            {NAV.filter(n => n.group === g && can(ctx, n.perm)).map(n => <NavLink key={n.href} href={`/o/${slug}${n.href}`}>{n.label}</NavLink>)}
+            {NAV.filter(n => n.group === g && can(ctx, n.perm)).map(n => <NavLink key={n.href} href={`/o/${slug}${n.href}`}>{n.label}{n.href === '/inbox' && <Suspense fallback={null}><InboxBadge ctx={ctx} /></Suspense>}</NavLink>)}
           </div>
         ))}
       </aside>

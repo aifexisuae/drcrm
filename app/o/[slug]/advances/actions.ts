@@ -1,4 +1,5 @@
 'use server'
+import { flushSoon } from '@/lib/notify-outbox'
 import { z } from 'zod'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
@@ -14,6 +15,7 @@ const Record_ = z.object({
 })
 
 export async function recordAdvance(slug: string, fd: FormData) {
+  flushSoon()
   const path = `/o/${slug}/advances`
   const { sb, org } = await loadOrg(slug, path)
   const p = Record_.safeParse(fields(fd))
@@ -37,7 +39,7 @@ export async function recordAdvance(slug: string, fd: FormData) {
 }
 
 export async function approveAdvance(slug: string, fd: FormData) {
-  const path = `/o/${slug}/advances`
+  const path = fd.get('from') === 'inbox' ? `/o/${slug}/inbox` : `/o/${slug}/advances`
   const { sb, org } = await loadOrg(slug, path)
   const id = z.string().uuid().safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')

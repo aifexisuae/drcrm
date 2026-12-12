@@ -19,3 +19,14 @@ export async function savePrefs(slug: string, formData: FormData) {
   if (error) back(`/o/${slug}/settings`, 'error', error.message)
   back(`/o/${slug}/settings`, 'ok', 'Preferences saved.')
 }
+
+/** A person's own switches for approval emails. They can only turn emails or reminders off for themselves; what the organisation sends is set under Approval workflow. */
+export async function saveMyApprovalEmails(slug: string, formData: FormData) {
+  const { sb, user, org } = await loadOrg(slug, `/o/${slug}/settings`)
+  const { error } = await sb.from('approval_email_user').upsert({
+    org_id: org.id, user_id: user.id,
+    email_enabled: formData.get('email') === 'on', reminders_enabled: formData.get('reminders') === 'on',
+  }, { onConflict: 'org_id,user_id' })
+  if (error) back(`/o/${slug}/settings`, 'error', error.message)
+  back(`/o/${slug}/settings`, 'ok', 'Approval email settings saved.')
+}
