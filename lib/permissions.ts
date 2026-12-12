@@ -1,6 +1,7 @@
 /** Mirror of the `permissions` table, used to render the role builder and nav. The database is the source of truth. */
 export type Perm = string
 export const NAV: { label: string; href: string; perm: Perm; group: string }[] = [
+  { group: 'Workspace', label: 'Business cockpit', href: '/cockpit', perm: '' },
   { group: 'Workspace', label: 'Approval inbox', href: '/inbox', perm: '' },
   { group: 'Workspace', label: 'Dashboard', href: '', perm: 'dashboard.view' },
   { group: 'Workspace', label: 'Guided demo', href: '/demo', perm: 'demo.view' },
