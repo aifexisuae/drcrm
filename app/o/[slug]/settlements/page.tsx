@@ -1,5 +1,6 @@
 import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
+import { Fragment } from 'react'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chipClass, day, money } from '@/lib/format'
 import { calculateSettlement, askPayoutReview, submitSettlement } from './actions'
@@ -121,28 +122,31 @@ export default async function Settlements({ params, searchParams }: { params: Pr
         </div>
         {!rows?.length ? <div className="empty">No settlements{status ? ' in this state' : ' yet'}.</div> : (
           <table>
-            <thead><tr><th>Doctor</th><th>Period</th><th>Eligible business</th><th>%</th><th>Entitlement</th><th>Advances</th><th>Payable</th><th>Status</th><th>Approval progress</th></tr></thead>
+            <thead><tr><th>Doctor</th><th>Period</th><th>Eligible business</th><th>%</th><th>Entitlement</th><th>Advances</th><th>Payable</th><th>Status</th></tr></thead>
             <tbody>
-              {rows.map((r, i) => (
-                <tr key={r.id}>
+              {rows.map(r => (
+                <Fragment key={r.id}>
+                <tr>
                   <td><Link href={`/o/${slug}/settlements/${r.id}`}>{dn(r.doctor_id)}</Link></td>
                   <td>{day(r.period_start)} – {day(r.period_end)}</td>
                   <td>{money(r.eligible_business, r.currency)}</td><td>{Number(r.percentage)}%</td>
                   <td>{money(r.entitlement, r.currency)}</td><td>{money(r.advances_applied, r.currency)}</td>
                   <td><b>{money(r.payable, r.currency)}</b></td>
                   <td><span className={STATUS_CHIP[r.status] ?? chipClass(r.status)}>{LABEL[r.status] ?? r.status}</span></td>
-                  <td>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <ApprovalProgress p={progressOf(r)} up={rows.length > 4 && i >= rows.length - 3} />
-                    {calc && r.status === 'draft' && (
-                      <form action={submitSettlement.bind(null, slug)}>
-                        <input type="hidden" name="id" value={r.id} /><input type="hidden" name="from" value="list" />
-                        <Submit className="btn sm pri">Submit for verification</Submit>
-                      </form>
-                    )}
-                    </div>
+                </tr>
+                <tr className="apv-row">
+                  <td colSpan={8}>
+                    <ApprovalProgress p={progressOf(r)}>
+                      {calc && r.status === 'draft' && (
+                        <form action={submitSettlement.bind(null, slug)}>
+                          <input type="hidden" name="id" value={r.id} /><input type="hidden" name="from" value="list" />
+                          <Submit className="btn sm pri">Submit for verification</Submit>
+                        </form>
+                      )}
+                    </ApprovalProgress>
                   </td>
                 </tr>
+                </Fragment>
               ))}
             </tbody>
           </table>

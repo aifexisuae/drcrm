@@ -51,7 +51,7 @@ describe('approval progress on the settlements list', () => {
   })
   it('the list shows the column', () => {
     const page = readFileSync('app/o/[slug]/settlements/page.tsx', 'utf8')
-    expect(page).toContain('<th>Approval progress</th>'); expect(page).toContain('<ApprovalProgress p={progressOf(r)}')
+    expect(page).toContain('className="apv-row"'); expect(page).toContain('<ApprovalProgress p={progressOf(r)}>')
     expect(page).toContain("r.status === 'draft'"); expect(page).toContain('name="from" value="list"')
     expect(readFileSync('app/o/[slug]/settlements/actions.ts', 'utf8')).toContain("fd.get('from') === 'list'")
   })
