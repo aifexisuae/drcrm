@@ -34,9 +34,19 @@ function levenshtein(a: string, b: string): number {
 }
 const ratio = (a: string, b: string) => (!a && !b ? 100 : 100 * (1 - levenshtein(a, b) / Math.max(a.length, b.length)))
 
+// City / area names and PIN codes tell where a shop is, not which shop it is. Two different shops in one city must not look alike because of the city.
+const PLACE = new Set(['mangalore', 'mangaluru', 'mangalooru', 'bangalore', 'bengaluru', 'bangaluru', 'bengalooru', 'mumbai', 'bombay', 'delhi', 'chennai', 'madras', 'hyderabad', 'pune', 'kolkata', 'calcutta', 'udupi', 'manipal', 'hubli', 'hubballi', 'dharwad', 'belgaum', 'belagavi', 'mysore', 'mysuru', 'kochi', 'cochin', 'ahmedabad', 'surat', 'goa', 'panaji', 'karnataka', 'kerala', 'maharashtra', 'india', 'dubai', 'dhabi', 'sharjah', 'ajman', 'uae'])
+const isPlace = (w: string) => PLACE.has(w) || /^\d{6}$/.test(w)
+/** Distinctive words of a name without place words. If nothing else is left, the place words stay (a shop named only after its town). */
+function nameWords(s: string): string[] {
+  const t = coreTokens(s)
+  const d = t.filter(w => !isPlace(w))
+  return d.length ? d : t
+}
+
 /** 0-100. Compares distinctive words only, so "Al Noor Pharmacy" and "Al Noor Medical Store" are close. */
 export function similarity(a: string, b: string): number {
-  const ta = coreTokens(a), tb = coreTokens(b)
+  const ta = nameWords(a), tb = nameWords(b)
   if (!ta.length || !tb.length) return 0
   const sorted = ratio([...ta].sort().join(' '), [...tb].sort().join(' '))
   // Share of words in the shorter name found (allowing a typo) in the longer one.
