@@ -1,5 +1,7 @@
 'use server'
 import { z } from 'zod'
+import { after } from 'next/server'
+import { refreshStatementStatuses } from '@/lib/statements/status'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly, normalizeName } from '@/lib/forms'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -69,6 +71,7 @@ export async function assignException(slug: string, fd: FormData) {
       }
     } catch { /* the assignment already succeeded */ }
   }
+  after(() => refreshStatementStatuses(org.id))   // a statement whose exceptions are all cleared stops saying "needs review"
   back(path(slug, fd), 'ok', `Assigned to ${ph.registered_name}.${raw.save_alias === 'on' ? ' Name saved as an alias.' : ''}${extra}`)
 }
 
@@ -83,6 +86,7 @@ export async function excludeException(slug: string, fd: FormData) {
   const l = await sb.from('statement_lines').update({ match_status: 'excluded', pharmacy_id: null, match_method: null }, { count: 'exact' }).eq('id', ex.line_id).eq('org_id', org.id)
   if (l.error || !l.count) back(path(slug, fd), 'error', friendly(l.error?.message ?? 'Not permitted.'))
   await sb.from('match_exceptions').update({ status: 'resolved', resolution: `Excluded: ${p.data.reason}`, resolved_by: user.id, resolved_at: new Date().toISOString() }).eq('id', ex.id).eq('org_id', org.id)
+  after(() => refreshStatementStatuses(org.id))   // a statement whose exceptions are all cleared stops saying "needs review"
   back(path(slug, fd), 'ok', 'Line excluded from calculations.')
 }
 
@@ -96,6 +100,7 @@ export async function acknowledgeException(slug: string, fd: FormData) {
     .eq('id', p.data.id).eq('org_id', org.id).eq('status', 'open').is('line_id', null)
   if (error) back(path(slug, fd), 'error', friendly(error.message))
   if (!count) back(path(slug, fd), 'error', 'Not permitted, already resolved, or it has a line to assign.')
+  after(() => refreshStatementStatuses(org.id))   // a statement whose exceptions are all cleared stops saying "needs review"
   back(path(slug, fd), 'ok', 'Acknowledged.')
 }
 
@@ -120,6 +125,7 @@ export async function bulkExclude(slug: string, fd: FormData) {
     done += l.count ?? 0
   }
   await sb.rpc('log_event', { p_org: org.id, p_action: 'exception.bulk_excluded', p_entity: 'match_exception', p_entity_id: null, p_details: { count: done, reason } })
+  after(() => refreshStatementStatuses(org.id))   // a statement whose exceptions are all cleared stops saying "needs review"
   back(path(slug, fd), 'ok', `${done} line(s) excluded from calculations.${skipped ? ` ${skipped} were already resolved or had no line, and were left alone.` : ''}`)
 }
 

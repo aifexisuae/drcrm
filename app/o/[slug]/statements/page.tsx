@@ -3,6 +3,7 @@ import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { people, nameOf } from '@/lib/members'
 import { day, when } from '@/lib/format'
 import { Submit } from '@/components/Submit'
+import { refreshStatementStatuses } from '@/lib/statements/status'
 
 const chip = (s: string) => s === 'extracted' ? 'chip green' : s === 'failed' ? 'chip red' : s === 'needs_review' ? 'chip amber' : 'chip blue'
 
@@ -12,6 +13,7 @@ export default async function Statements({ params, searchParams }: { params: Pro
   const ctx = await loadOrg(slug, `/o/${slug}/statements`)
   requirePerm(ctx, 'statements.view')
   const upload = can(ctx, 'statements.upload')
+  await refreshStatementStatuses(ctx.org.id)   // clears "needs review" on statements whose exceptions are all cleared
   const [{ data: files }, { data: dists }, team] = await Promise.all([
     ctx.sb.from('statement_files').select('id,distributor_id,filename,period_start,period_end,status,row_count,uploaded_by,created_at,kind,filed').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200),
     ctx.sb.from('distributors').select('id,name,active').eq('org_id', ctx.org.id).order('name'),

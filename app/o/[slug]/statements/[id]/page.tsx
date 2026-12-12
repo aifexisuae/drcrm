@@ -1,3 +1,4 @@
+import { refreshStatementStatuses } from '@/lib/statements/status'
 import { pageAllWaves } from '@/lib/parallel'
 import { isMissingColumn } from '@/lib/db-errors'
 import Link from 'next/link'
@@ -37,6 +38,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   requirePerm(ctx, 'statements.view')
   // An import the host cut off is closed here, so the screen shows its outcome instead of "processing" for ever.
   await reapStale(supabaseAdmin() as unknown as AttemptDb, ctx.org.id, id).catch(() => 0)
+  await refreshStatementStatuses(ctx.org.id, id)   // clears "needs review" once its exceptions are all cleared
   const { data: file } = await ctx.sb.from('statement_files').select('*').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
   if (!file) notFound()
   // The AI call log for this file (visible to people with ai.view; others get no rows).
