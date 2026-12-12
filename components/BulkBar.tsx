@@ -9,7 +9,7 @@ export function BulkBar({ formId, action, kinds, file }: { formId: string; actio
   useEffect(() => { const h = () => recount(); document.addEventListener('change', h); return () => document.removeEventListener('change', h) }, [])
   const select = (kind: string | null) => { boxes().forEach(b => { b.checked = kind === null ? false : kind === '*' || b.dataset.kind === kind }); recount() }
   return (
-    <form id={formId} action={action} className="card bulkbar">
+    <form id={formId} action={action} className="card bulkbar" onSubmit={() => boxes().filter(b => b.checked).forEach(b => { const c = b.closest<HTMLElement>('.exc'); if (c) c.style.display = 'none' })}>
       {file && <input type="hidden" name="file" value={file} />}
       <div className="row" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <b>Bulk actions</b>

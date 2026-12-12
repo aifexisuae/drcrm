@@ -28,10 +28,28 @@ describe('exceptions can be limited to one statement', () => {
 
 describe('exceptions cards are compact', () => {
   it('uses the compact card layout and keeps every action', () => {
-    expect(page).toContain('className="card exc"')
+    expect(readFileSync('components/ExcCard.tsx', 'utf8')).toContain('className="card exc"')
     for (const a of ['assignException', 'excludeException', 'acknowledgeException', 'investigateException']) expect(page).toContain(`action={${a}.bind(null, slug)}`)
     expect(page).toContain('name="save_alias"')
-    expect(page).toContain('name="pharmacy_id"')
+    expect(page).toContain('<ChemistSelect name="pharmacy_id"')
     expect(readFileSync('app/globals.css', 'utf8')).toContain('.exc-act')
+  })
+})
+
+describe('exceptions screen is fast', () => {
+  it('sends the chemist list once, not inside every card', () => {
+    expect(page).toContain('id="phs-json"')
+    expect(page).toContain('<ChemistSelect')
+    expect(page).not.toMatch(/phs\?\.map\(p => <option/)
+  })
+  it('hides a card the moment it is assigned, excluded or acknowledged, and on bulk exclude', () => {
+    expect(page).toContain('<ExcCard')
+    expect((page.match(/data-vanish/g) ?? []).length).toBe(3)
+    expect(readFileSync('components/ExcCard.tsx', 'utf8')).toContain('form[data-vanish]')
+    expect(readFileSync('components/BulkBar.tsx', 'utf8')).toContain("style.display = 'none'")
+  })
+  it('Suggest a match can still pick a chemist before the list is filled in', () => {
+    expect(readFileSync('components/AiButton.tsx', 'utf8')).toContain("'chem-pick'")
+    expect(readFileSync('components/ChemistSelect.tsx', 'utf8')).toContain("addEventListener('chem-pick'")
   })
 })

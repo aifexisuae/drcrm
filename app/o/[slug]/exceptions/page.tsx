@@ -6,6 +6,8 @@ import { AiButton } from '@/components/AiButton'
 import { assignException, excludeException, acknowledgeException, bulkExclude, investigateException } from './actions'
 import { BulkBar } from '@/components/BulkBar'
 import { Submit } from '@/components/Submit'
+import { ExcCard } from '@/components/ExcCard'
+import { ChemistSelect } from '@/components/ChemistSelect'
 
 const KIND: Record<string, { label: string; cls: string }> = {
   unmatched: { label: 'Not matched', cls: 'chip red' }, low_confidence: { label: 'Low confidence', cls: 'chip amber' },
@@ -56,6 +58,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
     <main>
       <h1>Exceptions</h1>
       <p className="sub">Lines the system could not safely match to a chemist. Nothing here counts towards any doctor until a person resolves it. Assigning a chemist can also save the statement’s spelling as an alias, so it matches automatically next time.</p>
+      {resolve && <script id="phs-json" type="application/json" dangerouslySetInnerHTML={{ __html: JSON.stringify((phs ?? []).map(p => [p.id, `${p.registered_name} (${p.code})`])).replace(/</g, '\\u003c') }} />}
       {file && (
         <div className="flash ok" role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <span style={{ flex: '1 1 320px' }}>Showing only the exceptions of <b>{fileName}</b> ({totalOpen ?? 0} open). <Link href={`/o/${slug}/statements/${file}`}>Back to the statement</Link></span>
@@ -72,7 +75,7 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
       {!exs?.length ? <div className="card"><div className="empty">{file ? 'Nothing waiting for this statement. All its lines are matched.' : 'Nothing waiting. All extracted lines are matched.'}</div></div> : exs.map(e => {
         const l = L(e.line_id); const sug = P(e.suggested_pharmacy_id); const k = KIND[e.kind] ?? { label: e.kind, cls: 'chip' }
         return (
-          <div className="card exc" key={e.id}>
+          <ExcCard key={e.id + (f.error ? '!' : '')}>
             <div className="exc-head">
               {resolve && l && <input type="checkbox" className="bulk-pick" form="bulk" name="ids" value={e.id} data-kind={e.kind} aria-label="Select for bulk exclude" />}
               <span className={k.cls}>{k.label}</span>{e.confidence ? <span className="chip">{Number(e.confidence)}% similar</span> : null}
@@ -94,16 +97,13 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
             ) })()}
             {resolve && l && (
               <div className="exc-act">
-                <form action={assignException.bind(null, slug)}>
+                <form action={assignException.bind(null, slug)} data-vanish>
                   <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
-                  <select className="fld" name="pharmacy_id" required defaultValue={e.suggested_pharmacy_id ?? ''} aria-label="Belongs to">
-                    <option value="" disabled>Choose a chemist…</option>
-                    {phs?.map(p => <option key={p.id} value={p.id}>{p.registered_name} ({p.code})</option>)}
-                  </select>
+                  <ChemistSelect name="pharmacy_id" defaultId={e.suggested_pharmacy_id ?? ''} defaultLabel={sug ? `${sug.registered_name} (${sug.code})` : ''} label="Belongs to" />
                   <label className="exc-alias" title={`Remember “${l.pharmacy_name_raw}” as an alias for this chemist`}><input type="checkbox" name="save_alias" defaultChecked /> Save name as alias</label>
                   <Submit className="btn pri sm">Assign chemist</Submit>
                 </form>
-                <form action={excludeException.bind(null, slug)}>
+                <form action={excludeException.bind(null, slug)} data-vanish>
                   <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
                   <input className="fld" name="reason" minLength={5} placeholder="Reason to exclude, e.g. not a chemist sale" aria-label="Reason to exclude this line" required />
                   <Submit className="btn danger sm">Exclude</Submit>
@@ -111,13 +111,13 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
               </div>
             )}
             {resolve && !l && (
-              <form className="exc-act" style={{ marginTop: 8 }} action={acknowledgeException.bind(null, slug)}>
+              <form className="exc-act" style={{ marginTop: 8 }} action={acknowledgeException.bind(null, slug)} data-vanish>
                 <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
                 <input className="fld" name="note" placeholder="Note (optional)" aria-label="Note" />
                 <Submit className="btn sm">Acknowledge</Submit>
               </form>
             )}
-          </div>
+          </ExcCard>
         )
       })}
     </main>

@@ -31,7 +31,7 @@ export function AiButton({ slug, mode, id, label, copy }: { slug: string; mode: 
   function use(c: Cand) {
     const card = box.current?.closest('.card')
     const sel = card?.querySelector<HTMLSelectElement>('select[name="pharmacy_id"]')
-    if (sel) { sel.value = c.id; sel.dispatchEvent(new Event('change', { bubbles: true })); sel.focus() }
+    if (sel) { sel.dispatchEvent(new CustomEvent('chem-pick', { detail: c.id })); sel.focus() }
   }
   async function doCopy() {
     try { await navigator.clipboard.writeText(res?.text ?? ''); setCopied(true) } catch { setErr('Copy is not available here. Select the text and copy it.') }
