@@ -2,7 +2,7 @@ import { pageAllWaves } from '@/lib/parallel'
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chipClass, day, money } from '@/lib/format'
-import { calculateSettlement, askPayoutReview } from './actions'
+import { calculateSettlement, askPayoutReview, submitSettlement } from './actions'
 import { Submit } from '@/components/Submit'
 import { ApprovalProgress } from '@/components/ApprovalProgress'
 import { approvalProgress } from '@/lib/settlements/progress'
@@ -131,7 +131,15 @@ export default async function Settlements({ params, searchParams }: { params: Pr
                   <td>{money(r.entitlement, r.currency)}</td><td>{money(r.advances_applied, r.currency)}</td>
                   <td><b>{money(r.payable, r.currency)}</b></td>
                   <td><span className={STATUS_CHIP[r.status] ?? chipClass(r.status)}>{LABEL[r.status] ?? r.status}</span></td>
-                  <td><ApprovalProgress p={progressOf(r)} /></td>
+                  <td>
+                    <ApprovalProgress p={progressOf(r)} />
+                    {calc && r.status === 'draft' && (
+                      <form action={submitSettlement.bind(null, slug)} style={{ marginTop: 6 }}>
+                        <input type="hidden" name="id" value={r.id} /><input type="hidden" name="from" value="list" />
+                        <Submit className="btn sm pri">Submit for verification</Submit>
+                      </form>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

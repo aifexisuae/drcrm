@@ -120,7 +120,7 @@ export async function submitSettlement(slug: string, fd: FormData) {
   const { sb, org } = await loadOrg(slug, list(slug))
   const id = Id.safeParse(fd.get('id'))
   if (!id.success) back(list(slug), 'error', 'Invalid input.')
-  const path = one(slug, id.data)
+  const path = fd.get('from') === 'list' ? list(slug) : one(slug, id.data) // the list screen's button stays on the list
   const { data: s } = await sb.from('settlements').select('payable,status,doctor_id').eq('id', id.data).eq('org_id', org.id).maybeSingle()
   if (!s || s.status !== 'draft') back(path, 'error', 'Only a draft can be submitted.')
   if (Number(s.payable) < 0) back(path, 'error', 'The payable amount is negative. Review the adjustments first.')
