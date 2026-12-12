@@ -58,7 +58,7 @@ describe('readiness', () => {
 })
 
 describe('cockpit page wiring', () => {
-  const page = readFileSync('app/o/[slug]/cockpit/page.tsx', 'utf8')
+  const page = readFileSync('app/o/[slug]/page.tsx', 'utf8')
   it('every tile opens a screen that exists', () => {
     const paths = new Set([...page.matchAll(/\$\{base\}\/([a-z]+)/g)].map(m => m[1]))
     expect(paths.size).toBeGreaterThan(4)
@@ -66,6 +66,10 @@ describe('cockpit page wiring', () => {
   })
   it('the sections follow permissions and the menu has the cockpit', () => {
     expect(page).toMatch(/ok\('statements\.view'\)/); expect(page).toMatch(/ok\('settlements\.view'\)/)
-    expect(readFileSync('lib/permissions.ts', 'utf8')).toContain("href: '/cockpit'")
+    const nav = readFileSync('lib/permissions.ts', 'utf8')
+    expect(nav).toContain("label: 'Business cockpit', href: ''"); expect(nav).not.toContain("label: 'Dashboard'")
+  })
+  it('the old cockpit address still works', () => {
+    expect(readFileSync('app/o/[slug]/cockpit/page.tsx', 'utf8')).toContain('redirect(')
   })
 })
