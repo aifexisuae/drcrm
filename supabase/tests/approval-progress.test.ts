@@ -43,9 +43,15 @@ describe('approval progress on the settlements list', () => {
     const v = approvalProgress({ ...base, status: 'void', approved_by: 'u1' }, [], both, names)
     expect(st(v)).toBe('todo,todo,todo,todo,todo'); expect(v.message).toBe('Void')
   })
+  it('each step carries who and when, for the timeline', () => {
+    const p = approvalProgress({ ...base, status: 'approved', submitted_at: '2026-12-10T00:00:00Z', approved_by: 'u1', approved_at: '2026-12-12T08:00:00Z' },
+      [{ step: 'asm', decision: 'approved', decided_at: '2026-12-11T09:00:00Z' }], { asm: true, mr: false }, names, d => d)
+    expect(p.doneCount).toBe(2)
+    expect(p.steps.map(s => s.detail)).toEqual(['ASM Two · 2026-12-11', 'Anita · 2026-12-12', 'Waiting for a third person to authorise', ''])
+  })
   it('the list shows the column', () => {
     const page = readFileSync('app/o/[slug]/settlements/page.tsx', 'utf8')
-    expect(page).toContain('<th>Approval progress</th>'); expect(page).toContain('<ApprovalProgress p={progressOf(r)} />')
+    expect(page).toContain('<th>Approval progress</th>'); expect(page).toContain('<ApprovalProgress p={progressOf(r)}')
     expect(page).toContain("r.status === 'draft'"); expect(page).toContain('name="from" value="list"')
     expect(readFileSync('app/o/[slug]/settlements/actions.ts', 'utf8')).toContain("fd.get('from') === 'list'")
   })

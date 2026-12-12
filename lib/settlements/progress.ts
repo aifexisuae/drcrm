@@ -1,10 +1,10 @@
 // Where a settlement stands in its approval chain, for the settlements list. Pure: no database, so it is easy to test.
 
 export type StepState = 'done' | 'wait' | 'bad' | 'todo'
-export type Step = { key: 'asm' | 'mr' | 'approved' | 'authorised' | 'paid'; label: string; state: StepState }
-export type Progress = { steps: Step[]; message: string; tone: 'muted' | 'wait' | 'done' | 'bad' }
+export type Step = { key: 'asm' | 'mr' | 'approved' | 'authorised' | 'paid'; label: string; state: StepState; detail?: string }
+export type Progress = { steps: Step[]; message: string; tone: 'muted' | 'wait' | 'done' | 'bad'; doneCount: number }
 
-export type SettlementIn = { status: string; submitted_at: string | null; approved_by: string | null; authorised_by: string | null; paid_on: string | null; payment_mode: string | null }
+export type SettlementIn = { status: string; submitted_at: string | null; approved_by: string | null; approved_at?: string | null; authorised_by: string | null; authorised_at?: string | null; paid_on: string | null; payment_mode: string | null }
 export type ApprovalIn = { step: string; decision: string; decided_at: string }
 export type Names = { asm: string; mr: string; approver: string; authoriser: string }
 
@@ -47,5 +47,16 @@ export function approvalProgress(s: SettlementIn, approvals: ApprovalIn[], need:
   else if (s.status === 'approved' && !s.authorised_by) { message = `Approved by ${names.approver} · waiting for payment authorisation`; tone = 'wait' }
   else if (s.status === 'approved') { message = `Authorised by ${names.authoriser} · waiting for payment`; tone = 'wait' }
   else if (s.status === 'paid') { message = `Paid${s.paid_on ? ' ' + fmtDay(s.paid_on) : ''}${s.payment_mode ? ' · ' + s.payment_mode : ''}`; tone = 'done' }
-  return { steps, message, tone }
+  // Detail line for each step (who and when), shown in the expanded timeline.
+  const at = (d?: string | null) => (d ? fmtDay(d.slice(0, 10)) : '')
+  for (const x of steps) {
+    const when = (who: string, d?: string | null) => [who, at(d)].filter(Boolean).join(' · ')
+    if (x.key === 'asm' || x.key === 'mr') {
+      const nm = x.key === 'asm' ? names.asm : names.mr, d = latest(x.key)
+      x.detail = x.state === 'done' ? when(nm, d?.decided_at) : x.state === 'bad' ? when(nm, d?.decided_at) + ' · raised a discrepancy' : x.state === 'wait' ? `Waiting for ${nm}` : ''
+    } else if (x.key === 'approved') x.detail = x.state === 'done' ? when(names.approver, s.approved_at) : x.state === 'wait' ? 'Waiting for an approver' : ''
+    else if (x.key === 'authorised') x.detail = x.state === 'done' ? when(names.authoriser, s.authorised_at) : x.state === 'wait' ? 'Waiting for a third person to authorise' : ''
+    else x.detail = x.state === 'done' ? [at(s.paid_on), s.payment_mode].filter(Boolean).join(' · ') : x.state === 'wait' ? 'Waiting for payment' : ''
+  }
+  return { steps, message, tone, doneCount: steps.filter(x => x.state === 'done').length }
 }

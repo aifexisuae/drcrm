@@ -23,7 +23,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
   requirePerm(ctx, 'settlements.view')
   const calc = can(ctx, 'settlements.calculate')
   const status = sp.status && LABEL[sp.status] ? sp.status : ''
-  let q = ctx.sb.from('settlements').select('id,doctor_id,period_start,period_end,status,eligible_business,percentage,entitlement,advances_applied,payable,currency,created_at,submitted_at,approved_by,authorised_by,paid_on,payment_mode').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200)
+  let q = ctx.sb.from('settlements').select('id,doctor_id,period_start,period_end,status,eligible_business,percentage,entitlement,advances_applied,payable,currency,created_at,submitted_at,approved_by,approved_at,authorised_by,authorised_at,paid_on,payment_mode').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(200)
   if (status) q = q.eq('status', status)
   const [{ data: rows }, { data: docs }] = await Promise.all([
     q,
@@ -123,7 +123,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
           <table>
             <thead><tr><th>Doctor</th><th>Period</th><th>Eligible business</th><th>%</th><th>Entitlement</th><th>Advances</th><th>Payable</th><th>Status</th><th>Approval progress</th></tr></thead>
             <tbody>
-              {rows.map(r => (
+              {rows.map((r, i) => (
                 <tr key={r.id}>
                   <td><Link href={`/o/${slug}/settlements/${r.id}`}>{dn(r.doctor_id)}</Link></td>
                   <td>{day(r.period_start)} – {day(r.period_end)}</td>
@@ -132,13 +132,15 @@ export default async function Settlements({ params, searchParams }: { params: Pr
                   <td><b>{money(r.payable, r.currency)}</b></td>
                   <td><span className={STATUS_CHIP[r.status] ?? chipClass(r.status)}>{LABEL[r.status] ?? r.status}</span></td>
                   <td>
-                    <ApprovalProgress p={progressOf(r)} />
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <ApprovalProgress p={progressOf(r)} up={rows.length > 4 && i >= rows.length - 3} />
                     {calc && r.status === 'draft' && (
-                      <form action={submitSettlement.bind(null, slug)} style={{ marginTop: 6 }}>
+                      <form action={submitSettlement.bind(null, slug)}>
                         <input type="hidden" name="id" value={r.id} /><input type="hidden" name="from" value="list" />
                         <Submit className="btn sm pri">Submit for verification</Submit>
                       </form>
                     )}
+                    </div>
                   </td>
                 </tr>
               ))}

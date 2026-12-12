@@ -1,19 +1,28 @@
 import type { Progress } from '@/lib/settlements/progress'
 
-/** Small step tracker for the settlements list: ticks for done steps, an amber dot for the step waiting now, and who it is waiting for. */
-export function ApprovalProgress({ p }: { p: Progress }) {
+const WORD = { done: 'done', wait: 'waiting now', bad: 'not confirmed', todo: 'not reached yet' } as const
+
+/** Small pill for the settlements list ("1 of 4 steps" with a mini bar). Opens a timeline: who confirmed each step, when, and who it is waiting for. No script needed (native details). */
+export function ApprovalProgress({ p, up }: { p: Progress; up?: boolean }) {
+  const total = p.steps.length
   return (
-    <div className="apv">
-      <ol className="apv-steps" aria-label="Approval progress">
-        {p.steps.map((s, i) => (
-          <li key={s.key} className={`apv-step ${s.state}`}>
-            <span className="apv-dot" aria-hidden="true">{s.state === 'done' ? '✓' : s.state === 'bad' ? '✕' : s.state === 'wait' ? '•' : ''}</span>
-            <span className="apv-lbl">{s.label}<span className="sr-only"> — {s.state === 'done' ? 'done' : s.state === 'wait' ? 'waiting now' : s.state === 'bad' ? 'not confirmed' : 'not reached yet'}</span></span>
-            {i < p.steps.length - 1 && <span className="apv-line" aria-hidden="true" />}
-          </li>
-        ))}
-      </ol>
-      <div className={`apv-msg ${p.tone}`}>{p.message}</div>
-    </div>
+    <details className={`apv${up ? ' up' : ''}`}>
+      <summary className={`apv-pill ${p.tone}`}>
+        <span className="apv-bar" aria-hidden="true">{p.steps.map(s => <i key={s.key} className={s.state} />)}</span>
+        <span>{p.doneCount} of {total} steps</span>
+        <span className="apv-caret" aria-hidden="true">▾</span>
+      </summary>
+      <div className="apv-pop">
+        <div className={`apv-msg ${p.tone}`}>{p.message}</div>
+        <ol className="apv-tl">
+          {p.steps.map(s => (
+            <li key={s.key} className={s.state}>
+              <span className="apv-dot" aria-hidden="true">{s.state === 'done' ? '✓' : s.state === 'bad' ? '✕' : s.state === 'wait' ? '•' : ''}</span>
+              <div><b>{s.label === 'ASM' || s.label === 'MR' ? `${s.label} confirmed` : s.label}</b><span className="sr-only"> — {WORD[s.state]}</span>{s.detail ? <div className="apv-sub">{s.detail}</div> : null}</div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </details>
   )
 }
