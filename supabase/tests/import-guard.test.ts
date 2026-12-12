@@ -66,6 +66,19 @@ describe('import safety wiring (source)', () => {
   })
 })
 
+describe('import screen layout (source)', () => {
+  it('uses type tiles that still submit the chosen type, a file box with the real file input, and keeps every safety rule', () => {
+    const f = readFileSync('app/o/[slug]/import/form.tsx', 'utf8')
+    expect(f).toMatch(/<input type="hidden" name="kind" value=\{kind\} \/>/)
+    expect(f).toMatch(/role="radiogroup"/); expect(f).toMatch(/type="file" name="file"/)
+    expect(f).toMatch(/disabled=\{pending \|\| !kind \|\| !fileKey\}/)
+    expect(f).toMatch(/checkedKey === key/); expect(f).toMatch(/aria-label="Confirm import"/); expect(f).toMatch(/disabled=\{pending \|\| !ready\}/)
+    // every type the page allows has a tile
+    for (const k of ['distributors', 'hqs', 'doctors', 'pharmacies', 'chemistcodes', 'mappings', 'products']) expect(f, k).toContain(`k: '${k}'`)
+    expect(readFileSync('app/globals.css', 'utf8')).toMatch(/\.imp-tile\.sel/)
+  })
+})
+
 describe('import batches and undo (database, migration 51)', () => {
   it('is additive; undo removes only what the import created, refuses used records, once only, and is org-private', async () => {
     const sql = readFileSync('supabase/migrations/20260101000051_import_batches.sql', 'utf8')

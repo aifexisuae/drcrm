@@ -3,20 +3,38 @@ import { useActionState, useState, startTransition } from 'react'
 import { importFile } from './actions'
 import type { ImportResult } from '@/lib/import/service'
 
+type K = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs'
 const NAME = { distributors: 'distributors', doctors: 'doctors', pharmacies: 'chemists', mappings: 'doctor–chemist mappings', products: 'products and prices', chemistcodes: 'chemist codes', hqs: 'HQ / Cities (the list doctors choose from)' } as const
+// Tiles in the suggested import order: a short title and a one-line hint each.
+const TILES: { k: K; title: string; hint: string }[] = [
+  { k: 'distributors', title: 'Distributors', hint: 'Stockists you settle with' },
+  { k: 'hqs', title: 'HQ / Cities', hint: 'List doctors choose from' },
+  { k: 'doctors', title: 'Doctors', hint: 'New, or update by code' },
+  { k: 'pharmacies', title: 'Chemists', hint: 'Pharmacies and aliases' },
+  { k: 'chemistcodes', title: 'Chemist codes', hint: 'Distributor’s own codes' },
+  { k: 'mappings', title: 'Mappings', hint: 'Doctor ↔ chemist links' },
+  { k: 'products', title: 'Products and prices', hint: 'NRV and PTR by date' },
+]
+const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 
-export default function ImportForm({ slug, allowed }: { slug: string; allowed: ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs')[] }) {
+export default function ImportForm({ slug, allowed }: { slug: string; allowed: K[] }) {
   const [res, act, pending] = useActionState(importFile.bind(null, slug), null as ImportResult | null)
-  // Controlled, and no default: the choice is yours and is kept after each upload (a form otherwise resets to its first option).
+  // No default: the choice is yours and is kept after each upload.
   const [kind, setKind] = useState<string>('')
   // Safety: Import works only after "Check file" ran on this same file and type, and asks once more before saving.
   const [fileKey, setFileKey] = useState('')
+  const [fileInfo, setFileInfo] = useState('')
   const [checkedKey, setCheckedKey] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [ack, setAck] = useState(false)
   const key = `${kind}|${fileKey}`
   const ready = !!res && res.dry && !res.fatal && checkedKey === key && (res.created + (res.updated ?? 0)) > 0 && (!res.warnings?.length || ack)
-  // The form is sent by hand (not as a form action) so the browser does not reset the dropdown and the chosen file after each upload.
+  const checked = !!res && res.dry && !res.fatal && checkedKey === key
+  const steps = ['Choose type', 'Choose file', 'Check', 'Import']
+  const done = [!!kind, !!fileKey, checked, !!res && !res.dry && !res.fatal]
+  const cur = done.findIndex(d => !d)
+  const todo = res ? res.created + (res.updated ?? 0) : 0
+  // The form is sent by hand (not as a form action) so the browser does not reset the chosen type and file after each upload.
   return (
     <form encType="multipart/form-data" className="card" onSubmit={e => {
       e.preventDefault()
@@ -27,51 +45,80 @@ export default function ImportForm({ slug, allowed }: { slug: string; allowed: (
       setConfirming(false)
       startTransition(() => act(fd))
     }}>
-      <h2>Upload a file</h2>
-      <div className="row">
-        <label className="lbl">What are you importing?
-          <select className="fld" name="kind" required value={kind} onChange={e => { setKind(e.target.value); setConfirming(false) }}>
-            <option value="" disabled>Choose what you are importing…</option>
-            {allowed.map(k => <option key={k} value={k}>{NAME[k]}</option>)}
-          </select>
-        </label>
-        <label className="lbl">File (.csv or .xlsx, max 4 MB)<input className="fld" type="file" name="file" accept=".csv,.xlsx" required onChange={e => { const f = e.target.files?.[0]; setFileKey(f ? `${f.name}|${f.size}|${f.lastModified}` : ''); setConfirming(false) }} /></label>
+      <div className="imp-steps" aria-label="Steps">
+        {steps.map((s, i) => (
+          <span key={s} style={{ display: 'contents' }}>
+            <span className={`imp-step ${done[i] ? 'done' : i === cur ? 'on' : ''}`}><b>{done[i] ? '✓' : i + 1}</b>{s}</span>
+            {i < steps.length - 1 && <span className="imp-line" />}
+          </span>
+        ))}
       </div>
-      <div className="row" style={{ marginTop: 14 }}>
-        <button className="btn auto" name="mode" value="check" type="submit" disabled={pending}>{pending ? 'Working…' : 'Check file (nothing is saved)'}</button>
-        <button className="btn pri auto" type="button" disabled={pending || !ready} title={ready ? '' : 'Click “Check file” first. Import unlocks when the check passes for this file and type.'} onClick={() => setConfirming(true)}>Import</button>
+
+      <p className="imp-cap" id="imp-what">What are you importing?</p>
+      <input type="hidden" name="kind" value={kind} />
+      <div className="imp-tiles" role="radiogroup" aria-labelledby="imp-what">
+        {TILES.filter(t => allowed.includes(t.k)).map((t, i) => (
+          <button key={t.k} type="button" role="radio" aria-checked={kind === t.k} className={`imp-tile${kind === t.k ? ' sel' : ''}`} onClick={() => { setKind(t.k); setConfirming(false) }}>
+            <span className="imp-tt"><span className="imp-n">{i + 1}</span>{t.title}{kind === t.k && <span className="imp-tick">✓</span>}</span>
+            <span className="imp-h">{t.hint}</span>
+          </button>
+        ))}
       </div>
-      {!ready && !res?.fatal && <small className="muted" style={{ display: 'block', marginTop: 8 }}>Import unlocks after you click “Check file” on the chosen file and type.</small>}
+
+      <p className="imp-cap">File (.csv or .xlsx, max 4 MB)</p>
+      <label className="imp-drop">
+        <span className="imp-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 14h6M9 17h4" /></svg></span>
+        <span style={{ flex: 1 }}>
+          {fileInfo ? <><b style={{ display: 'block', fontSize: 14 }}>{fileInfo.split('|')[0]}</b><small className="muted">{fileInfo.split('|')[1]} · selected</small></> : <><b style={{ display: 'block', fontSize: 14 }}>Drop a file here, or click to choose</b><small className="muted">.csv or .xlsx, up to 4 MB</small></>}
+        </span>
+        <span className="imp-replace">{fileInfo ? 'Replace file' : 'Choose file'}</span>
+        <input type="file" name="file" accept=".csv,.xlsx" required aria-label="File to import" onChange={e => { const f = e.target.files?.[0]; setFileKey(f ? `${f.name}|${f.size}|${f.lastModified}` : ''); setFileInfo(f ? `${f.name}|${size(f.size)}` : ''); setConfirming(false) }} />
+      </label>
+
+      <div className="imp-actions">
+        <button className="btn auto" name="mode" value="check" type="submit" disabled={pending || !kind || !fileKey}>{pending ? 'Working…' : <>Check file <span className="muted" style={{ fontWeight: 400 }}>· nothing is saved</span></>}</button>
+        <button className="btn pri auto" type="button" disabled={pending || !ready} title={ready ? '' : 'Click “Check file” first. Import unlocks when the check passes for this file and type.'} onClick={() => setConfirming(true)}>{!ready && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>}Import</button>
+        {!ready && !res?.fatal && <small className="muted">{!kind || !fileKey ? 'Choose a type and a file, then click Check file.' : 'Import unlocks after Check passes for this file and type.'}</small>}
+      </div>
+
       {confirming && ready && res && (
-        <div className="flash error" role="alertdialog" aria-label="Confirm import" style={{ marginTop: 14 }}>
-          <b>Import {res.created + (res.updated ?? 0)} row(s) into {NAME[res.kind]}?</b> This saves to your live data.
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn pri auto" name="mode" value="import" type="submit" disabled={pending}>Yes, import into {NAME[res.kind]}</button>
-            <button className="btn auto" type="button" onClick={() => setConfirming(false)}>Cancel</button>
-          </div>
+        <div className="imp-confirm" role="alertdialog" aria-label="Confirm import">
+          <span style={{ flex: '1 1 260px' }}><b>Import {todo} row(s) into {NAME[res.kind]}?</b> <span style={{ color: '#cbd5e1' }}>This saves to your live data.{(res.kind === 'doctors' || res.kind === 'hqs') && ' New records can be undone afterwards.'}</span></span>
+          <button className="btn pri auto" name="mode" value="import" type="submit" disabled={pending}>Yes, import into {NAME[res.kind]}</button>
+          <button className="btn auto" type="button" onClick={() => setConfirming(false)}>Cancel</button>
         </div>
       )}
+
       {res && (
-        <div style={{ marginTop: 16 }} role="status">
-          {res.fatal ? <div className="flash error">{res.fatal}</div> : (
+        <div className="imp-res" role="status">
+          {res.fatal ? <div className="flash error" style={{ marginBottom: 0 }}>{res.fatal}</div> : (
             <>
-              <div className={res.errors.length ? 'flash error' : 'flash ok'}>
-                {res.dry ? 'Check complete' : 'Import complete'} for <b>{NAME[res.kind]}</b>: 
-                {res.kind === 'doctors' ? <><b>{res.created}</b> {res.dry ? 'new doctor(s) will be created' : 'new doctor(s) created'}, <b>{res.updated ?? 0}</b> {res.dry ? 'existing doctor(s) will be updated' : 'existing doctor(s) updated'}, <b>{res.skipped}</b></> : <><b>{res.created}</b> {res.dry ? 'row(s) are ready to import' : 'row(s) imported'}, <b>{res.skipped}</b></>} row(s) {res.dry ? 'would be skipped' : 'skipped'}.
-                {res.dry && (res.created > 0 || (res.updated ?? 0) > 0) && ' Click Import to save them.'}
-                {!res.dry && res.kind === 'mappings' && res.created > 0 && ' The mappings are proposals: a second person must approve them.'}
+              <div className={`imp-head ${res.errors.length && !todo ? 'bad' : 'good'}`}>
+                <span className="imp-ok">{res.dry ? (todo ? '✓' : '!') : '✓'}</span>
+                <span>
+                  <b>{res.dry ? (todo ? 'Check passed – nothing has been saved yet' : 'Check finished – nothing to import') : 'Import complete'}</b>
+                  <small className="muted" style={{ display: 'block' }}>
+                    {res.dry ? 'Check complete' : 'Import complete'} for <b>{NAME[res.kind]}</b>:{' '}
+                    {res.kind === 'doctors' ? <><b>{res.created}</b> {res.dry ? 'new doctor(s) will be created' : 'new doctor(s) created'}, <b>{res.updated ?? 0}</b> {res.dry ? 'existing doctor(s) will be updated' : 'existing doctor(s) updated'}, <b>{res.skipped}</b></> : <><b>{res.created}</b> {res.dry ? 'row(s) are ready to import' : 'row(s) imported'}, <b>{res.skipped}</b></>} row(s) {res.dry ? 'would be skipped' : 'skipped'}.
+                    {!res.dry && res.kind === 'mappings' && res.created > 0 && ' The mappings are proposals: a second person must approve them.'}
+                  </small>
+                </span>
+              </div>
+              <div className="imp-stats">
+                <div className="imp-stat g"><b>{res.created}</b><span>{res.kind === 'doctors' ? (res.dry ? 'new doctors will be created' : 'new doctors created') : (res.dry ? 'rows ready to import' : 'rows imported')}</span></div>
+                {res.kind === 'doctors' && <div className="imp-stat i"><b>{res.updated ?? 0}</b><span>{res.dry ? 'existing doctors will be updated' : 'existing doctors updated'}</span></div>}
+                <div className="imp-stat n"><b>{res.skipped}</b><span>{res.dry ? 'rows would be skipped' : 'rows skipped'}</span></div>
               </div>
               {res.dry && res.warnings && res.warnings.length > 0 && (
-                <div className="flash error" style={{ marginTop: 10 }}>
-                  <b>Please check before importing:</b>
+                <div className="imp-warn">
+                  <b>Please check before importing</b>
                   <ul style={{ margin: '6px 0 0 18px' }}>{res.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
                   <label style={{ display: 'block', marginTop: 8 }}><input type="checkbox" name="ack" value="1" checked={ack} onChange={e => setAck(e.target.checked)} /> I have checked, and this is the right file and type.</label>
                 </div>
               )}
               {res.dry && res.sample && res.sample.rows.length > 0 && (
-                <div style={{ marginTop: 10 }}>
-                  <div style={{ fontSize: 18, fontWeight: 700 }}>{res.created + (res.updated ?? 0)} row(s) will go into {NAME[res.kind]}</div>
-                  <small className="muted">First {res.sample.rows.length} row(s) of the file:</small>
+                <div className="imp-box">
+                  <div style={{ padding: '10px 14px', fontSize: 13 }}><b>{todo} row(s) will go into {NAME[res.kind]}</b> <small className="muted">· first {res.sample.rows.length} row(s) of the file</small></div>
                   <div className="scroll"><table>
                     <thead><tr>{res.sample.cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
                     <tbody>{res.sample.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c || '—'}</td>)}</tr>)}</tbody>
@@ -79,10 +126,13 @@ export default function ImportForm({ slug, allowed }: { slug: string; allowed: (
                 </div>
               )}
               {res.errors.length > 0 && (
-                <div className="scroll"><table>
-                  <thead><tr><th>Row</th><th>Why it was skipped</th></tr></thead>
-                  <tbody>{res.errors.slice(0, 200).map((e, i) => <tr key={i}><td>{e.row || '—'}</td><td>{e.message}</td></tr>)}</tbody>
-                </table>{res.errors.length > 200 && <small>First 200 shown.</small>}</div>
+                <div className="imp-box">
+                  <div style={{ padding: '10px 14px', fontSize: 13 }}><b>{res.errors.length} row(s) {res.dry ? 'would be skipped' : 'skipped'}</b></div>
+                  <div className="scroll"><table>
+                    <thead><tr><th>Row</th><th>Why it was skipped</th></tr></thead>
+                    <tbody>{res.errors.slice(0, 200).map((e, i) => <tr key={i}><td>{e.row || '—'}</td><td>{e.message}</td></tr>)}</tbody>
+                  </table>{res.errors.length > 200 && <small style={{ padding: 10, display: 'block' }}>First 200 shown.</small>}</div>
+                </div>
               )}
             </>
           )}
