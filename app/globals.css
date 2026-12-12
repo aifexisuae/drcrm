@@ -623,3 +623,20 @@ tr.cm-on td{background:#eef2ff}
 .imp-stat.n{background:#f1f5f9}.imp-stat.n b{color:#334155}
 .imp-warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:12px;padding:12px 16px;font-size:13.5px}
 .imp-box{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+
+/* Exceptions: compact cards */
+.card.exc{padding:10px 14px;margin-bottom:10px}
+.exc-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.exc-head input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+.exc-name{flex:1 1 280px;font-size:13px;min-width:0;overflow-wrap:anywhere}
+.exc-meta{color:var(--ink2);font-size:12px}
+.exc-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--ink2)}
+.exc-sub form{margin:0}
+.exc-why{flex:1 1 280px}
+.exc-case{margin:6px 0 0;font-size:12px}
+.exc-act{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.exc-act form{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0}
+.exc-act form:first-child{flex:1 1 440px}
+.exc-act form:last-child{flex:1 1 340px}
+.exc-act .fld{height:34px;min-height:34px;font-size:12.5px;flex:1 1 180px;min-width:0}
+.exc-alias{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}

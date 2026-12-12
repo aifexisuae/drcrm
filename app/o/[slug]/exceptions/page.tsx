@@ -72,52 +72,49 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
       {!exs?.length ? <div className="card"><div className="empty">{file ? 'Nothing waiting for this statement. All its lines are matched.' : 'Nothing waiting. All extracted lines are matched.'}</div></div> : exs.map(e => {
         const l = L(e.line_id); const sug = P(e.suggested_pharmacy_id); const k = KIND[e.kind] ?? { label: e.kind, cls: 'chip' }
         return (
-          <div className="card" key={e.id}>
-            <div className="row" style={{ alignItems: 'center' }}>
-              <div>{resolve && l && <input type="checkbox" className="bulk-pick" form="bulk" name="ids" value={e.id} data-kind={e.kind} aria-label="Select for bulk exclude" style={{ marginRight: 10 }} />}<span className={k.cls}>{k.label}</span> {e.confidence ? <span className="chip">{Number(e.confidence)}% similar</span> : null}</div>
-              <small className="auto">{when(e.created_at)}</small>
+          <div className="card exc" key={e.id}>
+            <div className="exc-head">
+              {resolve && l && <input type="checkbox" className="bulk-pick" form="bulk" name="ids" value={e.id} data-kind={e.kind} aria-label="Select for bulk exclude" />}
+              <span className={k.cls}>{k.label}</span>{e.confidence ? <span className="chip">{Number(e.confidence)}% similar</span> : null}
+              {l ? <b className="exc-name">{chemistName(l.pharmacy_name_raw)}{l.pharmacy_tax_id_raw ? <> · <span className="mono">{l.pharmacy_tax_id_raw}</span></> : null}</b> : <b className="exc-name" />}
+              <small className="exc-meta">{l ? <>Inv {l.invoice_ref} · {day(l.txn_date)} · <b>{money(l.value, cur)}</b> · <Link href={`/o/${slug}/statements/${l.file_id}`}>open statement</Link> · </> : null}{when(e.created_at)}</small>
             </div>
-            <p className="sub" style={{ marginTop: 10 }}>{e.detail}</p>
-            {l && (
-              <p><b>{chemistName(l.pharmacy_name_raw)}</b>{l.pharmacy_tax_id_raw ? <> · <span className="mono">{l.pharmacy_tax_id_raw}</span></> : null}<br />
-                <small>Invoice {l.invoice_ref} · {day(l.txn_date)} · {money(l.value, cur)} · <Link href={`/o/${slug}/statements/${l.file_id}`}>open statement</Link></small></p>
-            )}
-            {sug && <p className="sub">Closest chemist: <b>{sug.registered_name}</b> ({sug.code})</p>}
+            <div className="exc-sub">
+              <span className="exc-why">{e.detail}{sug ? <> · Closest: <b>{sug.registered_name}</b> ({sug.code})</> : null}</span>
+              {resolve && l && (
+                <form action={investigateException.bind(null, slug)}>
+                  <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
+                  <Submit className="btn sm">Investigate with AI agent</Submit>
+                </form>
+              )}
+              {ai && l && <AiButton slug={slug} mode="match" id={e.id} label="Suggest a match" />}
+            </div>
             {l && caseOf(l.id) && (() => { const c = caseOf(l.id)!; return (
-              <p className="sub"><span className="chip blue">AI agent: {String(c.status).replace('_', ' ')}</span> {c.outcome}{c.next_action ? <> <small>({c.next_action})</small></> : null}</p>
+              <p className="sub exc-case"><span className="chip blue">AI agent: {String(c.status).replace('_', ' ')}</span> {c.outcome}{c.next_action ? <> <small>({c.next_action})</small></> : null}</p>
             ) })()}
             {resolve && l && (
-              <form action={investigateException.bind(null, slug)} style={{ marginTop: 6 }}>
-                <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
-                <Submit className="btn auto">Investigate with AI agent</Submit>
-              </form>
-            )}
-            {ai && l && <AiButton slug={slug} mode="match" id={e.id} label="Suggest a match" />}
-            {resolve && l && (
-              <div className="row" style={{ marginTop: 10 }}>
-                <form className="stack" action={assignException.bind(null, slug)}>
+              <div className="exc-act">
+                <form action={assignException.bind(null, slug)}>
                   <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
-                  <label className="lbl">Belongs to
-                    <select className="fld" name="pharmacy_id" required defaultValue={e.suggested_pharmacy_id ?? ''}>
-                      <option value="" disabled>Choose a chemist…</option>
-                      {phs?.map(p => <option key={p.id} value={p.id}>{p.registered_name} ({p.code})</option>)}
-                    </select>
-                  </label>
-                  <label className="perm"><input type="checkbox" name="save_alias" defaultChecked /> <span>Remember “{l.pharmacy_name_raw}” as an alias for this chemist</span></label>
-                  <Submit className="btn pri">Assign chemist</Submit>
+                  <select className="fld" name="pharmacy_id" required defaultValue={e.suggested_pharmacy_id ?? ''} aria-label="Belongs to">
+                    <option value="" disabled>Choose a chemist…</option>
+                    {phs?.map(p => <option key={p.id} value={p.id}>{p.registered_name} ({p.code})</option>)}
+                  </select>
+                  <label className="exc-alias" title={`Remember “${l.pharmacy_name_raw}” as an alias for this chemist`}><input type="checkbox" name="save_alias" defaultChecked /> Save name as alias</label>
+                  <Submit className="btn pri sm">Assign chemist</Submit>
                 </form>
-                <form className="stack" action={excludeException.bind(null, slug)}>
+                <form action={excludeException.bind(null, slug)}>
                   <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
-                  <label className="lbl">Or exclude this line (reason required)<input className="fld" name="reason" minLength={5} placeholder="e.g. not a chemist sale" required /></label>
-                  <Submit className="btn danger">Exclude line</Submit>
+                  <input className="fld" name="reason" minLength={5} placeholder="Reason to exclude, e.g. not a chemist sale" aria-label="Reason to exclude this line" required />
+                  <Submit className="btn danger sm">Exclude</Submit>
                 </form>
               </div>
             )}
             {resolve && !l && (
-              <form className="row" style={{ marginTop: 10 }} action={acknowledgeException.bind(null, slug)}>
+              <form className="exc-act" style={{ marginTop: 8 }} action={acknowledgeException.bind(null, slug)}>
                 <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
-                <label className="lbl">Note<input className="fld" name="note" placeholder="optional" /></label>
-                <Submit className="btn auto">Acknowledge</Submit>
+                <input className="fld" name="note" placeholder="Note (optional)" aria-label="Note" />
+                <Submit className="btn sm">Acknowledge</Submit>
               </form>
             )}
           </div>

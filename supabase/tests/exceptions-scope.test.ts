@@ -25,3 +25,13 @@ describe('exceptions can be limited to one statement', () => {
     expect(page).toMatch(/\.eq\('status', 'open'\)\.order\('created_at'\)\.limit\(200\)/)
   })
 })
+
+describe('exceptions cards are compact', () => {
+  it('uses the compact card layout and keeps every action', () => {
+    expect(page).toContain('className="card exc"')
+    for (const a of ['assignException', 'excludeException', 'acknowledgeException', 'investigateException']) expect(page).toContain(`action={${a}.bind(null, slug)}`)
+    expect(page).toContain('name="save_alias"')
+    expect(page).toContain('name="pharmacy_id"')
+    expect(readFileSync('app/globals.css', 'utf8')).toContain('.exc-act')
+  })
+})
