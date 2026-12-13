@@ -75,6 +75,28 @@ export async function assignException(slug: string, fd: FormData) {
   back(path(slug, fd), 'ok', `Assigned to ${ph.registered_name}.${raw.save_alias === 'on' ? ' Name saved as an alias.' : ''}${extra}`)
 }
 
+/** A similar-name group the person says is not in the master: its lines become floating sales (reporting only) and their review items are closed. Nothing is saved as an alias. */
+export async function floatSimilar(slug: string, fd: FormData) {
+  const { sb, org, user } = await loadOrg(slug, path(slug, fd))
+  const ids = [...new Set(fd.getAll('ids').map(String))].filter(i => Id.safeParse(i).success)
+  if (!ids.length) back(path(slug, fd), 'error', 'Nothing to update.')
+  try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(path(slug, fd), 'error', (e as Error).message) }
+  let done = 0
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: exs } = await sb.from('match_exceptions').select('id,line_id').eq('org_id', org.id).eq('status', 'open').in('id', ids.slice(i, i + 200))
+    const ok = (exs ?? []).filter(e => e.line_id)
+    if (!ok.length) continue
+    const l = await sb.from('statement_lines').update({ match_status: 'floating', pharmacy_id: null, match_method: null, match_confidence: null }, { count: 'exact' }).in('id', ok.map(e => e.line_id as string)).eq('org_id', org.id).eq('match_status', 'exception')
+    if (l.error) back(path(slug, fd), 'error', friendly(l.error.message))
+    const e = await sb.from('match_exceptions').update({ status: 'resolved', resolution: 'Not in the chemist master (kept as a floating sale)', resolved_by: user.id, resolved_at: new Date().toISOString() }).in('id', ok.map(x => x.id)).eq('org_id', org.id)
+    if (e.error) back(path(slug, fd), 'error', friendly(e.error.message))
+    done += l.count ?? 0
+  }
+  await sb.rpc('log_event', { p_org: org.id, p_action: 'exception.similar_not_in_master', p_entity: 'match_exception', p_entity_id: null, p_details: { lines: done } })
+  after(() => refreshStatementStatuses(org.id))
+  back(path(slug, fd), 'ok', `${done} line(s) kept as floating sales: the chemist is not in your master.`)
+}
+
 /** Keep the line out of every calculation. A reason is mandatory. */
 export async function excludeException(slug: string, fd: FormData) {
   const { sb, org, user } = await loadOrg(slug, path(slug, fd))

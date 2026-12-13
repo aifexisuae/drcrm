@@ -3,7 +3,9 @@ import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { chemistName, day, money, when } from '@/lib/format'
 import { AiButton } from '@/components/AiButton'
-import { assignException, excludeException, acknowledgeException, bulkExclude, investigateException } from './actions'
+import { assignException, excludeException, acknowledgeException, bulkExclude, investigateException, floatSimilar } from './actions'
+import { isConfirmSimilar } from '@/lib/statements/match'
+import { normalizeName } from '@/lib/forms'
 import { BulkBar } from '@/components/BulkBar'
 import { Submit } from '@/components/Submit'
 import { ExcCard } from '@/components/ExcCard'
@@ -54,6 +56,11 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
   const caseOf = (lineId: string | null) => (cases ?? []).find(c => c.subject_id === lineId)
   const L = (id: string | null) => (lines ?? []).find(l => l.id === id)
   const P = (id: string | null) => phs?.find(p => p.id === id)
+  // Similar-name matches wait for one confirmation per chemist name: lines with the same printed name and the same suggested chemist form one card.
+  const gKey = (e: Record<string, any>) => { const l = L(e.line_id); return isConfirmSimilar(e) && l ? `${normalizeName(l.pharmacy_name_raw)}|${e.suggested_pharmacy_id ?? ''}` : null }   // eslint-disable-line @typescript-eslint/no-explicit-any
+  const groups = new Map<string, Record<string, any>[]>()   // eslint-disable-line @typescript-eslint/no-explicit-any
+  for (const e of exs ?? []) { const k = gKey(e); if (k) groups.set(k, [...(groups.get(k) ?? []), e]) }
+  const seen = new Set<string>()
   return (
     <main>
       <h1>Exceptions</h1>
@@ -74,6 +81,44 @@ export default async function Exceptions({ params, searchParams }: { params: Pro
       {!!totalOpen && !!exs && totalOpen > exs.length && <p className="sub">Showing the first {exs.length} of {totalOpen} open items. Resolve these and the next ones appear.</p>}
       {!exs?.length ? <div className="card"><div className="empty">{file ? 'Nothing waiting for this statement. All its lines are matched.' : 'Nothing waiting. All extracted lines are matched.'}</div></div> : exs.map(e => {
         const l = L(e.line_id); const sug = P(e.suggested_pharmacy_id); const k = KIND[e.kind] ?? { label: e.kind, cls: 'chip' }
+        const gk = gKey(e)
+        if (gk) {
+          if (seen.has(gk)) return null
+          seen.add(gk)
+          const g = groups.get(gk)!
+          const total = g.reduce((t, x) => t + Number(L(x.line_id)?.value ?? 0), 0)
+          const files = new Set(g.map(x => L(x.line_id)?.file_id)).size
+          return (
+            <ExcCard key={'g' + e.id + (f.error ? '!' : '')}>
+              <div className="exc-head">
+                <span className="chip amber">Confirm similar name</span><span className="chip">{Number(e.confidence)}% similar</span>
+                <b className="exc-name">{chemistName(l!.pharmacy_name_raw)}</b>
+                <small className="exc-meta"><b>{g.length}</b> line(s) · <b>{money(total, cur)}</b>{files > 1 ? ` · ${files} statements` : ''} · <Link href={`/o/${slug}/statements/${l!.file_id}`}>open statement</Link> · {when(e.created_at)}</small>
+              </div>
+              <div className="exc-sub"><span className="exc-why">Printed on the statement as above. Closest in your master: <b>{sug ? `${sug.registered_name} (${sug.code})` : 'unknown'}</b>. These lines do not count towards any doctor until you decide. Confirm once and the name is remembered, so it matches exactly next time.</span></div>
+              {resolve && (
+                <div className="exc-act">
+                  {sug && (
+                    <form action={assignException.bind(null, slug)} data-vanish>
+                      <input type="hidden" name="id" value={e.id} /><input type="hidden" name="pharmacy_id" value={sug.id} /><input type="hidden" name="save_alias" value="on" />{file && <input type="hidden" name="file" value={file} />}
+                      <Submit className="btn pri sm">Confirm: same chemist</Submit>
+                    </form>
+                  )}
+                  <form action={assignException.bind(null, slug)} data-vanish>
+                    <input type="hidden" name="id" value={e.id} />{file && <input type="hidden" name="file" value={file} />}
+                    <ChemistSelect name="pharmacy_id" defaultId="" defaultLabel="" label="Another chemist" />
+                    <label className="exc-alias"><input type="checkbox" name="save_alias" defaultChecked /> Save name as alias</label>
+                    <Submit className="btn sm">Assign other chemist</Submit>
+                  </form>
+                  <form action={floatSimilar.bind(null, slug)} data-vanish>
+                    {g.map(x => <input key={x.id} type="hidden" name="ids" value={x.id} />)}{file && <input type="hidden" name="file" value={file} />}
+                    <Submit className="btn danger sm">Not in master</Submit>
+                  </form>
+                </div>
+              )}
+            </ExcCard>
+          )
+        }
         return (
           <ExcCard key={e.id + (f.error ? '!' : '')}>
             <div className="exc-head">

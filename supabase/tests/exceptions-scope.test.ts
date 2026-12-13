@@ -44,7 +44,7 @@ describe('exceptions screen is fast', () => {
   })
   it('hides a card the moment it is assigned, excluded or acknowledged, and on bulk exclude', () => {
     expect(page).toContain('<ExcCard')
-    expect((page.match(/data-vanish/g) ?? []).length).toBe(3)
+    expect((page.match(/data-vanish/g) ?? []).length).toBe(6)
     expect(readFileSync('components/ExcCard.tsx', 'utf8')).toContain('form[data-vanish]')
     expect(readFileSync('components/BulkBar.tsx', 'utf8')).toContain("style.display = 'none'")
   })

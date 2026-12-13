@@ -11,7 +11,7 @@ describe('a statement stops saying "needs review" once its exceptions are cleare
   })
   it('runs after every exception action and when the statement screens are opened', () => {
     const a = readFileSync('app/o/[slug]/exceptions/actions.ts', 'utf8')
-    expect((a.match(/after\(\(\) => refreshStatementStatuses\(org\.id\)\)/g) ?? []).length).toBe(4)
+    expect((a.match(/after\(\(\) => refreshStatementStatuses\(org\.id\)\)/g) ?? []).length).toBe(5)
     expect(readFileSync('app/o/[slug]/statements/page.tsx', 'utf8')).toContain('refreshStatementStatuses(ctx.org.id)')
     expect(readFileSync('app/o/[slug]/statements/[id]/page.tsx', 'utf8')).toContain('refreshStatementStatuses(ctx.org.id, id)')
   })

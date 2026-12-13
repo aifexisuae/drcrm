@@ -73,6 +73,17 @@ export function addressSimilarity(a: string | null | undefined, b: string | null
   return Math.round(score * 10) / 10
 }
 
+/** A similar-name match below this score is not trusted on its own: a person confirms it once, and the name is then remembered as an alias. */
+export const CONFIRM_BELOW = 95
+/** Start of the detail text of such a review item (the item itself is kind "low_confidence"), so the app can tell it from other doubtful matches. */
+export const CONFIRM_PREFIX = 'Similar name, please confirm'
+export const isConfirmSimilar = (e: { kind?: string | null; detail?: string | null }) => e.kind === 'low_confidence' && String(e.detail ?? '').startsWith(CONFIRM_PREFIX)
+/** A similar-name match that reached the threshold: accepted when it is very close, otherwise held for one confirmation. */
+function fuzzyOutcome(pharmacyId: string, score: number): MatchResult {
+  if (score >= CONFIRM_BELOW) return { status: 'matched', pharmacyId, method: 'fuzzy', confidence: score }
+  return { status: 'exception', kind: 'low_confidence', suggestedPharmacyId: pharmacyId, confidence: score, detail: `${CONFIRM_PREFIX}: this name is ${score}% like a chemist in your master. Confirm once and it is remembered.` }
+}
+
 export type MatchResult =
   | { status: 'matched'; pharmacyId: string; method: 'tax_id' | 'alias' | 'fuzzy' | 'code'; confidence: number }
   | { status: 'exception'; kind: 'unmatched' | 'low_confidence' | 'conflict'; suggestedPharmacyId: string | null; confidence: number | null; detail: string }
@@ -168,10 +179,10 @@ export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null
     if (second >= best.score - 3 && second >= threshold) {
       const tied = ranked.filter(r => r.score >= best.score - 3).map(r => ({ id: r.id, nameScore: r.score }))
       const byAddr = pickByAddress(idx, tied, rawAddress, threshold)
-      if (byAddr) return { status: 'matched', pharmacyId: byAddr.pharmacyId, method: 'fuzzy', confidence: byAddr.confidence }
+      if (byAddr) return fuzzyOutcome(byAddr.pharmacyId, byAddr.confidence)
       return { status: 'exception', kind: 'low_confidence', suggestedPharmacyId: best.id, confidence: best.score, detail: 'Two chemists match about equally well' }
     }
-    return { status: 'matched', pharmacyId: best.id, method: 'fuzzy', confidence: best.score }
+    return fuzzyOutcome(best.id, best.score)
   }
   if (best && best.score >= 50) return { status: 'exception', kind: 'low_confidence', suggestedPharmacyId: best.id, confidence: best.score, detail: `Closest match scored ${best.score}, below the ${threshold} threshold` }
   return { status: 'exception', kind: 'unmatched', suggestedPharmacyId: null, confidence: best?.score ?? null, detail: 'No chemist resembles this name' }
