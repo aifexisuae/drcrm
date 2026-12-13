@@ -41,6 +41,14 @@ describe('page input to the AI providers', () => {
   })
 })
 
+describe('model order for page reading', () => {
+  it('a paid model is tried first for page reads, even when the organisation is set to free-first', () => {
+    const src = readFileSync('lib/ai/router.ts', 'utf8')
+    expect(src).toContain("purpose === 'statement_pages'")
+    expect(src).toMatch(/chain\.filter\(c => c\.tier === 'paid'\), \.\.\.chain\.filter\(c => c\.tier === 'free'\)\]\n/)
+  })
+})
+
 describe('batches and arithmetic', () => {
   it('splits pages into short batches', () => {
     expect(pageRanges(7)).toEqual([{ from: 1, to: 5 }, { from: 6, to: 7 }]); expect(pageRanges(1)).toEqual([{ from: 1, to: 1 }]); expect(pageRanges(10, 5)).toHaveLength(2)
