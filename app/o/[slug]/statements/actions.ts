@@ -1,4 +1,5 @@
 'use server'
+import { loadScopedAliases } from '@/lib/statements/mappings'
 import { z } from 'zod'
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
@@ -210,11 +211,13 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, sco
   if (!accepted.length) back(here, 'error', 'Nothing is accepted yet. Accept some rows first.')
   if (accepted.some(r => r.kind === 'chemist')) { try { await assertPerm(sb, org.id, 'exceptions.resolve') } catch (e) { back(here, 'error', (e as Error).message) } }
   const admin = supabaseAdmin()
-  const [{ data: prods }, { data: codes }, { data: als }] = await Promise.all([
+  const [{ data: prods }, { data: codes }, { data: als0 }, scoped] = await Promise.all([
     admin.from('products').select('id,code,name,pack,aliases').eq('org_id', org.id).limit(5000),
     admin.from('pharmacy_distributors').select('pharmacy_id,distributor_code').eq('org_id', org.id).eq('distributor_id', file.distributor_id).limit(20000),
     admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id).limit(20000),
+    loadScopedAliases(admin, org.id, file.distributor_id),
   ])
+  const als = [...(als0 ?? []), ...scoped]
   const { normCode } = await import('@/lib/statements/match')
   const owners = new Map<string, string>()
   for (const c of codes ?? []) if (c.distributor_code) owners.set(normCode(c.distributor_code), c.pharmacy_id)

@@ -1,3 +1,4 @@
+import { loadScopedAliases } from './mappings'
 import { contentProblem } from './content'
 import { chunk, mapPool, pageAllWaves } from '@/lib/parallel'
 import 'server-only'
@@ -480,12 +481,14 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
 
   // Hosted Supabase returns at most 1000 rows per request, so master lists are read page by page.
   const pages = pageAllWaves
-  const [phs, als, { data: rule }, dcs] = await Promise.all([
+  const [phs, als0, { data: rule }, dcs, scoped] = await Promise.all([
     pages((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id).order('id').range(a, b)),
     pages((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id).order('id').range(a, b)),
     admin.from('rule_versions').select('match_threshold').eq('org_id', org.id).eq('status', 'active').maybeSingle(),
     pages((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', org.id).eq('distributor_id', file.distributor_id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),
+    loadScopedAliases(admin, org.id, file.distributor_id),
   ])
+  const als = [...als0, ...scoped]   // names confirmed for this distributor count only here
   const idx = buildIndex(phs, als, dcs)
   const threshold = Number(rule?.match_threshold ?? 85)
   const { lineRows, exceptions, counts } = buildRows({ lines: fresh, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })

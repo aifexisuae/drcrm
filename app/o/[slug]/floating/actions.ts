@@ -1,4 +1,5 @@
 'use server'
+import { loadScopedAliases } from '@/lib/statements/mappings'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { pageAllWaves } from '@/lib/parallel'
@@ -19,19 +20,22 @@ export async function recheckFloating(slug: string) {
   type L = { id: string; distributor_id: string; pharmacy_name_raw: string; pharmacy_tax_id_raw: string | null }
   const lines = await pageAllWaves<L>((a, b) => admin.from('statement_lines').select('id,distributor_id,pharmacy_name_raw,pharmacy_tax_id_raw').eq('org_id', org.id).eq('match_status', 'floating').order('id').range(a, b))
   if (!lines.length) back(path(slug), 'ok', 'There are no floating lines to re-check.')
-  const [phs, als, dcs, { data: rule }] = await Promise.all([
+  const [phs, als, dcs, { data: rule }, scopedAll] = await Promise.all([
     pageAllWaves<any>((a, b) => admin.from('chemists').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', org.id).order('id').range(a, b)),   // eslint-disable-line @typescript-eslint/no-explicit-any
     pageAllWaves<any>((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', org.id).order('id').range(a, b)),   // eslint-disable-line @typescript-eslint/no-explicit-any
     pageAllWaves<any>((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', org.id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),   // eslint-disable-line @typescript-eslint/no-explicit-any
     admin.from('rule_versions').select('match_threshold').eq('org_id', org.id).eq('status', 'active').maybeSingle(),
+    loadScopedAliases(admin, org.id),
   ])
-  const idx = buildIndex(phs, als, dcs)
+  // Each distributor is matched with the names confirmed for it, never with another distributor's.
+  const idxBy = new Map<string, ReturnType<typeof buildIndex>>()
+  const idxFor = (dist: string) => idxBy.get(dist) ?? idxBy.set(dist, buildIndex(phs, [...als, ...scopedAll.filter(a => a.distributor_id === dist)], dcs)).get(dist)!
   const threshold = Number(rule?.match_threshold ?? 85)
   const groups = new Map<string, L[]>()
   for (const l of lines) { const k = `${l.distributor_id}|${l.pharmacy_name_raw}|${l.pharmacy_tax_id_raw ?? ''}`; groups.set(k, [...(groups.get(k) ?? []), l]) }
   let matched = 0, review = 0
   for (const g of groups.values()) {
-    const m = matchPharmacy(idx, g[0].pharmacy_name_raw, g[0].pharmacy_tax_id_raw, threshold, null, g[0].distributor_id)
+    const m = matchPharmacy(idxFor(g[0].distributor_id), g[0].pharmacy_name_raw, g[0].pharmacy_tax_id_raw, threshold, null, g[0].distributor_id)
     if (m.status === 'exception' && m.kind === 'unmatched') continue
     for (const part of chunk(g.map(l => l.id), 300)) {
       if (m.status === 'matched') {

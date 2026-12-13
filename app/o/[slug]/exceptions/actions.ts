@@ -28,7 +28,7 @@ export async function assignException(slug: string, fd: FormData) {
   if (!ex.line_id) back(path(slug, fd), 'error', 'This item has no line to assign. Use Acknowledge.')
   const { data: ph } = await sb.from('pharmacies').select('id,code,registered_name,active').eq('id', p.data.pharmacy_id).eq('org_id', org.id).maybeSingle()
   if (!ph || !ph.active) back(path(slug, fd), 'error', 'Choose an active chemist.')
-  const { data: line } = await sb.from('statement_lines').select('id,pharmacy_name_raw').eq('id', ex.line_id).eq('org_id', org.id).maybeSingle()
+  const { data: line } = await sb.from('statement_lines').select('id,pharmacy_name_raw,distributor_id').eq('id', ex.line_id).eq('org_id', org.id).maybeSingle()
   if (!line) back(path(slug, fd), 'error', 'The statement line was not found.')
 
   const apply = async (lineId: string, exId: string) => {
@@ -44,14 +44,13 @@ export async function assignException(slug: string, fd: FormData) {
   if (raw.save_alias === 'on') {
     const norm = normalizeName(line.pharmacy_name_raw)
     if (norm.length >= 2) {
-      const a = await sb.from('pharmacy_aliases').insert({ org_id: org.id, pharmacy_id: ph.id, alias: line.pharmacy_name_raw, normalized: norm })
-      if (a.error && !a.error.message.includes('duplicate')) back(path(slug, fd), 'error', 'Assigned, but the alias could not be saved: ' + friendly(a.error.message))
+      // The name is remembered for THIS distributor only (below, as a chemist mapping), never organisation-wide: another distributor may print the same text for a different shop.
       // Other waiting lines with the same name get the same answer.
       const { data: open } = await sb.from('match_exceptions').select('id,line_id').eq('org_id', org.id).eq('status', 'open').not('line_id', 'is', null).limit(5000)
       const ids = (open ?? []).map(o => o.line_id as string)
       const same: { id: string; ex: string }[] = []
       for (let i = 0; i < ids.length; i += 400) {
-        const { data: ls } = await sb.from('statement_lines').select('id,pharmacy_name_raw').eq('org_id', org.id).in('id', ids.slice(i, i + 400))
+        const { data: ls } = await sb.from('statement_lines').select('id,pharmacy_name_raw').eq('org_id', org.id).eq('distributor_id', line.distributor_id).in('id', ids.slice(i, i + 400))
         for (const l of ls ?? []) if (l.id !== line.id && normalizeName(l.pharmacy_name_raw) === norm) same.push({ id: l.id, ex: open!.find(o => o.line_id === l.id)!.id })
       }
       let n = 0
@@ -69,10 +68,10 @@ export async function assignException(slug: string, fd: FormData) {
         const key = mappingKey(ln.pharmacy_name_raw)
         if (key.length >= 2) await d.decide(org.id, { distributorId: ln.distributor_id, rawNorm: key, pin: pinFromSource(ln.pharmacy_name_raw, texts), pharmacyId: ph.id, status: 'approved', evidence: { line_id: ln.id, file_id: ln.file_id, invoice: ln.invoice_ref, printed: ln.pharmacy_name_raw, by: 'reviewer' }, caseId: null, userId: user.id })
       }
-    } catch { /* the assignment already succeeded */ }
+    } catch { extra += ' The name could not be saved for this distributor, so it will be asked again next time.' }
   }
   after(() => refreshStatementStatuses(org.id))   // a statement whose exceptions are all cleared stops saying "needs review"
-  back(path(slug, fd), 'ok', `Assigned to ${ph.registered_name}.${raw.save_alias === 'on' ? ' Name saved as an alias.' : ''}${extra}`)
+  back(path(slug, fd), 'ok', `Assigned to ${ph.registered_name}.${raw.save_alias === 'on' ? ' Name saved for this distributor.' : ''}${extra}`)
 }
 
 /** A similar-name group the person says is not in the master: its lines become floating sales (reporting only) and their review items are closed. Nothing is saved as an alias. */

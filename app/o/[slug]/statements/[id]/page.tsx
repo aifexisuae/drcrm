@@ -1,3 +1,4 @@
+import { loadScopedAliases } from '@/lib/statements/mappings'
 import { refreshStatementStatuses } from '@/lib/statements/status'
 import { pageAllWaves } from '@/lib/parallel'
 import { isMissingColumn } from '@/lib/db-errors'
@@ -321,14 +322,16 @@ async function PreExtract({ ctx, file, dist, slug, id, cur, stock }: { ctx: Awai
     try {
       const admin = supabaseAdmin()
       const pages = pageAllWaves   // several pages of 1000 rows at once
-      const [prods, prices, phs, als, dcs, { data: rule }] = await Promise.all([
+      const [prods, prices, phs, als0, dcs, { data: rule }, scoped] = await Promise.all([
         pages<{ id: string; code: string; name: string; pack: string | null; aliases: string[] | null }>((a, b) => admin.from('products').select('id,code,name,pack,aliases').eq('org_id', ctx.org.id).order('code').range(a, b)),
         pages<{ product_id: string; valid_from: string; nrv: number; ptr: number }>((a, b) => admin.from('product_prices').select('product_id,valid_from,nrv,ptr').eq('org_id', ctx.org.id).order('id').range(a, b)),
         pages<{ id: string; registered_name: string; trading_name: string | null; tax_id: string | null; active: boolean; address: string | null }>((a, b) => admin.from('pharmacies').select('id,registered_name,trading_name,tax_id,active,address').eq('org_id', ctx.org.id).order('id').range(a, b)),
         pages<{ pharmacy_id: string; normalized: string }>((a, b) => admin.from('pharmacy_aliases').select('pharmacy_id,normalized').eq('org_id', ctx.org.id).order('id').range(a, b)),
         pages<{ distributor_id: string; pharmacy_id: string; distributor_code: string | null }>((a, b) => admin.from('pharmacy_distributors').select('distributor_id,pharmacy_id,distributor_code').eq('org_id', ctx.org.id).eq('distributor_id', file.distributor_id).not('distributor_code', 'is', null).order('pharmacy_id').range(a, b)),
         admin.from('rule_versions').select('match_threshold').eq('org_id', ctx.org.id).eq('status', 'active').maybeSingle(),
+        loadScopedAliases(admin, ctx.org.id, file.distributor_id),
       ])
+      const als = [...als0, ...scoped]
       reviewProducts = prods.map(p => ({ id: p.id, code: p.code, name: p.name, pack: p.pack }))
       review = analyse({
         rows: allRows, headerIdx, map: ssMap, periodEnd: file.period_end, distributorId: file.distributor_id, threshold: Number(rule?.match_threshold ?? 85),
