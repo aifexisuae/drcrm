@@ -48,3 +48,28 @@ describe('statement reads ask for the same answer every time (temperature 0)', (
     expect(googleBody(10, msgs).generationConfig).toEqual({ maxOutputTokens: 10 })
   })
 })
+
+import { vi, afterEach } from 'vitest'
+import { callProvider } from '@/lib/ai/providers'
+describe('a model that refuses the temperature setting is asked again without it', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const ok = () => new Response(JSON.stringify({ content: [{ type: 'text', text: 'OK' }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'end_turn' }), { status: 200 })
+  it('retries once with no temperature', async () => {
+    const bodies: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body))
+      return bodies.length === 1 ? new Response('{"error":{"message":"temperature is not supported for this model"}}', { status: 400 }) : ok()
+    }))
+    const r = await callProvider('anthropic', 'm', 'k', [{ role: 'user', content: 'x' }], 10, 5000, 0)
+    expect(r.text).toBe('OK')
+    expect(bodies).toHaveLength(2)
+    expect('temperature' in bodies[0]).toBe(true)
+    expect('temperature' in bodies[1]).toBe(false)
+  })
+  it('does not retry other errors', async () => {
+    const f = vi.fn(async () => new Response('{"error":"bad key"}', { status: 401 }))
+    vi.stubGlobal('fetch', f)
+    await expect(callProvider('anthropic', 'm', 'k', [{ role: 'user', content: 'x' }], 10, 5000, 0)).rejects.toThrow()
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+})

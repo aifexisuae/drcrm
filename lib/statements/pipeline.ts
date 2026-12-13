@@ -260,7 +260,7 @@ export async function readPdfFile(o: {
     failed = results.filter(r => !r.ok).length
     if (failed === results.length) {
       const why = results[0]?.trail.map(t => `${t.label}: ${t.outcome}${t.detail ? ' (' + t.detail + ')' : ''}`).join('; ') || 'no model configured'
-      return { ok: false, error: 'No AI model could read the PDF. ' + why.slice(0, 250) }
+      return { ok: false, error: `No AI model could read the PDF. Page reader: ${pages.why}. Text reader: ${why}`.slice(0, 900) }
     }
     proposed = results.flatMap(r => (r.ok ? (parseAiRows(r.text ?? '') as unknown as URow[]) : []))
     pagesNote = `The page images were not used (${pages.why}), so the text was read instead.`

@@ -54,7 +54,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   try { return JSON.parse(text) } catch { throw new ProviderError('error', 'Provider returned invalid JSON') }
 }
 
-export async function callProvider(
+async function callOnce(
   provider: Provider, model: string, apiKey: string, messages: ChatMessage[], maxTokens: number, timeoutMs = CALL_TIMEOUT_MS, temperature?: number,
 ): Promise<ProviderResult> {
   if (messages.some(m => m.pdf) && !readsPdfPages(provider)) throw new ProviderError('error', 'This model cannot read PDF pages')
@@ -76,4 +76,15 @@ export async function callProvider(
   const text = j?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
   if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
   return { text, promptTokens: j.usageMetadata?.promptTokenCount ?? 0, completionTokens: j.usageMetadata?.candidatesTokenCount ?? 0, truncated: wasTruncated('google', j) }
+}
+
+/** A model that refuses the temperature setting (HTTP 400 naming it) is asked again without it, so a fixed temperature can never stop a read. */
+export async function callProvider(
+  provider: Provider, model: string, apiKey: string, messages: ChatMessage[], maxTokens: number, timeoutMs = CALL_TIMEOUT_MS, temperature?: number,
+): Promise<ProviderResult> {
+  try { return await callOnce(provider, model, apiKey, messages, maxTokens, timeoutMs, temperature) }
+  catch (e) {
+    if (temperature !== undefined && e instanceof ProviderError && e.status === 400 && /temperature/i.test(e.message)) return callOnce(provider, model, apiKey, messages, maxTokens, timeoutMs, undefined)
+    throw e
+  }
 }
