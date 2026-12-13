@@ -93,7 +93,8 @@ td small{color:var(--muted)}
 .pop .it.unread{background:#f5f7ff}
 .sev-critical{border-left:4px solid var(--red)}.sev-warning{border-left:4px solid #f59e0b}.sev-success{border-left:4px solid var(--green)}.sev-info{border-left:4px solid #818cf8}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
-@media print{.side,.top,.navbtn,.scrim{display:none}.content{padding:0}.card,.kpi{box-shadow:none}}
+@media print{.side,.top,.navbtn,.scrim{display:none}.content{padding:0}.card,.kpi{box-shadow:none}.card,.tablewrap,.tbl{overflow:visible!important}table{font-size:11px}tr{break-inside:avoid}@page{margin:10mm}}
+.backbtn{min-height:34px;padding:0 12px;font-size:13.5px}
 
 
 .kpi{position:relative;overflow:hidden}

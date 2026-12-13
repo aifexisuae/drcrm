@@ -16,6 +16,7 @@ async function BellLoader({ ctx, slug }: { ctx: OrgCtx; slug: string }) {
   return <Bell userId={ctx.user.id} slug={slug} initial={notes ?? []} />
 }
 import { Submit } from '@/components/Submit'
+import { BackButton, ExportPdfButton } from '@/components/PageTools'
 import { Heartbeat } from '@/components/Heartbeat'
 import { InboxBadge } from '@/components/InboxBadge'
 
@@ -37,8 +38,9 @@ export default async function OrgLayout({ children, params }: { children: React.
       </aside>
       <div className="content">
         <div className="top">
-          <div><NavToggle /><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
+          <div><NavToggle /><BackButton slug={slug} /><strong>{ctx.org.name}</strong> <span className="chip">{ctx.roleName}</span></div>
           <div className="sp">
+            <ExportPdfButton />
             {can(ctx, 'ai.use') && <AssistantPanel slug={slug} demo={can(ctx, 'demo.view')} />}
             <Suspense fallback={<span className="btn" aria-hidden="true">Notifications</span>}><BellLoader ctx={ctx} slug={slug} /></Suspense>
             <Link className="me" href={`/o/${slug}/settings`} title={ctx.user.email ?? 'My settings'}><span className="avatar">{(ctx.user.email ?? '?').slice(0, 1).toUpperCase()}</span><span>My settings</span></Link>
