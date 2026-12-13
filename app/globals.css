@@ -718,3 +718,16 @@ tr.apv-row td{padding-top:0;border-top:0}
 .sp-step.failed .sp-dot{background:var(--red);border-color:var(--red);color:#fff}.sp-step.warn .sp-dot{background:#d97706;border-color:#d97706;color:#fff}
 .sp-step.todo b{color:#94a3b8}.sp-detail{font-size:12.5px;margin-top:4px;overflow-wrap:anywhere}
 .sp-step em{font-style:normal;font-size:12.5px;font-weight:600;color:#64748b;margin-top:6px}.sp-step.current em{color:var(--accent-d)}.sp-step.failed em{color:var(--red)}
+
+/* AI models page */
+.aim{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start;margin-bottom:22px}
+.aim-rail{display:flex;flex-direction:column;gap:22px}.aim-rail .card{margin:0}.aim-rail h3{font-size:15px;font-weight:700;margin:0 0 14px}
+.aim-list{padding:0;margin:0}.aim-head{padding:16px 20px;border-bottom:1px solid #eef0f6}
+.aim-row{display:flex;align-items:center;gap:14px;padding:14px 20px;border-top:1px solid #eef0f6}.aim-head+.aim-row,.aim-head+.empty+.aim-row{border-top:0}
+.aim-n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#94a3b8;color:#fff;font-weight:700;font-size:13px;flex:none}.aim-n.first{background:var(--accent)}
+.aim-body{flex:1;min-width:0}.aim-body .ent-s{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+.aim-act{display:flex;gap:6px;align-items:center;flex:none}
+.aim-sw{width:38px;height:22px;border-radius:99px;border:0;background:#cbd5e1;position:relative;padding:0;cursor:pointer;min-height:0}.aim-sw i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}.aim-sw.on{background:var(--accent)}.aim-sw.on i{left:19px}.aim-sw .spin{display:none}
+.aim-meter{margin-bottom:16px}.aim-meter>div:first-child{display:flex;justify-content:space-between;font-size:13px;gap:8px}.aim-meter span{color:var(--muted)}
+.aim-meter .bar{height:8px;border-radius:99px;background:#eef0f6;margin-top:6px}.aim-meter .bar i{display:block;height:8px;border-radius:99px;min-width:0}
+@media (max-width:1100px){.aim{grid-template-columns:minmax(0,1fr)}}
