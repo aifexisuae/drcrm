@@ -150,7 +150,7 @@ async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
   const getGrid = async () => (grid ??= await pdfToGrid(buf).catch(() => []))
   const stockSale = file.kind === 'stock_sale'
   if (stockSale) {
-    const { data: saved } = await admin.from('statement_layouts').select('id, distributor_id, profile, times_used').eq('org_id', org.id).eq('status', 'active').order('last_used_at', { ascending: false, nullsFirst: false }).limit(12)
+    const { data: saved } = await admin.from('statement_layouts').select('id, distributor_id, profile, times_used').eq('org_id', org.id).eq('status', 'active').eq('origin', 'manual').order('last_used_at', { ascending: false, nullsFirst: false }).limit(12)
     const list = [...(saved ?? [])].sort((a, b) => Number(b.distributor_id === file.distributor_id && !!file.distributor_id) - Number(a.distributor_id === file.distributor_id && !!file.distributor_id))
     for (const l of list) {
       const v = validateProfile(l.profile)
@@ -170,7 +170,7 @@ async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
   // Cell layouts: a report whose text sits in fixed columns is read by position and proved against its own subtotals and Grand Total. The distributor's saved layouts come first, then the built-in Avenues one.
   let avWhy = ''
   {
-    const { data: saved } = await admin.from('statement_layouts').select('id, distributor_id, profile, times_used').eq('org_id', org.id).eq('status', 'active').eq('profile->>type', 'cells').order('last_used_at', { ascending: false, nullsFirst: false }).limit(20)
+    const { data: saved } = await admin.from('statement_layouts').select('id, distributor_id, profile, times_used').eq('org_id', org.id).eq('status', 'active').eq('origin', 'manual').eq('profile->>type', 'cells').order('last_used_at', { ascending: false, nullsFirst: false }).limit(20)
     const mine = (l: { distributor_id: string | null }) => Number(l.distributor_id === file.distributor_id && !!file.distributor_id)
     const candidates = [...(saved ?? [])].sort((x, y) => mine(y) - mine(x)).map(l => ({ id: l.id as string | null, times: (l.times_used ?? 0) as number, v: validateCellProfile(l.profile) }))
       .flatMap(c => (c.v.ok ? [{ id: c.id, times: c.times, profile: c.v.profile }] : []))
@@ -239,7 +239,7 @@ async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
   // 3. A layout nobody has taught us yet: the AI describes it from a small masked sample, code reads the whole file and must prove it.
   let learnWhy = ''
   const learnBy = Date.now() + 110_000  // layout learning may use at most ~2 minutes in total, however many attempts it makes
-  if (stockSale) {
+  if (stockSale && LEARN_LAYOUTS_WITH_AI) {
     const g = await getGrid()
     if (g.length) {
       const learned = await learnProfile({ rows: g, ask: async messages => { const r = await runAI({ orgId: org.id, userId: o.userId, purpose: 'statement_layout', light: false, messages, deadline: learnBy, minOutputTokens: 4000, context: { fileId: file.id, note: 'layout learning' } }); return r.ok ? (r.text ?? null) : null } })
@@ -333,6 +333,8 @@ export type ExtractResult = {
   counts: { lines: number; matched: number; exception: number; floating: number; skipped: number; repeated: number; alreadyImported: number; readNote?: string }
   dry: boolean
 }
+/** Layouts described by an AI from a sample are no longer learned or used: they gave a different result from the page reader on the same PDF. Statements are read from their pages by a paid model, checked against the PDF text. Layouts a person set up by hand are still used. */
+const LEARN_LAYOUTS_WITH_AI = false
 const none = { lines: 0, matched: 0, exception: 0, floating: 0, skipped: 0, repeated: 0, alreadyImported: 0 }
 
 export type ExtractArgs = {

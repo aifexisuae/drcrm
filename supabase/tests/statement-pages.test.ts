@@ -125,3 +125,14 @@ describe('a reply cut off by the output limit is never trusted', () => {
     expect(wasTruncated('openrouter', { choices: [{ finish_reason: 'stop' }] })).toBe(false)
   })
 })
+
+describe('the same PDF takes the same path every time', () => {
+  const pipe = readFileSync('lib/statements/pipeline.ts', 'utf8')
+  it('does not let an AI learn a layout (that made a different result whenever Gemini happened to answer)', () => {
+    expect(pipe).toContain('const LEARN_LAYOUTS_WITH_AI = false')
+    expect(pipe).toContain('if (stockSale && LEARN_LAYOUTS_WITH_AI)')
+  })
+  it('only layouts a person set up by hand are reused', () => {
+    expect((pipe.match(/\.eq\('origin', 'manual'\)/g) ?? []).length).toBe(2)
+  })
+})
