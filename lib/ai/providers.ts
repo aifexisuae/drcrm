@@ -7,18 +7,18 @@ export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: stri
 export const readsPdfPages = (p: Provider) => p === 'anthropic' || p === 'google'
 
 /** The request bodies, built apart from the network call so they can be tested. */
-export function anthropicBody(model: string, maxTokens: number, messages: ChatMessage[]) {
+export function anthropicBody(model: string, maxTokens: number, messages: ChatMessage[], temperature?: number) {
   const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') || undefined
-  return { model, max_tokens: maxTokens, system, messages: messages.filter(m => m.role !== 'system').map(m => m.pdf
+  return { model, max_tokens: maxTokens, ...(temperature !== undefined ? { temperature } : {}), system, messages: messages.filter(m => m.role !== 'system').map(m => m.pdf
     ? { role: m.role, content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: m.pdf.base64 } }, { type: 'text', text: m.content }] }
     : { role: m.role, content: m.content }) }
 }
-export function googleBody(maxTokens: number, messages: ChatMessage[]) {
+export function googleBody(maxTokens: number, messages: ChatMessage[], temperature?: number) {
   const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n')
   return {
     systemInstruction: system ? { parts: [{ text: system }] } : undefined,
     contents: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [...(m.pdf ? [{ inlineData: { mimeType: 'application/pdf', data: m.pdf.base64 } }] : []), { text: m.content }] })),
-    generationConfig: { maxOutputTokens: maxTokens },
+    generationConfig: { maxOutputTokens: maxTokens, ...(temperature !== undefined ? { temperature } : {}) },
   }
 }
 export type ProviderResult = { text: string; promptTokens: number; completionTokens: number }
@@ -49,24 +49,24 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
 }
 
 export async function callProvider(
-  provider: Provider, model: string, apiKey: string, messages: ChatMessage[], maxTokens: number, timeoutMs = CALL_TIMEOUT_MS,
+  provider: Provider, model: string, apiKey: string, messages: ChatMessage[], maxTokens: number, timeoutMs = CALL_TIMEOUT_MS, temperature?: number,
 ): Promise<ProviderResult> {
   if (messages.some(m => m.pdf) && !readsPdfPages(provider)) throw new ProviderError('error', 'This model cannot read PDF pages')
   if (provider === 'openrouter' || provider === 'openai') {
     const url = provider === 'openrouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions'
-    const j = await post(url, { Authorization: `Bearer ${apiKey}` }, { model, messages, max_tokens: maxTokens }, timeoutMs)
+    const j = await post(url, { Authorization: `Bearer ${apiKey}` }, { model, messages, max_tokens: maxTokens, ...(temperature !== undefined && provider === 'openrouter' ? { temperature } : {}) }, timeoutMs)
     const text = j?.choices?.[0]?.message?.content
     if (typeof text !== 'string') throw new ProviderError('error', `No content in response${j?.error ? ': ' + JSON.stringify(j.error).slice(0, 200) : ''}`)
     return { text, promptTokens: j.usage?.prompt_tokens ?? 0, completionTokens: j.usage?.completion_tokens ?? 0 }
   }
   if (provider === 'anthropic') {
-    const j = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }, anthropicBody(model, maxTokens, messages), timeoutMs)
+    const j = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }, anthropicBody(model, maxTokens, messages, temperature), timeoutMs)
     const text = j?.content?.filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('')
     if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
     return { text, promptTokens: j.usage?.input_tokens ?? 0, completionTokens: j.usage?.output_tokens ?? 0 }
   }
   // google
-  const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': apiKey }, googleBody(maxTokens, messages), timeoutMs)
+  const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': apiKey }, googleBody(maxTokens, messages, temperature), timeoutMs)
   const text = j?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
   if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
   return { text, promptTokens: j.usageMetadata?.promptTokenCount ?? 0, completionTokens: j.usageMetadata?.candidatesTokenCount ?? 0 }

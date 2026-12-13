@@ -37,3 +37,14 @@ describe('wiring', () => {
   })
   it('the whole-chain test box is still there', () => { expect(page).toContain('Test the models') })
 })
+
+import { anthropicBody, googleBody } from '@/lib/ai/providers'
+describe('statement reads ask for the same answer every time (temperature 0)', () => {
+  const msgs = [{ role: 'user' as const, content: 'x' }]
+  it('is sent when given and left out otherwise', () => {
+    expect((anthropicBody('m', 10, msgs, 0) as { temperature?: number }).temperature).toBe(0)
+    expect('temperature' in anthropicBody('m', 10, msgs)).toBe(false)
+    expect(googleBody(10, msgs, 0).generationConfig).toEqual({ maxOutputTokens: 10, temperature: 0 })
+    expect(googleBody(10, msgs).generationConfig).toEqual({ maxOutputTokens: 10 })
+  })
+})

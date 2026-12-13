@@ -137,7 +137,7 @@ export async function runAI(opts: {
       // A busy model (HTTP 503 / 429 / 5xx) is usually back within seconds: retry it twice before moving to the next model.
       let r: Awaited<ReturnType<typeof callProvider>> | undefined
       for (let attempt = 0; ; attempt++) {
-        try { r = await callProvider(c.provider as Provider, c.model, key, messages, Math.min(outCap(c), opts.interactive?.maxTokens ?? 1e9), Math.max(MIN_CALL_MS, Math.min(opts.interactive?.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now() - 1000))); break }
+        try { r = await callProvider(c.provider as Provider, c.model, key, messages, Math.min(outCap(c), opts.interactive?.maxTokens ?? 1e9), Math.max(MIN_CALL_MS, Math.min(opts.interactive?.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now() - 1000)), isDocumentPurpose(purpose) ? 0 : undefined); break }
         catch (err) {
           const st = err instanceof ProviderError ? err.status : undefined
           const spent = err instanceof ProviderError && /exceeded your current quota|billing details|quota/i.test(err.message)  // out of quota: retrying only burns more of it
