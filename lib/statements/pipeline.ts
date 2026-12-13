@@ -274,7 +274,7 @@ export async function readPdfFile(o: {
     if (!ke) { file.kind = conv.kind; if (conv.kind === 'invoice') file.value_basis = 'ptr' }
   }
   const printed = printedGrandTotal(text), got = ok.reduce((t, r) => t + (parseNumber(r.amount as string | number) ?? 0), 0)
-  const totalNote = printed !== null && (shape !== 'product' || ok.every(r => parseNumber(r.amount as string | number) !== null)) && Math.abs(Math.abs(got) - printed) > 1 ? `The rows add up to ${got.toFixed(2)} but the statement prints a total of ${printed.toFixed(2)}, so rows may be missing or wrong.` : ''
+  const totalNote = printed !== null && (shape !== 'product' || ok.every(r => parseNumber(r.amount as string | number) !== null)) && Math.abs(Math.abs(got) - printed) > 1 ? `The rows add up to ${got.toFixed(2)} but the statement prints a total of ${printed.toFixed(2)}, so rows may be missing or wrong.` : printed !== null && (shape !== 'product' || ok.every(r => parseNumber(r.amount as string | number) !== null)) ? `The rows add up to ${got.toFixed(2)} and the statement prints a total of ${printed.toFixed(2)}: they match.` : ''
   const note = [
     `Read from the PDF with AI as ${shape === 'invoice' ? 'invoice lines' : shape === 'product' ? 'product lines per chemist' : 'chemist amounts'}: ${ok.length} row(s) kept.`,
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
@@ -310,7 +310,7 @@ export type ExtractResult = {
   already?: boolean
   /** The attempt this call belongs to (see statement_attempts). */
   attemptId?: string
-  counts: { lines: number; matched: number; exception: number; floating: number; skipped: number; repeated: number; alreadyImported: number }
+  counts: { lines: number; matched: number; exception: number; floating: number; skipped: number; repeated: number; alreadyImported: number; readNote?: string }
   dry: boolean
 }
 const none = { lines: 0, matched: 0, exception: 0, floating: 0, skipped: 0, repeated: 0, alreadyImported: 0 }
@@ -439,7 +439,9 @@ async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<Ex
   const left = buildRows({ lines: freshLeft, idx, threshold, orgId: org.id, currency: org.reporting_currency, file: file as { id: string; distributor_id: string }, newId: randomUUID })
   for (const r of left.lineRows) { r.match_status = 'no_product'; lineRows.push(r) }
   const skipped = ex.issues.length
-  const tally = { lines: lineRows.length, matched: counts.matched, exception: counts.exception, floating: counts.floating, skipped, repeated: ex.duplicates.length, alreadyImported: crossDup }
+  const tally = { lines: lineRows.length, matched: counts.matched, exception: counts.exception, floating: counts.floating, skipped, repeated: ex.duplicates.length, alreadyImported: crossDup,
+    // How the PDF was read and whether its total was proved: kept with the attempt, because the note is replaced when the rows are saved.
+    ...((file as { original_path?: string | null; error?: string | null }).original_path && (file as { error?: string | null }).error ? { readNote: String((file as { error?: string | null }).error).slice(0, 900) } : {}) }
   if (dry) return { ok: true, message: `Would extract ${lineRows.length} line(s): ${counts.matched} matched, ${counts.exception} to review, ${counts.floating} floating.`, counts: tally, dry, learned }
 
   for (const d of ex.duplicates.slice(0, 100)) exceptions.push({ org_id: org.id, kind: d.same ? 'duplicate' : 'conflict', detail: `Row ${d.row} of ${file.filename} repeats ${d.key.split('|').slice(1).join(' / ')}${d.same ? '' : ' with a different value'}` })

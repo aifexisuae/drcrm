@@ -24,6 +24,7 @@ import { salesTotals } from '@/lib/sales'
 const CATEGORIES_VALUE = (t: Awaited<ReturnType<typeof salesTotals>>) => t.commissionable.value + t.no_doctor.value + t.floating.value + t.no_product.value
 import { analyse, type Analysis } from '@/lib/statements/review'
 import { StatementProgress } from '@/components/StatementProgress'
+import { VerifyCard } from '@/components/VerifyCard'
 import { statementProgress } from '@/lib/statements/progress'
 
 export const maxDuration = 300
@@ -45,7 +46,7 @@ export default async function StatementDetail({ params, searchParams }: { params
   if (!file) notFound()
   // The AI call log for this file (visible to people with ai.view; others get no rows).
   const { data: aiCalls } = await ctx.sb.from('ai_usage').select('id,created_at,purpose,provider,model,tier,status,prompt_tokens,completion_tokens,request_note,response_excerpt,error').eq('org_id', ctx.org.id).eq('file_id', id).order('created_at', { ascending: false }).limit(40)
-  const { data: attempts } = await ctx.sb.from('statement_attempts').select('id,source,kind,triggered_by,trigger_label,status,started_at,finished_at,rows_published,exceptions_published,error,params').eq('org_id', ctx.org.id).eq('file_id', id).order('started_at', { ascending: false }).limit(20)
+  const { data: attempts } = await ctx.sb.from('statement_attempts').select('id,source,kind,triggered_by,trigger_label,status,started_at,finished_at,rows_published,exceptions_published,error,params,counts').eq('org_id', ctx.org.id).eq('file_id', id).order('started_at', { ascending: false }).limit(20)
   const whoIds = [...new Set([...(attempts ?? []).map(a => a.triggered_by), file.uploaded_by].filter(Boolean))] as string[]
   const { data: whoRows } = whoIds.length ? await ctx.sb.from('profiles').select('id,full_name,email').in('id', whoIds) : { data: [] as { id: string; full_name: string | null; email: string }[] }
   const who: Record<string, string> = Object.fromEntries((whoRows ?? []).map(w => [w.id, w.full_name || w.email]))
@@ -160,6 +161,13 @@ export default async function StatementDetail({ params, searchParams }: { params
           heldBack: totals.exception, canResolve: can(ctx, 'exceptions.view'),
         })}
       />
+
+      {extracted && !processing && ledger && (
+        <Suspense fallback={<section className="card vf"><h2>Verification</h2><p className="sub">Checking the saved lines…</p><div className="skel" style={{ height: 80 }} /></section>}>
+          <VerifyCard sb={ctx.sb} orgId={ctx.org.id} cur={cur} file={file} ledger={ledger} heldBack={totals.exception}
+            counts={(latest as { counts?: { skipped?: number; repeated?: number; alreadyImported?: number; readNote?: string } } | undefined)?.counts ?? null} />
+        </Suspense>
+      )}
 
       {isPdf && !extracted && (
         <div className="card"><h2>PDF statement</h2>
