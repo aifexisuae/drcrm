@@ -2,7 +2,7 @@ import 'server-only'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { decryptSecret } from '@/lib/crypto'
 import { PROVIDERS, type Provider, type Tier } from './catalog'
-import { callProvider, ProviderError, CALL_TIMEOUT_MS, type ChatMessage } from './providers'
+import { callProvider, ProviderError, CALL_TIMEOUT_MS, readsPdfPages, type ChatMessage } from './providers'
 import { redact, redactLight, redactDocument } from './redact'
 import { isDocumentPurpose, projectCostUsd } from './budget'
 import { defer } from '@/lib/defer'
@@ -37,6 +37,8 @@ export async function runAI(opts: {
   context?: { fileId?: string; note?: string }
   /** The reply may be long (e.g. many statement rows): use at least this many output tokens even if the model is set lower. Capped at 32000. */
   minOutputTokens?: number
+  /** Pages in the PDF attached to a message (counted as input tokens for the spend cap). Only models that read PDF pages are tried. */
+  pdfPages?: number
 }): Promise<AIResult> {
   const admin = supabaseAdmin()
   const { orgId, userId, purpose } = opts
@@ -71,9 +73,16 @@ export async function runAI(opts: {
   else if (strategy === 'paid_only') chain = chain.filter(c => c.tier === 'paid')
   else chain = [...chain.filter(c => c.tier === 'free'), ...chain.filter(c => c.tier === 'paid')]
 
+  // A call that carries a PDF goes only to models that can look at pages; the rest of the chain is skipped with a reason.
+  const wantsPages = opts.messages.some(m => m.pdf)
+  if (wantsPages) {
+    for (const c of chain.filter(c => !readsPdfPages(c.provider as Provider))) trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: 'This model cannot read PDF pages' })
+    chain = chain.filter(c => readsPdfPages(c.provider as Provider))
+  }
+  const pageTokens = (opts.pdfPages ?? 0) * 3000
   const messages = redactPii ? opts.messages.map(m => ({ ...m, content: (isDocumentPurpose(purpose) ? redactDocument : opts.light ? redactLight : redact)(m.content) })) : opts.messages
   // What the call log keeps: which file it was for, a short note on the request (never the prompt itself), and later an excerpt of the answer.
-  const requestNote = [opts.context?.note, `${messages.length} message(s), ${messages.reduce((t, m) => t + m.content.length, 0)} characters`].filter(Boolean).join(' - ').slice(0, 300)
+  const requestNote = [opts.context?.note, `${messages.length} message(s), ${messages.reduce((t, m) => t + m.content.length, 0)} characters${wantsPages ? ', with PDF pages' : ''}`].filter(Boolean).join(' - ').slice(0, 300)
   const tag = { file_id: opts.context?.fileId ?? null, request_note: requestNote }
   const log = (c: Record<string, any>, status: string, extra: Record<string, unknown> = {}) =>   // eslint-disable-line @typescript-eslint/no-explicit-any
     admin.from('ai_usage').insert({ org_id: orgId, user_id: userId, model_config_id: c.id, provider: c.provider, model: c.model, tier: c.tier, purpose, status, ...tag, ...extra })
@@ -104,7 +113,7 @@ export async function runAI(opts: {
     // Reserve the worst-case cost of this call before making it, under a lock in the database, so parallel calls cannot spend past the cap together.
     let reservation: number | null = null
     if (c.tier === 'paid') {
-      const projected = projectCostUsd(messages, { ...c, max_output_tokens: outCap(c) }, opts.interactive?.maxTokens)
+      const projected = projectCostUsd(messages, { ...c, max_output_tokens: outCap(c) }, opts.interactive?.maxTokens, pageTokens)
       const { data: rid, error: rErr } = await admin.rpc('ai_reserve_paid', { p_org: orgId, p_user: userId, p_config: c.id, p_provider: c.provider, p_model: c.model, p_purpose: purpose, p_cap: paidBudget, p_projected: projected })
       if (rErr || rid === null || rid === undefined) {
         trail.push({ label: c.label, tier: c.tier, outcome: 'skipped_budget', detail: rErr ? 'The spend could not be reserved: ' + rErr.message.slice(0, 100) : `This call could cost up to $${projected.toFixed(4)} and would pass the monthly paid cap of $${paidBudget}` })

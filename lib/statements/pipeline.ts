@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { friendly } from '@/lib/forms'
 import { runAI } from '@/lib/ai/router'
 import { pdfToText, pdfToGrid, pdfToRuns } from '@/lib/statements/pdf-read'
+import { readByPages } from '@/lib/statements/pages'
 import { runProfile, validateProfile } from '@/lib/statements/layout'
 import { learnProfile } from '@/lib/statements/layout-ai'
 import { chunkText, parseAiRows, rowsToCsv, SYSTEM_PROMPT, userPrompt, verifyRows } from '@/lib/statements/pdf'
@@ -241,17 +242,29 @@ export async function readPdfFile(o: {
   const glued = gridText.length > 0 && (text.match(/\b\d+\.\d{4,5}\b/g) ?? []).length >= 5
   const aiText = glued ? gridText : text
   const proofText = gridText ? `${text}\n${gridText}` : text
-  const { chunks, truncated } = chunkText(aiText)
-  const results = await mapPool(chunks, 3, (c, i) => runAI({
-    orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true, deadline, minOutputTokens: 8000, context: { fileId: file.id, note: `part ${i + 1} of ${chunks.length}` },
-    messages: [{ role: 'system', content: UNIFIED_PROMPT }, { role: 'user', content: userPrompt(c) }],
-  }))
-  const failed = results.filter(r => !r.ok).length
-  if (failed === results.length) {
-    const why = results[0]?.trail.map(t => `${t.label}: ${t.outcome}${t.detail ? ' (' + t.detail + ')' : ''}`).join('; ') || 'no model configured'
-    return { ok: false, error: 'No AI model could read the PDF. ' + why.slice(0, 250) }
+  // First choice: a model that looks at the page images (it sees the columns as printed). Every figure it gives is then proved against the PDF text, and rows that
+  // cannot be proved are sent back to the pages once. If no such model can be used, or it fails, the text reader below takes over.
+  const pages = await readByPages({ buf, proofText, orgId: org.id, userId: o.userId, fileId: file.id, deadline }).catch((e: Error) => ({ ok: false as const, why: e.message.slice(0, 160) }))
+  let proposed: URow[] = [], truncated = false, pagesNote = '', failed = 0
+  if (pages.ok) {
+    proposed = pages.rows
+    const c = pages.check
+    pagesNote = `Read from the page images (${pages.model}) and checked line by line against the PDF text: ${pages.rows.length} row(s).${c.doubted ? ` ${c.doubted} row(s) were looked at again on the pages${c.fixed ? `, ${c.fixed} corrected` : ''}.` : ''}${c.unproven.length ? ` ${c.unproven.length} row(s) still have a quantity, free quantity or rate that could not be confirmed, so those figures were left empty.` : ''}${c.rejected.length ? ` ${c.rejected.length} row(s) were left out because they could not be found in the PDF.` : ''}`
+  } else {
+    const ch = chunkText(aiText); truncated = ch.truncated
+    const chunks = ch.chunks
+    const results = await mapPool(chunks, 3, (c, i) => runAI({
+      orgId: org.id, userId: o.userId, purpose: 'statement_pdf', light: true, deadline, minOutputTokens: 8000, context: { fileId: file.id, note: `part ${i + 1} of ${chunks.length}` },
+      messages: [{ role: 'system', content: UNIFIED_PROMPT }, { role: 'user', content: userPrompt(c) }],
+    }))
+    failed = results.filter(r => !r.ok).length
+    if (failed === results.length) {
+      const why = results[0]?.trail.map(t => `${t.label}: ${t.outcome}${t.detail ? ' (' + t.detail + ')' : ''}`).join('; ') || 'no model configured'
+      return { ok: false, error: 'No AI model could read the PDF. ' + why.slice(0, 250) }
+    }
+    proposed = results.flatMap(r => (r.ok ? (parseAiRows(r.text ?? '') as unknown as URow[]) : []))
+    pagesNote = `The page images were not used (${pages.why}), so the text was read instead.`
   }
-  const proposed = results.flatMap(r => (r.ok ? (parseAiRows(r.text ?? '') as unknown as URow[]) : []))
   const { ok, rejected, unproven } = verifyUnified(proposed, proofText)
   if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (proposed.length ? ` (The AI proposed ${proposed.length} row(s); ${rejected.length} were rejected, for example: ${rejected.slice(0, 2).map(x => x.why).join('; ') || 'none'}.)` : ' (The AI returned no rows.)') + (autoWhy ? ` (Automatic column layout: ${autoWhy}.)` : '') + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
   const shape = shapeOf(ok)
@@ -265,6 +278,7 @@ export async function readPdfFile(o: {
   const note = [
     `Read from the PDF with AI as ${shape === 'invoice' ? 'invoice lines' : shape === 'product' ? 'product lines per chemist' : 'chemist amounts'}: ${ok.length} row(s) kept.`,
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
+    pagesNote,
     unproven.length ? `${unproven.length} row(s) had a quantity, free quantity or rate that is not printed on that row's line in the PDF, so those figures were left empty. Check them against the PDF.` : '',
     totalNote,
     conv.madeRefs ? `The statement prints no invoice number on ${conv.madeRefs} line(s), so a reference was made for each.` : '',

@@ -1,6 +1,26 @@
 import type { Provider } from './catalog'
 
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+/** `pdf`: a PDF (base64) sent with the message so the model sees the pages themselves, not only the text. Only some providers can read it (see `readsPdfPages`). */
+export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string; pdf?: { base64: string } }
+
+/** Providers that accept a PDF as input and look at its pages. */
+export const readsPdfPages = (p: Provider) => p === 'anthropic' || p === 'google'
+
+/** The request bodies, built apart from the network call so they can be tested. */
+export function anthropicBody(model: string, maxTokens: number, messages: ChatMessage[]) {
+  const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') || undefined
+  return { model, max_tokens: maxTokens, system, messages: messages.filter(m => m.role !== 'system').map(m => m.pdf
+    ? { role: m.role, content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: m.pdf.base64 } }, { type: 'text', text: m.content }] }
+    : { role: m.role, content: m.content }) }
+}
+export function googleBody(maxTokens: number, messages: ChatMessage[]) {
+  const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n')
+  return {
+    systemInstruction: system ? { parts: [{ text: system }] } : undefined,
+    contents: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [...(m.pdf ? [{ inlineData: { mimeType: 'application/pdf', data: m.pdf.base64 } }] : []), { text: m.content }] })),
+    generationConfig: { maxOutputTokens: maxTokens },
+  }
+}
 export type ProviderResult = { text: string; promptTokens: number; completionTokens: number }
 export class ProviderError extends Error {
   constructor(public kind: 'rate_limited' | 'quota' | 'error', message: string, public status?: number) { super(message) }
@@ -31,6 +51,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
 export async function callProvider(
   provider: Provider, model: string, apiKey: string, messages: ChatMessage[], maxTokens: number, timeoutMs = CALL_TIMEOUT_MS,
 ): Promise<ProviderResult> {
+  if (messages.some(m => m.pdf) && !readsPdfPages(provider)) throw new ProviderError('error', 'This model cannot read PDF pages')
   if (provider === 'openrouter' || provider === 'openai') {
     const url = provider === 'openrouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions'
     const j = await post(url, { Authorization: `Bearer ${apiKey}` }, { model, messages, max_tokens: maxTokens }, timeoutMs)
@@ -39,20 +60,13 @@ export async function callProvider(
     return { text, promptTokens: j.usage?.prompt_tokens ?? 0, completionTokens: j.usage?.completion_tokens ?? 0 }
   }
   if (provider === 'anthropic') {
-    const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') || undefined
-    const j = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      { model, max_tokens: maxTokens, system, messages: messages.filter(m => m.role !== 'system') }, timeoutMs)
+    const j = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }, anthropicBody(model, maxTokens, messages), timeoutMs)
     const text = j?.content?.filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('')
     if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
     return { text, promptTokens: j.usage?.input_tokens ?? 0, completionTokens: j.usage?.output_tokens ?? 0 }
   }
   // google
-  const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n')
-  const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': apiKey }, {
-    systemInstruction: system ? { parts: [{ text: system }] } : undefined,
-    contents: messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-    generationConfig: { maxOutputTokens: maxTokens },
-  }, timeoutMs)
+  const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': apiKey }, googleBody(maxTokens, messages), timeoutMs)
   const text = j?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
   if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
   return { text, promptTokens: j.usageMetadata?.promptTokenCount ?? 0, completionTokens: j.usageMetadata?.candidatesTokenCount ?? 0 }
