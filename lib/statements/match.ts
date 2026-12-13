@@ -88,6 +88,19 @@ export function trailingCode(raw: string): string | null {
 /** The printed chemist text without the distributor's own customer code at its end: only the name is compared. */
 export const withoutCode = (raw: string) => raw.replace(/(?:^|\s)[A-Za-z]{0,3}\d{3,9}\s*$/, '').trim() || raw.trim()
 
+/** A customer code at the START of the printed chemist text, e.g. "AM5412 GANESH MEDICAL …", "55898 CANARA PHARA …" or "69SGS SRI GANESH …". It has at least one digit and is followed by the name. */
+export const withoutLeadingCode = (raw: string) => raw.replace(/^\s*[A-Za-z]{0,4}\d{1,9}[A-Za-z]{0,4}\s+(?=\S)/, '').trim() || raw.trim()
+/** The printed chemist text as the name alone: customer code removed at either end. The address stays (the master keeps it in the name too). */
+export const nameOnly = (raw: string) => withoutLeadingCode(withoutCode(raw))
+/** Exact-name lookup keys: the text as printed first, then with the leading code removed, so a name saved earlier with its code still matches. */
+const nameKeys = (raw: string) => [...new Set([normName(withoutCode(raw)), normName(nameOnly(raw))])].filter(Boolean)
+const exactHits = (idx: { byName: Map<string, Set<string>> }, raw: string) => {
+  for (const k of nameKeys(raw)) { const h = [...(idx.byName.get(k) ?? [])]; if (h.length) return h }
+  return [] as string[]
+}
+/** Best similarity of the printed text, as printed and with its customer code removed. Removing words can only help a real match, never hurt one. */
+const bestSimilarity = (raw: string, master: string) => Math.max(similarity(raw, master), similarity(nameOnly(raw), master))
+
 export function buildIndex(pharmacies: Pharmacy[], aliases: Alias[], codes: DistCode[] = []) {
   const active = pharmacies.filter(p => p.active)
   const byTax = new Map<string, string[]>()
@@ -124,8 +137,7 @@ function pickByAddress(idx: Index, cands: { id: string; nameScore: number }[], r
 /** The exact steps only (name or alias). No fuzzy search, so it is cheap enough to run for every chemist on a page. Null when nothing matches exactly. */
 export function matchExact(idx: Index, rawName: string, rawTax: string | null, rawAddress?: string | null, distributorId?: string | null, threshold = 85): MatchResult | null {
   // Chemists are matched by name or alias only (then fuzzy name). Neither the tax ID nor the distributor's own customer code is used.
-  const name = normName(withoutCode(rawName))
-  const nameHits = [...(idx.byName.get(name) ?? [])]
+  const nameHits = exactHits(idx, rawName)
   if (nameHits.length === 1) return { status: 'matched', pharmacyId: nameHits[0], method: 'alias', confidence: 100 }
   if (nameHits.length > 1) {
     const byAddr = pickByAddress(idx, nameHits.map(id => ({ id, nameScore: 100 })), rawAddress, threshold)
@@ -137,8 +149,7 @@ export function matchExact(idx: Index, rawName: string, rawTax: string | null, r
 
 export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null, threshold: number, rawAddress?: string | null, distributorId?: string | null): MatchResult {
   // Chemists are matched by name or alias only (then fuzzy name). Neither the tax ID nor the distributor's own customer code is used.
-  const name = normName(withoutCode(rawName))
-  const nameHits = [...(idx.byName.get(name) ?? [])]
+  const nameHits = exactHits(idx, rawName)
   if (nameHits.length === 1) return { status: 'matched', pharmacyId: nameHits[0], method: 'alias', confidence: 100 }
   if (nameHits.length > 1) {
     const byAddr = pickByAddress(idx, nameHits.map(id => ({ id, nameScore: 100 })), rawAddress, threshold)
@@ -148,7 +159,7 @@ export function matchPharmacy(idx: Index, rawName: string, rawTax: string | null
 
   const ranked = idx.active.map(p => {
     const names = [p.registered_name, p.trading_name].filter(Boolean) as string[]
-    return { id: p.id, score: Math.max(...names.map(n => similarity(rawName, n))) }
+    return { id: p.id, score: Math.max(...names.map(n => bestSimilarity(rawName, n))) }
   }).sort((a, b) => b.score - a.score)
   const best = ranked[0] ?? null
   const second = ranked[1]?.score ?? 0

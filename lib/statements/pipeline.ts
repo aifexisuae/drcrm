@@ -17,6 +17,7 @@ import { buildRows } from '@/lib/statements/build'
 import { AVENUES_PROFILE } from '@/lib/statements/avenues'
 import { cellRowsToCsv, cellRowsToStockCsv, isStockProfile, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
 import { logRead } from '@/lib/statements/readlog'
+import { findCachedRead, saveCachedRead } from '@/lib/statements/readcache'
 import { modelFromNote } from '@/lib/statements/readstory'
 import { salesTotals } from '@/lib/sales'
 import { UNIFIED_PROMPT, printedGrandTotal, shapeOf, repairYears, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
@@ -232,6 +233,20 @@ async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
     }
     rsmWhy = r.reason
   }
+  // The same file (fingerprint, distributor and period) was already read by the AI: use those rows, so the same PDF always gives the same rows.
+  const cacheKey = { orgId: org.id, sha256: file.sha256 ?? null, distributorId: file.distributor_id ?? null, periodStart: file.period_start ? String(file.period_start) : null, periodEnd: file.period_end ? String(file.period_end) : null }
+  const cached = await findCachedRead(admin, cacheKey)
+  if (cached) {
+    if (cached.kind !== file.kind) {
+      const { error: ke } = await db.from('statement_files').update({ kind: cached.kind, value_basis: cached.value_basis ?? file.value_basis ?? 'ptr' }).eq('id', file.id).eq('org_id', org.id)
+      if (!ke) { file.kind = cached.kind as typeof file.kind; file.value_basis = (cached.value_basis ?? file.value_basis ?? 'ptr') as typeof file.value_basis }
+    }
+    const note = `Reused the earlier AI read of this exact file (read ${String(cached.created_at).slice(0, 10)}), so the rows are the same as before. ${cached.note}`.slice(0, 4000)
+    const bad = await store(cached.csv, note)
+    if (bad) return { ok: false, error: bad }
+    return { ok: true, method: 'ai', proved: false, rows: cached.rows, note, message: 'PDF read (the same file was read before, so the same rows are used). Check the rows below against the original, then extract.' }
+  }
+
   if (!o.ai.allowed) {
     return { ok: false, error: (rsmWhy || avWhy) ? `The report layout was recognised but did not add up (${rsmWhy || avWhy}), and the AI reader is not available. ${o.ai.denied ?? ''}`.trim() : (o.ai.denied ?? 'The AI reader is not available.') }
   }
@@ -314,6 +329,7 @@ async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
   ].filter(Boolean).join(' ')
   const bad = await store(conv.csv, note)
   if (bad) return { ok: false, error: bad }
+  if (!failed && !truncated) await saveCachedRead(admin, cacheKey, { kind: conv.kind, value_basis: conv.kind === 'invoice' ? 'ptr' : (file.value_basis ?? 'ptr'), csv: conv.csv, note, rows: ok.length })
   return { ok: true, method: 'ai', proved: false, rows: ok.length, note, message: 'PDF read. Check the rows below against the original, then extract.' }
 }
 
