@@ -107,6 +107,25 @@ export function verifyUnified(rows: URow[], source: string): { ok: URow[]; rejec
   return { ok, rejected, unproven }
 }
 
+/**
+ * A model sometimes misreads one digit of the year (2025 for 2026). A date outside the statement period whose day and month fall inside it once the year is
+ * the period's own is corrected, and counted so it can be reported. Dates that cannot be explained this way are left alone (they are skipped as out of period).
+ */
+export function repairYears(rows: URow[], periodStart: string, periodEnd: string): { rows: URow[]; fixed: number } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(periodStart) || !/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)) return { rows, fixed: 0 }
+  let fixed = 0
+  const out = rows.map(r => {
+    const d = text(r.date)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || (d >= periodStart && d <= periodEnd)) return r
+    for (const y of new Set([periodStart.slice(0, 4), periodEnd.slice(0, 4)])) {
+      const c = y + d.slice(4)
+      if (c >= periodStart && c <= periodEnd) { fixed++; return { ...r, date: c } }
+    }
+    return r
+  })
+  return { rows: out, fixed }
+}
+
 /** What the rows describe. Invoice references on most rows: invoice lines. Else products with quantities: a product-wise report. Else chemist and amount only. */
 export function shapeOf(rows: URow[]): Shape {
   if (!rows.length) return 'amount_only'
@@ -138,15 +157,22 @@ export function unifiedToCsv(rows: URow[], shape: Shape, ctx: { periodEnd: strin
   const used = extras.filter(([, f]) => rows.some(r => text(f(r)) !== ''))
   // Line identity. The AI does not read a printed line reference, and the parser would fall back to the product, so two real lines of one invoice and one product
   // would collapse into one. Where an invoice repeats a product, each line gets an identity made from what it says (product, quantity, amount, rate), which does not
-  // depend on the order the AI returned the rows in, so a second import of the same file adds nothing. Two lines that say exactly the same thing stay one line and are
-  // reported as a repeated row, never dropped silently. A product that appears once in its invoice keeps its plain identity, so a corrected statement still replaces it.
+  // depend on the order the AI returned the rows in, so a second import of the same file adds nothing. Two lines that say exactly the same thing are both kept (numbered). A product that appears once in its invoice keeps its plain identity, so a corrected statement still replaces it.
   const docOf = (r: URow) => text(r.doc_type).toLowerCase() || 'invoice'
   const groupKey = (r: URow, inv: string) => `${inv.toLowerCase()}|${sq(text(r.product))}|${docOf(r)}`
   const refs = rows.map(r => text(r.invoice_ref))
   const made = rows.map((r, i) => (refs[i] ? refs[i] : `${ctx.key}-${fingerprint(r)}`))
   const groupSize = new Map<string, number>()
   rows.forEach((r, i) => groupSize.set(groupKey(r, made[i]), (groupSize.get(groupKey(r, made[i])) ?? 0) + 1))
-  const lineNo = rows.map((r, i) => (text(r.product) && (groupSize.get(groupKey(r, made[i])) ?? 0) > 1 ? `${text(r.product)}~${fingerprint(r)}` : ''))
+  // Two lines that say exactly the same thing in one invoice are two real lines (the distributor printed it twice): the second, third ... get a number, in the order
+  // they are read, so they are kept and a second import of the same file still adds nothing.
+  const seenLine = new Map<string, number>()
+  const lineNo = rows.map((r, i) => {
+    if (!text(r.product) || (groupSize.get(groupKey(r, made[i])) ?? 0) <= 1) return ''
+    const base = `${text(r.product)}~${fingerprint(r)}`, k = `${made[i].toLowerCase()}|${base}`
+    const n = (seenLine.get(k) ?? 0) + 1; seenLine.set(k, n)
+    return n > 1 ? `${base}#${n}` : base
+  })
   const withLineNo = lineNo.some(Boolean)
   const lines = rows.map((r, i) => {
     if (!refs[i]) madeRefs++

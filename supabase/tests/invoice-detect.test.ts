@@ -104,9 +104,11 @@ describe('invoice line identity for AI-read rows', () => {
     const k1 = read([a, b]).lines.map(l => l.dedupe_key).sort(), k2 = read([b, a]).lines.map(l => l.dedupe_key).sort()
     expect(k2).toEqual(k1)
   })
-  it('reports two identical rows as a repeated row instead of dropping one silently', () => {
+  it('keeps two identical printed lines of one invoice as two lines, and is stable on a second read', () => {
     const r = read([a, { ...a }])
-    expect(r.lines.length).toBe(1); expect(r.duplicates.length).toBe(1); expect(r.duplicates[0].same).toBe(true)
+    expect(r.lines.length).toBe(2); expect(r.duplicates.length).toBe(0)
+    expect(new Set(r.lines.map(l => l.dedupe_key)).size).toBe(2)
+    expect(read([{ ...a }, a]).lines.map(l => l.dedupe_key).sort()).toEqual(r.lines.map(l => l.dedupe_key).sort())
   })
   it('a product that appears once in its invoice keeps its plain identity, so a corrected statement still replaces it', () => {
     const k1 = read([a]).lines[0].dedupe_key, k2 = read([{ ...a, qty: 7, amount: 750 }]).lines[0].dedupe_key

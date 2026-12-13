@@ -19,7 +19,7 @@ import { cellRowsToCsv, cellRowsToStockCsv, isStockProfile, matchesProfile, runC
 import { logRead } from '@/lib/statements/readlog'
 import { modelFromNote } from '@/lib/statements/readstory'
 import { salesTotals } from '@/lib/sales'
-import { UNIFIED_PROMPT, printedGrandTotal, shapeOf, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
+import { UNIFIED_PROMPT, printedGrandTotal, shapeOf, repairYears, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
 import { looksLikeInvoiceRegister, looksLikeStockSale } from '@/lib/statements/invoice-detect'
 import { suggestDraft, testDraft } from '@/lib/statements/layout-form'
 import { looksLikeRsm, parseRsmGrid, parseRsmStockSale, rsmToCsv } from '@/lib/statements/rsm'
@@ -285,7 +285,9 @@ async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
     proposed = results.flatMap(r => (r.ok ? (parseAiRows(r.text ?? '') as unknown as URow[]) : []))
     pagesNote = `The page images were not used (${pages.why}), so the text was read instead.`
   }
-  const { ok, rejected, unproven } = verifyUnified(proposed, proofText)
+  const { ok: ok0, rejected, unproven } = verifyUnified(proposed, proofText)
+  const yearFix = repairYears(ok0, String(file.period_start ?? ''), String(file.period_end ?? ''))
+  const ok = yearFix.rows
   if (!ok.length) return { ok: false, error: 'The AI did not find any rows that match the PDF text. Try an Excel / CSV version.' + (proposed.length ? ` (The AI proposed ${proposed.length} row(s); ${rejected.length} were rejected, for example: ${rejected.slice(0, 2).map(x => x.why).join('; ') || 'none'}.)` : ' (The AI returned no rows.)') + (autoWhy ? ` (Automatic column layout: ${autoWhy}.)` : '') + (avWhy ? ` (The report layout was recognised but could not be proved: ${avWhy}.)` : '') }
   const shape = shapeOf(ok)
   const conv = unifiedToCsv(ok, shape, { periodEnd: String(file.period_end ?? ''), key: String(file.sha256 ?? '').slice(0, 6).toUpperCase() || 'ST' })
@@ -297,6 +299,7 @@ async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
   const totalNote = printed !== null && (shape !== 'product' || ok.every(r => parseNumber(r.amount as string | number) !== null)) && Math.abs(Math.abs(got) - printed) > 1 ? `The rows add up to ${got.toFixed(2)} but the statement prints a total of ${printed.toFixed(2)}, so rows may be missing or wrong.` : printed !== null && (shape !== 'product' || ok.every(r => parseNumber(r.amount as string | number) !== null)) ? `The rows add up to ${got.toFixed(2)} and the statement prints a total of ${printed.toFixed(2)}: they match.` : ''
   const note = [
     `Read from the PDF with AI as ${shape === 'invoice' ? 'invoice lines' : shape === 'product' ? 'product lines per chemist' : 'chemist amounts'}: ${ok.length} row(s) kept.`,
+    yearFix.fixed ? `${yearFix.fixed} row(s) had a misread year in the date and it was corrected to the statement's year.` : '',
     rejected.length ? `${rejected.length} row(s) dropped because they did not match the PDF text.` : '',
     pagesNote,
     unproven.length ? `${unproven.length} row(s) had a quantity, free quantity or rate that is not printed on that row's line in the PDF, so those figures were left empty. Check them against the PDF.` : '',
