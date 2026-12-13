@@ -21,7 +21,13 @@ export function googleBody(maxTokens: number, messages: ChatMessage[], temperatu
     generationConfig: { maxOutputTokens: maxTokens, ...(temperature !== undefined ? { temperature } : {}) },
   }
 }
-export type ProviderResult = { text: string; promptTokens: number; completionTokens: number }
+export type ProviderResult = { text: string; promptTokens: number; completionTokens: number; /** The reply stopped because it hit the output limit, so it is incomplete. */ truncated?: boolean }
+/** True when the provider says the reply was cut off by the output limit. */
+export function wasTruncated(provider: Provider, j: any): boolean {   // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (provider === 'anthropic') return j?.stop_reason === 'max_tokens'
+  if (provider === 'google') return j?.candidates?.[0]?.finishReason === 'MAX_TOKENS'
+  return j?.choices?.[0]?.finish_reason === 'length'
+}
 export class ProviderError extends Error {
   constructor(public kind: 'rate_limited' | 'quota' | 'error', message: string, public status?: number) { super(message) }
 }
@@ -57,17 +63,17 @@ export async function callProvider(
     const j = await post(url, { Authorization: `Bearer ${apiKey}` }, { model, messages, max_tokens: maxTokens, ...(temperature !== undefined && provider === 'openrouter' ? { temperature } : {}) }, timeoutMs)
     const text = j?.choices?.[0]?.message?.content
     if (typeof text !== 'string') throw new ProviderError('error', `No content in response${j?.error ? ': ' + JSON.stringify(j.error).slice(0, 200) : ''}`)
-    return { text, promptTokens: j.usage?.prompt_tokens ?? 0, completionTokens: j.usage?.completion_tokens ?? 0 }
+    return { text, promptTokens: j.usage?.prompt_tokens ?? 0, completionTokens: j.usage?.completion_tokens ?? 0, truncated: wasTruncated(provider, j) }
   }
   if (provider === 'anthropic') {
     const j = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }, anthropicBody(model, maxTokens, messages, temperature), timeoutMs)
     const text = j?.content?.filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('')
     if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
-    return { text, promptTokens: j.usage?.input_tokens ?? 0, completionTokens: j.usage?.output_tokens ?? 0 }
+    return { text, promptTokens: j.usage?.input_tokens ?? 0, completionTokens: j.usage?.output_tokens ?? 0, truncated: wasTruncated('anthropic', j) }
   }
   // google
   const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': apiKey }, googleBody(maxTokens, messages, temperature), timeoutMs)
   const text = j?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('')
   if (typeof text !== 'string') throw new ProviderError('error', 'No content in response')
-  return { text, promptTokens: j.usageMetadata?.promptTokenCount ?? 0, completionTokens: j.usageMetadata?.candidatesTokenCount ?? 0 }
+  return { text, promptTokens: j.usageMetadata?.promptTokenCount ?? 0, completionTokens: j.usageMetadata?.candidatesTokenCount ?? 0, truncated: wasTruncated('google', j) }
 }

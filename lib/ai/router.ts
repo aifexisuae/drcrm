@@ -12,6 +12,8 @@ export type AIResult = {
   text?: string
   model?: string
   tier?: Tier
+  /** The reply hit the model's output limit, so it is incomplete. */
+  truncated?: boolean
   /** Every model tried, in order, and why it was skipped or failed. Shown to admins in the test panel. */
   trail: { label: string; tier: Tier; outcome: 'used' | 'skipped_budget' | 'no_key' | 'rate_limited' | 'quota' | 'error'; detail?: string }[]
 }
@@ -156,7 +158,7 @@ export async function runAI(opts: {
       if (reservation !== null) await settle({ status: 'ok', prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost, ...tag, response_excerpt: excerpt })
       else await defer(() => log(c, 'ok', { prompt_tokens: done.promptTokens, completion_tokens: done.completionTokens, cost_usd: cost, response_excerpt: excerpt }))
       trail.push({ label: c.label, tier: c.tier, outcome: 'used' })
-      return { ok: true, text: r.text, model: `${c.provider}/${c.model}`, tier: c.tier, trail }
+      return { ok: true, text: r.text, model: `${c.provider}/${c.model}`, tier: c.tier, trail, truncated: r.truncated }
     } catch (e) {
       const pe = e instanceof ProviderError ? e : new ProviderError('error', (e as Error).message)
       if (reservation !== null) await settle({ status: pe.kind, cost_usd: 0, error: pe.message.slice(0, 500), ...tag })

@@ -11,10 +11,17 @@ export const PAGES_SYSTEM = `${UNIFIED_PROMPT}
 You are given the statement as a PDF, so you can see each page as it is printed. Use the printed layout: read each column under its own heading, in the order the headings appear on that page (for example Qty, Free, Rate, Value), and take every figure from the row it is printed on. A chemist heading above a group of lines applies to every line until the next heading. If the page has no Qty, Free or Rate column for a line, leave that field null. Never work a figure out from another figure: copy what is printed. Add "page": the page number within the pages you were given.`
 
 /** The pages to read in one call. Batches are small so a long reply is not cut off, and each batch is its own short PDF so pages are not paid for twice. */
-export function pageRanges(total: number, per = 5): { from: number; to: number }[] {
+export function pageRanges(total: number, per = 3): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = []
   for (let a = 1; a <= total; a += per) out.push({ from: a, to: Math.min(total, a + per - 1) })
   return out
+}
+
+/** A batch whose reply was cut off is read again in two smaller halves. A single page cannot be split further. */
+export function halve(r: { from: number; to: number }): { from: number; to: number }[] | null {
+  if (r.to <= r.from) return null
+  const mid = Math.floor((r.from + r.to) / 2)
+  return [{ from: r.from, to: mid }, { from: mid + 1, to: r.to }]
 }
 
 export const readPrompt = (pages: number) => `Read all ${pages} page${pages === 1 ? '' : 's'} of the attached statement and return the JSON array of sales lines as instructed. Every line printed on these pages must appear once.`

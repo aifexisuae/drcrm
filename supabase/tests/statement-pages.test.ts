@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { anthropicBody, googleBody, readsPdfPages } from '../../lib/ai/providers'
+import { anthropicBody, googleBody, readsPdfPages, wasTruncated } from '../../lib/ai/providers'
 import { projectCostUsd, isDocumentPurpose } from '../../lib/ai/budget'
-import { arithmeticDoubt, crossCheck, pageRanges, doubtPrompt } from '../../lib/statements/vision'
+import { arithmeticDoubt, crossCheck, halve, pageRanges, doubtPrompt } from '../../lib/statements/vision'
 import type { URow } from '../../lib/statements/unified'
 
 const PROOF = ['CANARA PHARA UDUPI,GB PANTH ROAD',
@@ -51,7 +51,7 @@ describe('model order for page reading', () => {
 
 describe('batches and arithmetic', () => {
   it('splits pages into short batches', () => {
-    expect(pageRanges(7)).toEqual([{ from: 1, to: 5 }, { from: 6, to: 7 }]); expect(pageRanges(1)).toEqual([{ from: 1, to: 1 }]); expect(pageRanges(10, 5)).toHaveLength(2)
+    expect(pageRanges(7, 5)).toEqual([{ from: 1, to: 5 }, { from: 6, to: 7 }]); expect(pageRanges(1)).toEqual([{ from: 1, to: 1 }]); expect(pageRanges(10, 5)).toHaveLength(2)
   })
   it('qty x rate must come to the amount', () => {
     expect(arithmeticDoubt(row({}))).toBe(false)
@@ -104,5 +104,24 @@ describe('wiring', () => {
     const src = readFileSync('lib/statements/pipeline.ts', 'utf8')
     expect(src).toContain('readByPages'); expect(src).toContain('so the text was read instead')
     expect(src).toContain("purpose: 'statement_pdf'")
+  })
+})
+
+describe('a reply cut off by the output limit is never trusted', () => {
+  it('reads three pages at a time by default', () => {
+    expect(pageRanges(7)).toEqual([{ from: 1, to: 3 }, { from: 4, to: 6 }, { from: 7, to: 7 }])
+  })
+  it('splits a batch in two, and a single page cannot be split', () => {
+    expect(halve({ from: 1, to: 3 })).toEqual([{ from: 1, to: 2 }, { from: 3, to: 3 }])
+    expect(halve({ from: 4, to: 5 })).toEqual([{ from: 4, to: 4 }, { from: 5, to: 5 }])
+    expect(halve({ from: 7, to: 7 })).toBeNull()
+  })
+  it('knows each provider\'s way of saying "stopped at the limit"', () => {
+    expect(wasTruncated('anthropic', { stop_reason: 'max_tokens' })).toBe(true)
+    expect(wasTruncated('anthropic', { stop_reason: 'end_turn' })).toBe(false)
+    expect(wasTruncated('google', { candidates: [{ finishReason: 'MAX_TOKENS' }] })).toBe(true)
+    expect(wasTruncated('google', { candidates: [{ finishReason: 'STOP' }] })).toBe(false)
+    expect(wasTruncated('openrouter', { choices: [{ finish_reason: 'length' }] })).toBe(true)
+    expect(wasTruncated('openrouter', { choices: [{ finish_reason: 'stop' }] })).toBe(false)
   })
 })
