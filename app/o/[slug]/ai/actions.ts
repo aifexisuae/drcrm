@@ -5,6 +5,11 @@ import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { encryptSecret } from '@/lib/crypto'
 import { runAI } from '@/lib/ai/router'
+import { redirect } from 'next/navigation'
+import { decryptSecret } from '@/lib/crypto'
+import { PROVIDERS, type Provider } from '@/lib/ai/catalog'
+import { callProvider } from '@/lib/ai/providers'
+import { runModelTest } from '@/lib/ai/modeltest'
 
 const num = z.preprocess(v => (v === '' || v == null ? null : Number(v)), z.number().min(0).nullable())
 
@@ -163,4 +168,23 @@ export async function addChosenModel(slug: string, formData: FormData) {
   await supabaseAdmin().from('ai_model_configs').update({ api_key_encrypted: encrypted }).eq('id', data!.id).eq('org_id', org.id)
   await sb.rpc('log_event', { p_org: org.id, p_action: 'ai.model_added', p_entity: 'ai_model_config', p_entity_id: data!.id, p_details: { label: m.label, key_set: true, picked: true } })
   back(path, 'ok', `${m.label} added at the end of the list. Press Run test to check it answers.`)
+}
+
+/** Tests one model on its own: a tiny question sent with that model's own key. Nothing is saved; the result comes back in the address so the page can show it on that model's line. */
+export async function testModel(slug: string, id: string) {
+  const path = `/o/${slug}/ai`
+  const { sb, org } = await loadOrg(slug, path)
+  try { await assertPerm(sb, org.id, 'ai.use') } catch (e) { back(path, 'error', (e as Error).message) }
+  const { data: c } = await supabaseAdmin().from('ai_model_configs').select('id,provider,model,api_key_encrypted').eq('id', id).eq('org_id', org.id).maybeSingle()
+  if (!c) back(path, 'error', 'Model not found.')
+  const res = await runModelTest(async () => {
+    let key: string | undefined
+    try { key = c!.api_key_encrypted ? decryptSecret(c!.api_key_encrypted) : process.env[PROVIDERS.find(p => p.id === c!.provider)?.keyEnv ?? '']  } catch { throw new Error('The saved key could not be read. Enter it again.') }
+    if (!key) throw new Error('No API key is set for this model.')
+    return callProvider(c!.provider as Provider, c!.model, key, [{ role: 'user', content: 'Reply with the word OK.' }], 32, 30_000)
+  })
+  const u = new URL(path, 'http://x')
+  u.searchParams.set('t', id); u.searchParams.set('r', res.ok ? 'ok' : 'fail'); u.searchParams.set('ms', String(res.ms))
+  u.searchParams.set('w', (res.ok ? res.reply : res.why).slice(0, 160)); u.searchParams.set('at', String(Date.now()))
+  redirect(u.pathname + u.search)
 }

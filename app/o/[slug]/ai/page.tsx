@@ -1,7 +1,9 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { PROVIDERS, MODEL_CHOICES } from '@/lib/ai/catalog'
 import { readsPdfPages } from '@/lib/ai/providers'
-import { saveSettings, addModel, addChosenModel, setKey, toggleModel, deleteModel, moveModel, testAI } from './actions'
+import { saveSettings, addModel, addChosenModel, setKey, toggleModel, deleteModel, moveModel, testAI, testModel } from './actions'
+import { fmtMs } from '@/lib/ai/modeltest'
+import { CloseDetails } from '@/components/CloseDetails'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { Submit } from '@/components/Submit'
 
@@ -9,7 +11,9 @@ export const maxDuration = 60
 
 export default async function AI({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
-  const f = flash(await searchParams)
+  const sp = await searchParams
+  const f = flash(sp)
+  const tested = sp.t && (sp.r === 'ok' || sp.r === 'fail') ? { id: sp.t, ok: sp.r === 'ok', ms: Number(sp.ms) || 0, w: String(sp.w ?? ''), at: Number(sp.at) || 0 } : null
   const ctx = await loadOrg(slug, `/o/${slug}/ai`)
   requirePerm(ctx, 'ai.view')
   const manage = can(ctx, 'ai.manage'), use = can(ctx, 'ai.use')
@@ -40,7 +44,48 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
       <div className="aim">
         <div className="aim-main">
           <section className="card aim-list">
-            <div className="aim-head"><div><b>Order of use</b><div className="sub" style={{ margin: 0 }}>Top to bottom. If one is busy or out of quota, the next takes over. Use the arrows to reorder.</div></div></div>
+            <div className="aim-head"><div><b>Order of use</b><div className="sub" style={{ margin: 0 }}>Top to bottom. If one is busy or out of quota, the next takes over. Use the arrows to reorder.</div></div>
+              {manage && (
+                <details className="edit" open={list.length === 0}>
+                  <summary className="btn pri aim-plus"><span>+</span> Add model</summary>
+                  <div className="pane wide" style={{ maxWidth: 620 }}>
+                    <div className="panehead"><h2>Add a model</h2><CloseDetails /></div>
+                    <p className="sub" style={{ margin: 0 }}>Pick a model and paste its API key. It is added at the bottom of the order; use the arrows to move it up. Then press Test on its line to check the key works.</p>
+          <form className="stack" action={addChosenModel.bind(null, slug)} style={{ marginTop: 12 }}>
+                      <div className="row">
+                        <label className="lbl">Model
+                          <select className="fld" name="choice" defaultValue="" required>
+                            <option value="" disabled>Choose a model…</option>
+                            <optgroup label="Free">{MODEL_CHOICES.filter(c => c.tier === 'free').map(c => <option key={c.id} value={c.id}>{c.label} ({c.provider})</option>)}</optgroup>
+                            <optgroup label="Paid">{MODEL_CHOICES.filter(c => c.tier === 'paid').map(c => <option key={c.id} value={c.id}>{c.label} ({c.provider})</option>)}</optgroup>
+                          </select></label>
+                        <label className="lbl">API key<input className="fld" type="password" name="key" autoComplete="off" placeholder="Paste key (blank = reuse this provider’s key)" /></label>
+                        <Submit className="btn pri">Add</Submit>
+                      </div>
+                      <p className="sub" style={{ margin: 0 }}>Get a key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google Gemini</a>, <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a> or <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic</a>. One key works for every model of the same provider. Paid models are used only after the free ones, up to the paid cap.</p>
+                    </form>
+                    <details style={{ marginTop: 12 }}>
+                      <summary style={{ cursor: 'pointer' }}>Other model not in the list</summary>
+                      <form className="stack" action={addModel.bind(null, slug)} style={{ marginTop: 12 }}>
+                        <input type="hidden" name="priority" value="900" />
+                        <div className="row">
+                          <label className="lbl">Name<input className="fld" name="label" required /></label>
+                          <label className="lbl">Tier<select className="fld" name="tier"><option value="free">free</option><option value="paid">paid</option></select></label>
+                          <label className="lbl">Provider<select className="fld" name="provider">{PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.id}</option>)}</select></label>
+                          <label className="lbl">Model ID<input className="fld" name="model" required /></label>
+                          <label className="lbl">API key<input className="fld" type="password" name="key" autoComplete="off" /></label>
+                        </div>
+                        <div className="row">
+                          <label className="lbl">Input USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="inp" /></label>
+                          <label className="lbl">Output USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="out" /></label>
+                          <Submit className="btn pri">Add model</Submit>
+                        </div>
+                      </form>
+                    </details>
+                  </div>
+                </details>
+              )}
+            </div>
             {list.length === 0 && <div className="empty">No models yet. Add one below. Without an organisation key, the platform key for the provider is used if configured.</div>}
             {list.map((m, i) => (
               <div key={m.id} className="aim-row" style={{ opacity: m.enabled ? 1 : 0.55 }}>
@@ -52,7 +97,11 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
                     <span className={`chip ${readsPdfPages(m.provider) ? 'green' : ''}`}>{readsPdfPages(m.provider) ? 'Reads PDF pages' : 'Text only'}</span>
                     <span>{!m.enabled ? 'Off' : i === 0 ? 'Primary' : 'Backup'} · {m.provider} · {hasKey.has(m.id) ? 'your key' : 'platform key'}</span>
                   </div>
+                  {tested && tested.id === m.id
+                    ? <div className={`aim-test ${tested.ok ? 'ok' : 'bad'}`}>{tested.ok ? `✓ Test passed · replied “${tested.w || 'OK'}” in ${fmtMs(tested.ms)}` : `✗ Test failed · ${tested.w}`}</div>
+                    : <div className="aim-test none">Press Test to check this model</div>}
                 </div>
+                {use && <form action={testModel.bind(null, slug, m.id)}><Submit className="btn sm" aria-label={`Test ${m.label}`}>{tested && tested.id === m.id ? 'Test again' : 'Test'}</Submit></form>}
                 {manage ? (
                   <div className="aim-act">
                     <form action={toggleModel.bind(null, slug, m.id, !m.enabled)}><Submit className={`aim-sw${m.enabled ? ' on' : ''}`} aria-label={m.enabled ? `Turn ${m.label} off` : `Turn ${m.label} on`} title={m.enabled ? 'On: click to turn off' : 'Off: click to turn on'}><i /></Submit></form>
@@ -97,43 +146,6 @@ export default async function AI({ params, searchParams }: { params: Promise<{ s
           </section>
         </aside>
       </div>
-
-      {manage && (
-        <details className="card" open={list.length === 0}>
-          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Add a model</summary>
-          <form className="stack" action={addChosenModel.bind(null, slug)} style={{ marginTop: 12 }}>
-            <div className="row">
-              <label className="lbl">Model
-                <select className="fld" name="choice" defaultValue="" required>
-                  <option value="" disabled>Choose a model…</option>
-                  <optgroup label="Free">{MODEL_CHOICES.filter(c => c.tier === 'free').map(c => <option key={c.id} value={c.id}>{c.label} ({c.provider})</option>)}</optgroup>
-                  <optgroup label="Paid">{MODEL_CHOICES.filter(c => c.tier === 'paid').map(c => <option key={c.id} value={c.id}>{c.label} ({c.provider})</option>)}</optgroup>
-                </select></label>
-              <label className="lbl">API key<input className="fld" type="password" name="key" autoComplete="off" placeholder="Paste key (blank = reuse this provider’s key)" /></label>
-              <Submit className="btn pri">Add</Submit>
-            </div>
-            <p className="sub" style={{ margin: 0 }}>Get a key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google Gemini</a>, <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a> or <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic</a>. One key works for every model of the same provider. Paid models are used only after the free ones, up to the paid cap.</p>
-          </form>
-          <details style={{ marginTop: 12 }}>
-            <summary style={{ cursor: 'pointer' }}>Other model not in the list</summary>
-            <form className="stack" action={addModel.bind(null, slug)} style={{ marginTop: 12 }}>
-              <input type="hidden" name="priority" value="900" />
-              <div className="row">
-                <label className="lbl">Name<input className="fld" name="label" required /></label>
-                <label className="lbl">Tier<select className="fld" name="tier"><option value="free">free</option><option value="paid">paid</option></select></label>
-                <label className="lbl">Provider<select className="fld" name="provider">{PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.id}</option>)}</select></label>
-                <label className="lbl">Model ID<input className="fld" name="model" required /></label>
-                <label className="lbl">API key<input className="fld" type="password" name="key" autoComplete="off" /></label>
-              </div>
-              <div className="row">
-                <label className="lbl">Input USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="inp" /></label>
-                <label className="lbl">Output USD / 1M tokens<input className="fld" type="number" step="0.0001" min={0} name="out" /></label>
-                <Submit className="btn pri">Add model</Submit>
-              </div>
-            </form>
-          </details>
-        </details>
-      )}
 
       {use && (
         <details className="card">
