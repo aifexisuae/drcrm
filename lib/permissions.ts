@@ -31,6 +31,7 @@ export const NAV: { label: string; href: string; perm: Perm; group: string }[] =
   { group: 'Administration', label: 'AI models', href: '/ai', perm: 'ai.view' },
   { group: 'Administration', label: 'AI agents', href: '/agents', perm: 'agents.view' },
   { group: 'Administration', label: 'Audit log', href: '/audit', perm: 'audit.view' },
+  { group: 'Administration', label: 'Statement read logs', href: '/read-logs', perm: 'audit.view' },
 ]
 export const EVENT_TYPES: { type: string; label: string }[] = [
   { type: 'settlement.pending_verification', label: 'Settlement needs my verification' },

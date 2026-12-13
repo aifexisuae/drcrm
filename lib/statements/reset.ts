@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { BUCKET } from './pipeline'
+import { logRead } from './readlog'
 
 export type ResetResult = { ok: true; files: number; lines: number } | { ok: false; message: string }
 
@@ -9,8 +10,10 @@ export type ResetResult = { ok: true; files: number; lines: number } | { ok: fal
  * keepFile=false : the file itself is removed too (so the agent can fetch and read it again from the source).
  * Refused when any line already feeds a settlement: those numbers must not change underneath a settlement.
  */
-export async function resetFiles(admin: SupabaseClient, orgId: string, fileIds: string[], keepFile: boolean): Promise<ResetResult> {
+export async function resetFiles(admin: SupabaseClient, orgId: string, fileIds: string[], keepFile: boolean, actorId: string | null = null): Promise<ResetResult> {
   if (!fileIds.length) return { ok: true, files: 0, lines: 0 }
+  // What the story needs to remember about each file, taken before anything is removed.
+  const { data: snap } = await admin.from('statement_files').select('id,filename,sha256,distributor_id,period_start,period_end').eq('org_id', orgId).in('id', fileIds)
   const lineIds: string[] = []
   for (const f of fileIds) {
     for (let n = 0; ; n += 1000) {
@@ -48,5 +51,6 @@ export async function resetFiles(admin: SupabaseClient, orgId: string, fileIds: 
     if (del.error) return { ok: false, message: del.error.message }
     if (files?.length) await admin.storage.from(BUCKET).remove(files.map(f => f.storage_path))
   }
+  for (const f of snap ?? []) await logRead(admin, { orgId, event: keepFile ? 'cleared' : 'deleted', file: { id: f.id, filename: f.filename, sha256: f.sha256, distributor_id: f.distributor_id, period_start: f.period_start, period_end: f.period_end }, actorId, details: { lines: fileIds.length === 1 ? lineIds.length : null } })
   return { ok: true, files: fileIds.length, lines: lineIds.length }
 }

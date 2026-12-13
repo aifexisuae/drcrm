@@ -16,6 +16,9 @@ import { buildIndex } from '@/lib/statements/match'
 import { buildRows } from '@/lib/statements/build'
 import { AVENUES_PROFILE } from '@/lib/statements/avenues'
 import { cellRowsToCsv, cellRowsToStockCsv, isStockProfile, matchesProfile, runCellProfile, validateCellProfile, type Run } from '@/lib/statements/cells'
+import { logRead } from '@/lib/statements/readlog'
+import { modelFromNote } from '@/lib/statements/readstory'
+import { salesTotals } from '@/lib/sales'
 import { UNIFIED_PROMPT, printedGrandTotal, shapeOf, unifiedToCsv, verifyUnified, type URow } from '@/lib/statements/unified'
 import { looksLikeInvoiceRegister, looksLikeStockSale } from '@/lib/statements/invoice-detect'
 import { suggestDraft, testDraft } from '@/lib/statements/layout-form'
@@ -62,7 +65,10 @@ export async function storeStatement(o: {
   if (o.periodEnd < o.periodStart) return { ok: false, duplicate: null, error: 'The period end cannot be before its start.' }
   const sha = createHash('sha256').update(buf).digest('hex')
   const { data: dup } = await db.from('statement_files').select('id,filename,period_start,period_end').eq('org_id', orgId).eq('sha256', sha).maybeSingle()
-  if (dup) return { ok: false, duplicate: dup, error: `This exact file was already uploaded as ${dup.filename} (${dup.period_start} to ${dup.period_end}).` }
+  if (dup) {
+    await logRead(admin, { orgId, event: 'duplicate', file: { id: null, filename: o.filename, sha256: sha, distributor_id: o.distributorId, period_start: o.periodStart, period_end: o.periodEnd }, actorId: o.uploadedBy, details: { existing: dup.filename, existing_id: dup.id } })
+    return { ok: false, duplicate: dup, error: `This exact file was already uploaded as ${dup.filename} (${dup.period_start} to ${dup.period_end}).` }
+  }
   const safe = o.filename.replace(/[^\w.\-]+/g, '_').slice(0, 100)
   const storage_path = `${orgId}/${sha.slice(0, 16)}/${safe}`
   try { await ensureBucket(admin) } catch (e) { return { ok: false, duplicate: null, error: (e as Error).message } }
@@ -77,6 +83,7 @@ export async function storeStatement(o: {
     ...(o.uploadedBy ? { uploaded_by: o.uploadedBy } : {}),
   })
   if (error) return { ok: false, duplicate: null, error: friendly(error.message) }
+  await logRead(admin, { orgId, event: 'uploaded', file: { id, filename: o.filename, sha256: sha, distributor_id: o.distributorId, period_start: o.periodStart, period_end: o.periodEnd }, actorId: o.uploadedBy, details: { kind: o.kind, bytes: buf.length, type, source: o.uploadedBy ? 'person' : 'agent or webhook' } })
   return { ok: true, id, pdf: type === 'pdf' }
 }
 
@@ -85,10 +92,23 @@ export async function storeStatement(o: {
 export type ReadPdfResult = { ok: true; method: 'direct' | 'profile' | 'learned' | 'ai'; proved: boolean; rows: number; note: string; message: string } | { ok: false; error: string }
 
 /** Turns a stored PDF into a CSV of rows to review. A known layout is read directly and proved; otherwise the AI reads it and every row is checked against the PDF text. */
-export async function readPdfFile(o: {
+export async function readPdfFile(o: ReadPdfArgs): Promise<ReadPdfResult> {
+  const f = o.file as unknown as { id: string; filename: string; sha256: string; distributor_id: string; period_start: string; period_end: string }
+  const lf = { id: f.id, filename: f.filename, sha256: f.sha256 ?? null, distributor_id: f.distributor_id ?? null, period_start: f.period_start ?? null, period_end: f.period_end ?? null }
+  let r: ReadPdfResult
+  try { r = await readPdfFileCore(o) }
+  catch (e) { await logRead(o.admin, { orgId: o.org.id, event: 'read_failed', file: lf, actorId: o.userId, details: { error: (e as Error).message.slice(0, 500) } }); throw e }
+  if (r.ok) await logRead(o.admin, { orgId: o.org.id, event: 'read', file: lf, actorId: o.userId, method: r.method, model: modelFromNote(r.note), details: { rows: r.rows, proved: r.proved, note: r.note.slice(0, 1500) } })
+  else await logRead(o.admin, { orgId: o.org.id, event: 'read_failed', file: lf, actorId: o.userId, details: { error: r.error.slice(0, 900) } })
+  return r
+}
+
+type ReadPdfArgs = {
   admin: SupabaseClient; db: SupabaseClient; org: Org; userId: string | null; file: FileRow
   ai: { allowed: boolean; denied?: string }
-}): Promise<ReadPdfResult> {
+}
+
+async function readPdfFileCore(o: ReadPdfArgs): Promise<ReadPdfResult> {
   const { admin, db, org, file } = o
   const deadline = Date.now() + 230_000  // the page may run 300 s; stop calling models well before that
   if (kindOf(file.filename) !== 'pdf') return { ok: false, error: 'This file is not a PDF.' }
@@ -350,10 +370,23 @@ export async function extractFile(o: ExtractArgs): Promise<ExtractResult> {
   catch (e) {
     const m = 'Import failed and nothing was saved: ' + friendly((e as Error).message) + ' You can retry; the stored file is reused.'
     await failAttempt(adb, b.id, m)
+    await logExtract(o, info.userId, { ok: false, message: m } as ExtractResult)
     return { ok: false, message: m, counts: none, dry: false, attemptId: b.id }
   }
   if (!r.ok) await failAttempt(adb, b.id, r.message)
+  await logExtract(o, info.userId, r)
   return { ...r, attemptId: b.id }
+}
+
+/** The permanent read log: what this extraction produced, including the lines and value in each of A to D, so two uploads of one file can be compared later. */
+async function logExtract(o: ExtractArgs, userId: string | null, r: ExtractResult): Promise<void> {
+  const f = o.file as unknown as { id: string; filename: string; sha256: string; distributor_id: string; period_start: string; period_end: string }
+  const lf = { id: f.id, filename: f.filename, sha256: f.sha256 ?? null, distributor_id: f.distributor_id ?? null, period_start: f.period_start ?? null, period_end: f.period_end ?? null }
+  if (!r.ok) { await logRead(o.admin, { orgId: o.org.id, event: 'extract_failed', file: lf, actorId: userId, details: { error: r.message.slice(0, 900) } }); return }
+  let categories: unknown = null
+  try { categories = await salesTotals(o.admin as never, { org: o.org.id, file: f.id }) } catch { /* the story is still useful without it */ }
+  const c = r.counts
+  await logRead(o.admin, { orgId: o.org.id, event: 'extracted', file: lf, actorId: userId, details: { ...c, categories, currency: o.org.reporting_currency, attempt: r.attemptId ?? null } })
 }
 
 async function extractCore(o: ExtractArgs, attemptId: string | null): Promise<ExtractResult> {

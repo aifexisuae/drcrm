@@ -44,7 +44,7 @@ describe('page input to the AI providers', () => {
 describe('model order for page reading', () => {
   it('a paid model is tried first for page reads, even when the organisation is set to free-first', () => {
     const src = readFileSync('lib/ai/router.ts', 'utf8')
-    expect(src).toContain("purpose === 'statement_pages'")
+    expect(src).toContain("purpose.startsWith('statement_')")
     expect(src).toMatch(/chain\.filter\(c => c\.tier === 'paid'\), \.\.\.chain\.filter\(c => c\.tier === 'free'\)\]\n/)
   })
 })

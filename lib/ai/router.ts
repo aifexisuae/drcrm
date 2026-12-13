@@ -74,8 +74,8 @@ export async function runAI(opts: {
   if (strategy === 'free_only') chain = chain.filter(c => c.tier === 'free')
   else if (strategy === 'paid_only') chain = chain.filter(c => c.tier === 'paid')
   else chain = [...chain.filter(c => c.tier === 'free'), ...chain.filter(c => c.tier === 'paid')]
-  // Reading a statement from its pages is where accuracy matters most, so a paid model is tried first even when the organisation's order is free-first. Free models still follow as a fallback.
-  if (strategy === 'free_first' && purpose === 'statement_pages') chain = [...chain.filter(c => c.tier === 'paid'), ...chain.filter(c => c.tier === 'free')]
+  // Reading a statement (pages, text or layout) is where accuracy matters most, so a paid model is tried first even when the organisation's order is free-first. Free models still follow as a fallback.
+  if (strategy === 'free_first' && purpose.startsWith('statement_')) chain = [...chain.filter(c => c.tier === 'paid'), ...chain.filter(c => c.tier === 'free')]
 
   // A call that carries a PDF goes only to models that can look at pages; the rest of the chain is skipped with a reason.
   const wantsPages = opts.messages.some(m => m.pdf)

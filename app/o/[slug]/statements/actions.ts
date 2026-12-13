@@ -261,11 +261,11 @@ export async function reviewAction(slug: string, fileId: string, mode: Mode, sco
 /** Clears the extracted lines, exceptions and review draft of one file so it can be extracted again (the upload stays). */
 export async function clearExtraction(slug: string, fileId: string) {
   const path = `/o/${slug}/statements/${fileId}`
-  const { sb, org } = await loadOrg(slug, path)
+  const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: file } = await sb.from('statement_files').select('id').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file) back(path, 'error', 'File not found.')
-  const r = await resetFiles(supabaseAdmin(), org.id, [fileId], true)
+  const r = await resetFiles(supabaseAdmin(), org.id, [fileId], true, user.id)
   if (!r.ok) back(path, 'error', r.message)
   await sb.rpc('log_event', { p_org: org.id, p_action: 'statement.cleared', p_entity: 'statement_file', p_entity_id: fileId, p_details: { lines: r.lines } })
   back(path, 'ok', `Cleared ${r.lines} extracted line(s) and your review draft. Master data (aliases, codes) was not touched. You can extract again.`)
@@ -275,12 +275,12 @@ export async function clearExtraction(slug: string, fileId: string) {
 export async function deleteStatement(slug: string, fileId: string) {
   const path = `/o/${slug}/statements/${fileId}`
   const list = `/o/${slug}/statements`
-  const { sb, org } = await loadOrg(slug, path)
+  const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'statements.upload') } catch (e) { back(path, 'error', (e as Error).message) }
   const { data: file } = await sb.from('statement_files').select('id,filename,sha256').eq('id', fileId).eq('org_id', org.id).maybeSingle()
   if (!file) back(list, 'error', 'Statement not found.')
   const admin = supabaseAdmin()
-  const r = await resetFiles(admin, org.id, [fileId], false)
+  const r = await resetFiles(admin, org.id, [fileId], false, user.id)
   if (!r.ok) back(path, 'error', r.message)
   // The agent's log goes with the statement: the item that brought it in, and every other entry for the very same file ("already had", "nothing was imported", dismissed). Their step-by-step events go with them.
   await admin.from('agent_items').delete().eq('org_id', org.id).eq('statement_file_id', fileId)
