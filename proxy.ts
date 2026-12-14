@@ -12,6 +12,8 @@ export async function proxy(request: NextRequest) {
     `default-src 'self'`,
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
     `style-src 'self' 'nonce-${nonce}' 'unsafe-inline'`,
+    // A nonce makes browsers ignore 'unsafe-inline' above, which also blocks style="..." attributes in server-rendered pages (usage bars showed full and green after a reload). Allow style attributes only; scripts stay locked down.
+    `style-src-attr 'unsafe-inline'`,
     `img-src 'self' blob: data:`,
     `font-src 'self'`,
     `connect-src 'self' ${supabaseOrigin} ${wsOrigin}`,
