@@ -13,7 +13,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   const status = sp.get('status') === 'active' || sp.get('status') === 'inactive' ? sp.get('status') : ''
   const territory = String(sp.get('territory') ?? '').slice(0, 120)
   const hq = String(sp.get('hq') ?? '').slice(0, 120)
-  const COLS = 'code,name,specialty,territory,hq,scheme,country,mr_name,cleared_till,mr_user_id,asm_user_id'
+  const COLS = 'code,name,specialty,territory,hq,scheme,country,mr_name,cleared_till,settlement_cycle,mr_user_id,asm_user_id'
   const docs = await pageAllWaves<DoctorRow>((a, b) => {
     let q = ctx.sb.from('doctors').select(COLS).eq('org_id', ctx.org.id)
     for (const w of term.split(/\s+/).filter(Boolean).slice(0, 5)) q = q.or(`name.ilike.%${w}%,code.ilike.%${w}%,territory.ilike.%${w}%,hq.ilike.%${w}%,specialty.ilike.%${w}%`)

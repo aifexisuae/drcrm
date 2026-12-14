@@ -2,7 +2,7 @@ import 'server-only'
 import type { OrgCtx } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { chunk, mapPool, pageAllWaves } from '@/lib/parallel'
-import { calculate, ownsLine, type MapIn, type LineIn, type CalcResult } from './calc'
+import { isFyQuarter, calculate, ownsLine, type MapIn, type LineIn, type CalcResult } from './calc'
 
 type Opts = { doctorId: string; start: string; end: string; settlementId?: string }
 export type Built = { calc: CalcResult; currency: string; ruleId: string; commitmentId: string; notes: string[] }
@@ -16,9 +16,10 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   const notes: string[] = []
   if (o.end < o.start) throw new Error('The period end cannot be before the start.')
 
-  const { data: doc } = await sb.from('doctors').select('id,name,country,active,cleared_till').eq('id', o.doctorId).eq('org_id', org.id).maybeSingle()
+  const { data: doc } = await sb.from('doctors').select('id,name,country,active,cleared_till,settlement_cycle').eq('id', o.doctorId).eq('org_id', org.id).maybeSingle()
   if (!doc) throw new Error('Doctor not found, or outside your scope.')
   if (!doc.active) throw new Error('This doctor is inactive.')
+  if (doc.settlement_cycle === 'quarterly' && !isFyQuarter(o.start, o.end)) throw new Error('This doctor is settled quarterly. Choose a whole quarter: Apr–Jun, Jul–Sep, Oct–Dec or Jan–Mar.')
   if (doc.cleared_till && o.start <= doc.cleared_till) throw new Error(`Business up to ${doc.cleared_till} is already cleared for this doctor. Choose a period that starts after that date.`)
 
   // Inputs the calculator may not be allowed to browse (rules, packs, advances) are read with the service client; the caller already holds settlements.calculate and can see the doctor.
@@ -64,6 +65,13 @@ export async function buildSettlement(ctx: OrgCtx, o: Opts): Promise<Built> {
   const free = mapped.filter(l => !taken.has(l.id))
   if (taken.size) notes.push(`${taken.size} line(s) already belong to another settlement (for example a chemist shared between doctors) and were skipped.`)
   if (!free.length) throw new Error('No eligible business found: no matched statement lines for this doctor’s approved chemists in this period.')
+
+  if (doc.settlement_cycle === 'quarterly') {
+    const have = new Set(free.map(l => l.txn_date.slice(0, 7)))
+    const missing: string[] = []
+    for (let d = new Date(`${o.start}T00:00:00Z`); d.toISOString().slice(0, 10) <= o.end; d.setUTCMonth(d.getUTCMonth() + 1)) { const ym = d.toISOString().slice(0, 7); if (!have.has(ym)) missing.push(ym) }
+    if (missing.length) notes.push(`No eligible business was found in ${missing.join(', ')}. If a statement for that month is still to come, wait before settling this quarter.`)
+  }
 
   const currencies = [...new Set(free.map(l => l.currency))]
   if (currencies.length > 1) throw new Error(`Statement lines are in more than one currency (${currencies.join(', ')}). Settlements need a single currency.`)

@@ -12,6 +12,7 @@ const Create = z.object({
   territory: z.string().trim().min(1).max(80),
   hq: z.string().trim().min(1).max(120),
   scheme: z.string().max(40).optional(),
+  settlement_cycle: z.enum(['monthly', 'quarterly']).optional(),
   mr_user_id: z.string().uuid().optional(),
   asm_user_id: z.string().uuid().optional(),
 })
@@ -40,7 +41,7 @@ export async function createDoctor(slug: string, fd: FormData) {
   }
   const { data: created, error } = await sb.from('doctors').insert({
     org_id: org.id, code, name: p.data.name, specialty: p.data.specialty ?? null, country: org.country,
-    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
   }).select('id').single()
   if (error) back(path, 'error', friendly(error.message, { 'doctors_org_id_code_key': `Code ${code} is already used. Enter a different code.` }))
   // New doctors start at the default percentage; change it on the Commitments page.
@@ -53,6 +54,7 @@ const Update = z.object({
   territory: z.string().trim().min(1).max(80),
   hq: z.string().trim().min(1).max(120),
   scheme: z.string().max(40).optional(),
+  settlement_cycle: z.enum(['monthly', 'quarterly']).optional(),
   mr_user_id: z.string().uuid().optional(),
   asm_user_id: z.string().uuid().optional(),
   active: z.enum(['true', 'false']),
@@ -68,7 +70,7 @@ export async function updateDoctor(slug: string, fd: FormData) {
   const hq = await pickHq(sb, org.id, p.data.hq)
   if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
   const { error, count } = await sb.from('doctors').update({
-    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
     active: p.data.active === 'true', cleared_till: p.data.cleared_till || null,
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))

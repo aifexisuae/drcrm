@@ -73,6 +73,9 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                 {!hqRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</small>}
               </label>
               <label className="lbl">Scheme<input className="fld" name="scheme" placeholder="e.g. 10+2" /></label>
+              <label className="lbl">Settlement cycle
+                <select className="fld" name="settlement_cycle" defaultValue="monthly"><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option></select>
+              </label>
             </div>
             <div className="row" style={{ marginTop: 14 }}>
               <label className="lbl">Medical representative{picker('mr_user_id')}</label>

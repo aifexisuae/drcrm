@@ -35,6 +35,8 @@ export function planDoctors(input: {
     if (v.country && !/^[A-Za-z]{2}$/.test(v.country)) { fail(row, `Country “${v.country}” must be a two-letter code such as AE or IN.`); continue }
     const cleared = v.cleared_till ? parseClearedTill(v.cleared_till) : null
     if (v.cleared_till && !cleared) { fail(row, `Cleared till “${v.cleared_till}” is not a month or date. Use 2026-09 or 30/09/2026.`); continue }
+    const cyc = v.settlement_cycle ? ({ monthly: 'monthly', month: 'monthly', m: 'monthly', quarterly: 'quarterly', quarter: 'quarterly', q: 'quarterly' } as Record<string, string>)[v.settlement_cycle.trim().toLowerCase()] : undefined
+    if (v.settlement_cycle && !cyc) { fail(row, `Settlement cycle “${v.settlement_cycle}” must be Monthly or Quarterly.`); continue }
     let mr: string | undefined, asm: string | undefined
     // MR / ASM emails are not validated: if the email belongs to a user here the doctor is linked to that login, otherwise it is simply not linked (the row is still imported).
     if (v.mr_email) mr = userByEmail.get(v.mr_email.toLowerCase())
@@ -47,6 +49,7 @@ export function planDoctors(input: {
     if (v.country) filled.country = v.country.toUpperCase()
     if (v.mr_name) filled.mr_name = v.mr_name
     if (cleared) filled.cleared_till = cleared
+    if (cyc) filled.settlement_cycle = cyc
     if (mr) filled.mr_user_id = mr
     if (asm) filled.asm_user_id = asm
 

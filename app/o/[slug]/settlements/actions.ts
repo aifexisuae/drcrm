@@ -6,7 +6,7 @@ import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage,
 import { redirect } from 'next/navigation'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
-import { monthRange } from '@/lib/settlements/calc'
+import { monthRange, parseQuarter } from '@/lib/settlements/calc'
 import { buildSettlement, saveSettlement } from '@/lib/settlements/service'
 import { storeEvidence } from '@/lib/evidence'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -27,13 +27,17 @@ export async function calculateSettlement(slug: string, fd: FormData) {
   const doctorId = Id.safeParse(raw.doctor_id)
   let start = raw.period_start, end = raw.period_end
   // Explicit dates win over the month box, which always holds a default.
-  if (raw.month && !(start && end)) { const r = monthRange(raw.month); if (r) { start = r.start; end = r.end } }
+  const custom = !!(start && end)
+  const quarter = !custom ? parseQuarter(raw.quarter) : null
+  if (!custom && raw.quarter && !quarter) back(path, 'error', 'Choose a valid quarter.')
+  if (quarter) { start = quarter.start; end = quarter.end }
+  else if (raw.month && !custom) { const r = monthRange(raw.month); if (r) { start = r.start; end = r.end } }
   if (!Date_.safeParse(start).success || !Date_.safeParse(end).success) back(path, 'error', 'Choose a month (or a start and end date).')
   try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
   if (!doctorId.success) {
     // No doctor chosen: work out every active doctor you can see for this period.
     const t0 = Date.now()
-    const docs = await pageAllWaves<{ id: string; code: string }>((a, b) => sb.from('doctors').select('id,code').eq('org_id', org.id).eq('active', true).order('code').order('id').range(a, b))
+    const docs = await pageAllWaves<{ id: string; code: string; settlement_cycle: string }>((a, b) => sb.from('doctors').select('id,code,settlement_cycle').eq('org_id', org.id).eq('active', true).order('code').order('id').range(a, b))
     if (!docs?.length) back(path, 'error', 'There are no active doctors to calculate.')
     // Doctors that cannot be calculated anyway are set aside up front with two cheap queries, so they do not use up the time limit.
     const page = async <T,>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> => {
@@ -55,9 +59,10 @@ export async function calculateSettlement(slug: string, fd: FormData) {
     const hasBiz = new Set(pmaps.filter(m => busy.has(m.pharmacy_id)).map(m => m.doctor_id))
     const hasCom = new Set(coms.filter(c => c.start_date <= end && (!c.end_date || c.end_date >= start)).map(c => c.doctor_id))
     const hasMap = new Set(maps.map(m => m.doctor_id))
-    let made = 0, existing = 0, nothing = 0, left = 0, noCom = 0, noMap = 0
+    let wrongCycle = 0, made = 0, existing = 0, nothing = 0, left = 0, noCom = 0, noMap = 0
     const failed: string[] = []
     for (const d of docs) {
+      if ((d.settlement_cycle === 'quarterly') !== !!quarter) { wrongCycle++; continue }
       if (!hasCom.has(d.id)) { noCom++; continue }
       if (!hasMap.has(d.id)) { noMap++; continue }
       if (!hasBiz.has(d.id)) { nothing++; continue }
@@ -77,6 +82,7 @@ export async function calculateSettlement(slug: string, fd: FormData) {
     }
     const parts = [`${made} draft settlement${made === 1 ? '' : 's'} calculated`]
     if (existing) parts.push(`${existing} already existed`)
+    if (wrongCycle) parts.push(`${wrongCycle} skipped: ${quarter ? 'settled monthly' : 'settled quarterly, use the Quarter box'}`)
     if (nothing) parts.push(`${nothing} had no business in the period`)
     if (noCom) parts.push(`${noCom} skipped: no approved commitment covering the period`)
     if (noMap) parts.push(`${noMap} skipped: no approved chemist mapping`)
@@ -84,6 +90,11 @@ export async function calculateSettlement(slug: string, fd: FormData) {
     let msg = parts.join(', ') + '.'
     if (failed.length) msg += ` ${failed.length} could not be calculated, ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? '; …' : ''}`
     back(path, made || !failed.length ? 'ok' : 'error', msg)
+  }
+  {
+    const { data: dc } = await sb.from('doctors').select('settlement_cycle').eq('id', doctorId.data).eq('org_id', org.id).maybeSingle()
+    if (dc?.settlement_cycle === 'monthly' && quarter) back(path, 'error', 'This doctor is settled monthly. Use the Month box.')
+    if (dc?.settlement_cycle === 'quarterly' && !quarter) back(path, 'error', 'This doctor is settled quarterly. Choose a quarter.')
   }
   const { data: dup } = await sb.from('settlements').select('id,status').eq('org_id', org.id).eq('doctor_id', doctorId.data).eq('period_start', start).eq('period_end', end).neq('status', 'void').maybeSingle()
   if (dup) redirect(`${one(slug, dup.id)}?error=${encodeURIComponent('A settlement for this doctor and period already exists. Opened it for you.')}`)

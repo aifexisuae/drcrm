@@ -12,8 +12,14 @@ describe('export of doctors and chemists', () => {
   it('doctor rows carry code, HQ and the MR email, and use the import headings', () => {
     const rows = doctorExport([doc(), doc({ code: 'OTB1', name: '=cmd', mr_user_id: null })], new Map([['u1', 'mr@x.com']]))
     expect(rows[0]).toEqual(DOCTOR_HEAD)
-    expect(rows[1]).toEqual(['DR-0001', 'Dr A', 'Cardiology', 'Jayanagar', 'BENGALURU', '10+2', 'IN', 'Ravi', '2026-09-30', 'mr@x.com', ''])
+    expect(rows[1]).toEqual(['DR-0001', 'Dr A', 'Cardiology', 'Jayanagar', 'BENGALURU', '10+2', 'IN', 'Ravi', '2026-09-30', 'mr@x.com', '', 'Monthly'])
     expect(toCsv(rows)).toContain("'=cmd")   // a name that starts with = can never run as a spreadsheet formula
+  })
+  it('a quarterly doctor exports as Quarterly and the import reads it back', () => {
+    const rows = doctorExport([doc({ settlement_cycle: 'quarterly' })], new Map())
+    expect(rows[1][11]).toBe('Quarterly')
+    const p = parseTable('doctors', parseCsv(toCsv(rows).replace(/^﻿/, '')))
+    expect(p.rows[0].v.settlement_cycle).toBe('Quarterly')
   })
   it('an exported doctors file is accepted by the import: right type, every row is an update by code', () => {
     const csv = toCsv(doctorExport([doc(), doc({ code: 'OTB1', name: 'Dr B' })], new Map()))

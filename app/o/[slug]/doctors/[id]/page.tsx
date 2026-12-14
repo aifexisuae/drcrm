@@ -25,7 +25,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
   const { sb, org } = ctx
   const cur = String(org.reporting_currency)
   // Row-level security already limits an ASM or MR to their own doctors, so an unassigned doctor is simply not found.
-  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,hq,scheme,country,mr_user_id,asm_user_id,active,cleared_till').eq('id', id).eq('org_id', org.id).maybeSingle()
+  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,hq,scheme,country,mr_user_id,asm_user_id,active,cleared_till,settlement_cycle').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!doc) notFound()
   const { data: hqRows } = can(ctx, 'doctors.manage') ? await sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
 
@@ -78,6 +78,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
             {doc.territory ? <span className="chip blue">{doc.territory}</span> : null}
             {doc.hq ? <span className="chip blue">HQ {doc.hq}</span> : <span className="chip amber">HQ missing</span>}
             {doc.scheme ? <span className="chip amber">Scheme {doc.scheme}</span> : null}
+            {doc.settlement_cycle === 'quarterly' ? <span className="chip">Settled quarterly</span> : null}
             <span className="muted">MR</span> <Who label={nameOf(team, doc.mr_user_id)} /> <span className="muted">ASM</span> <Who label={nameOf(team, doc.asm_user_id)} />
           </div>
         </div>
@@ -96,6 +97,12 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
                 {!hqRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</small>}
               </label>
               <label className="lbl">Scheme<input className="fld" name="scheme" defaultValue={doc.scheme ?? ''} placeholder="e.g. 10+2" /></label>
+              <label className="lbl">Settlement cycle
+                <select className="fld" name="settlement_cycle" defaultValue={doc.settlement_cycle ?? 'monthly'}>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar)</option>
+                </select>
+              </label>
               <label className="lbl">Medical representative<select className="fld" name="mr_user_id" defaultValue={doc.mr_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
               <label className="lbl">Area sales manager<select className="fld" name="asm_user_id" defaultValue={doc.asm_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
               <label className="lbl">Cleared till<input className="fld" type="date" name="cleared_till" defaultValue={doc.cleared_till ?? ''} /></label>

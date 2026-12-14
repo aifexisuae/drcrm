@@ -8,6 +8,7 @@ import { calculateSettlement, askPayoutReview, submitSettlement } from './action
 import { Submit } from '@/components/Submit'
 import { ApprovalProgress } from '@/components/ApprovalProgress'
 import { approvalProgress } from '@/lib/settlements/progress'
+import { recentQuarters } from '@/lib/settlements/calc'
 import { loadSettings } from '@/lib/workflow'
 import { people, nameOf } from '@/lib/members'
 import { chunk, mapPool } from '@/lib/parallel'
@@ -56,7 +57,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
       {calc && (
         <form className="card" action={calculateSettlement.bind(null, slug)}>
           <h2>Calculate a settlement</h2>
-          <p className="sub">Uses only matched statement lines for chemists with an approved mapping, the active business rule and the doctor’s approved commitment. Leave Doctor on “All doctors” to calculate every active doctor for the period in one go; doctors that already have a settlement, or have no business, are skipped.</p>
+          <p className="sub">Uses only matched statement lines for chemists with an approved mapping, the active business rule and the doctor’s approved commitment. Leave Doctor on “All doctors” to calculate every active doctor for the period in one go; doctors that already have a settlement, or have no business, are skipped. With a Month, quarterly doctors are skipped; with a Quarter, only quarterly doctors are calculated.</p>
           <div className="row">
             <label className="lbl">Doctor
               <select className="fld" name="doctor_id" defaultValue="">
@@ -65,6 +66,12 @@ export default async function Settlements({ params, searchParams }: { params: Pr
               </select>
             </label>
             <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
+            <label className="lbl">or Quarter (quarterly doctors)
+              <select className="fld" name="quarter" defaultValue="">
+                <option value="">None, use Month</option>
+                {recentQuarters(new Date().toISOString().slice(0, 10)).map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
+              </select>
+            </label>
             <Submit className="btn pri auto">Calculate draft(s)</Submit>
           </div>
           <details style={{ marginTop: 12 }}><summary>Use a custom period instead</summary>
@@ -89,6 +96,12 @@ export default async function Settlements({ params, searchParams }: { params: Pr
               </select>
             </label>
             <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
+            <label className="lbl">or Quarter (quarterly doctors)
+              <select className="fld" name="quarter" defaultValue="">
+                <option value="">None, use Month</option>
+                {recentQuarters(new Date().toISOString().slice(0, 10)).map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
+              </select>
+            </label>
             <Submit className="btn auto">Ask AI agent to review</Submit>
           </form>
           {!!packs?.length && (

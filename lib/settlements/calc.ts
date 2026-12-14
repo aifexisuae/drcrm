@@ -76,6 +76,44 @@ export function monthRange(ym: string): { start: string; end: string } | null {
   return { start: `${m[1]}-${m[2]}-01`, end: `${m[1]}-${m[2]}-${String(last).padStart(2, '0')}` }
 }
 
+/** Financial-year quarters: Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar. */
+export type FyQuarter = { start: string; end: string; label: string; value: string }
+const pad = (n: number) => String(n).padStart(2, '0')
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+function quarterFrom(y: number, m: number): FyQuarter {
+  // m is the first month of the quarter: 4, 7, 10 or 1
+  const em = m + 2, last = new Date(Date.UTC(y, em, 0)).getUTCDate()
+  const fyStart = m >= 4 ? y : y - 1
+  const q = m === 4 ? 1 : m === 7 ? 2 : m === 10 ? 3 : 4
+  const start = `${y}-${pad(m)}-01`, end = `${y}-${pad(em)}-${pad(last)}`
+  return { start, end, value: `${start}|${end}`, label: `Q${q} FY${String(fyStart).slice(2)}-${String(fyStart + 1).slice(2)} (${MON[m - 1]}–${MON[em - 1]} ${y})` }
+}
+/** The financial-year quarter that contains a date ("YYYY-MM-DD"). */
+export function fyQuarterOf(date: string): FyQuarter | null {
+  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(date); if (!m) return null
+  const y = Number(m[1]), mo = Number(m[2])
+  return quarterFrom(y, mo >= 10 ? 10 : mo >= 7 ? 7 : mo >= 4 ? 4 : 1)
+}
+/** The last `count` quarters up to and including the one containing `today`, newest first. */
+export function recentQuarters(today: string, count = 8): FyQuarter[] {
+  let q = fyQuarterOf(today); if (!q) return []
+  const out: FyQuarter[] = []
+  let y = Number(q.start.slice(0, 4)), m = Number(q.start.slice(5, 7))
+  for (let i = 0; i < count; i++) {
+    out.push(quarterFrom(y, m))
+    m -= 3; if (m < 1) { m += 12; y -= 1 }
+  }
+  return out
+}
+/** Is this exactly one whole financial-year quarter? */
+export function isFyQuarter(start: string, end: string): boolean {
+  const q = fyQuarterOf(start); return !!q && q.start === start && q.end === end
+}
+/** Parses the quarter box value "start|end"; only a whole quarter is accepted. */
+export function parseQuarter(v: string | undefined): { start: string; end: string } | null {
+  const [a, b] = (v ?? '').split('|'); return a && b && isFyQuarter(a, b) ? { start: a, end: b } : null
+}
+
 /** Is a mapping valid on a given day? Both ends inclusive. */
 export function mappingCovers(m: { valid_from: string; valid_to: string | null }, d: string): boolean {
   return m.valid_from <= d && (!m.valid_to || m.valid_to >= d)
