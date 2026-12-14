@@ -4,17 +4,32 @@ import { z } from 'zod'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly, normalizeName } from '@/lib/forms'
+import { supabaseAdmin } from '@/lib/supabase/admin'
+import { mappingKey } from '@/lib/agents/chemist/pure'
 
 const Id = z.string().uuid()
 
 export async function addAlias(slug: string, pharmacyId: string, fd: FormData) {
   const path = `/o/${slug}/pharmacies/${pharmacyId}`
-  const { sb, org } = await loadOrg(slug, path)
-  const p = z.object({ alias: z.string().min(2).max(160) }).safeParse(fields(fd))
+  const { sb, org, user } = await loadOrg(slug, path)
+  const p = z.object({ alias: z.string().min(2).max(160), distributor_id: z.string().uuid().optional().or(z.literal('')) }).safeParse(fields(fd))
   if (!p.success || !Id.safeParse(pharmacyId).success) back(path, 'error', 'Enter an alias (at least 2 characters).')
   const normalized = normalizeName(p.data.alias)
   if (normalized.length < 2) back(path, 'error', 'That alias has no usable letters or numbers.')
   try { await assertPerm(sb, org.id, 'pharmacies.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+  if (p.data.distributor_id) {
+    // A name for ONE distributor: used only on that distributor's statements.
+    const admin = supabaseAdmin()
+    const { data: d } = await admin.from('distributors').select('id').eq('id', p.data.distributor_id).eq('org_id', org.id).maybeSingle()
+    if (!d) back(path, 'error', 'Choose a distributor from this organisation.')
+    const key = mappingKey(p.data.alias)
+    if (key.length < 2) back(path, 'error', 'That name has no usable letters or numbers.')
+    const del = await admin.from('chemist_mappings').delete().eq('org_id', org.id).eq('distributor_id', d.id).eq('raw_norm', key).eq('status', 'approved')
+    if (del.error) back(path, 'error', friendly(del.error.message))
+    const ins = await admin.from('chemist_mappings').insert({ org_id: org.id, distributor_id: d.id, raw_norm: key, pin: null, pharmacy_id: pharmacyId, status: 'approved', evidence: { printed: p.data.alias, by: 'chemist page' }, decided_by: user.id })
+    if (ins.error) back(path, 'error', friendly(ins.error.message))
+    back(path, 'ok', 'Name added for that distributor.')
+  }
   const { error } = await sb.from('pharmacy_aliases').insert({ org_id: org.id, pharmacy_id: pharmacyId, alias: p.data.alias, normalized })
   if (error) back(path, 'error', friendly(error.message, { 'pharmacy_aliases_org_id_normalized_key': 'That alias is already used by a chemist in this organisation.' }))
   back(path, 'ok', 'Alias added.')
@@ -25,6 +40,13 @@ export async function removeAlias(slug: string, pharmacyId: string, fd: FormData
   const { sb, org } = await loadOrg(slug, path)
   const id = Id.safeParse(fd.get('id'))
   if (!id.success) back(path, 'error', 'Invalid input.')
+  if (fd.get('scoped') === '1') {
+    try { await assertPerm(sb, org.id, 'pharmacies.manage') } catch (e) { back(path, 'error', (e as Error).message) }
+    const r = await supabaseAdmin().from('chemist_mappings').delete({ count: 'exact' }).eq('id', id.data).eq('org_id', org.id).eq('pharmacy_id', pharmacyId)
+    if (r.error) back(path, 'error', friendly(r.error.message))
+    if (!r.count) back(path, 'error', 'That name was not found.')
+    back(path, 'ok', 'Name removed for that distributor.')
+  }
   const { error, count } = await sb.from('pharmacy_aliases').delete({ count: 'exact' }).eq('id', id.data).eq('org_id', org.id)
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', 'Not permitted or not found. (If removing aliases fails, run migration 0007.)')

@@ -6,6 +6,7 @@ import { people, nameOf } from '@/lib/members'
 import { chipClass, day, today } from '@/lib/format'
 import { addAlias, removeAlias, setChemistCode, linkDistributor, unlinkDistributor, proposeMapping, approveMapping, revokeMapping } from './actions'
 import { Submit } from '@/components/Submit'
+import { supabaseAdmin } from '@/lib/supabase/admin'
 
 export default async function PharmacyDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
@@ -25,6 +26,9 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
     people(ctx),
     ctx.sb.from('products').select('id,code,name').eq('org_id', ctx.org.id).order('name'),
   ])
+  // Names confirmed for one distributor (read with the service role: the viewer needs pharmacies.view, checked above).
+  const { data: scoped } = await supabaseAdmin().from('chemist_mappings').select('id,distributor_id,raw_norm,evidence').eq('org_id', ctx.org.id).eq('pharmacy_id', id).eq('status', 'approved').order('raw_norm')
+  const distName = new Map((dists ?? []).map(d => [d.id, d.name]))
   const codeOf = new Map((links ?? []).map(l => [l.distributor_id, l.distributor_code ?? '']))
   const linked = new Set((links ?? []).map(l => l.distributor_id))
   const docName = (did: string) => { const d = docs?.find(x => x.id === did); return d ? `${d.name} (${d.code})` : did.slice(0, 8) }
@@ -89,17 +93,26 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
       <div className="split">
         <div className="card l">
           <h2>Aliases</h2>
-          <p className="sub">Other names this chemist appears under in distributor statements. Used for matching.</p>
+          <p className="sub">Other names this chemist appears under in distributor statements. Used for matching. A name tied to a distributor is used only on that distributor's statements.</p>
           {manage && (
             <form className="row" action={addAlias.bind(null, slug, id)}>
               <input className="fld" name="alias" placeholder="e.g. Apollo Chemist Koramangala" aria-label="Alias" required minLength={2} />
+              <select className="fld" name="distributor_id" aria-label="Distributor" defaultValue="">
+                <option value="">All distributors</option>
+                {(dists ?? []).filter(d => d.active).map(d => <option key={d.id} value={d.id}>{d.name} only</option>)}
+              </select>
               <Submit className="btn sm auto">Add</Submit>
             </form>
           )}
-          {!aliases?.length ? <div className="empty">No aliases.</div> : (
+          {!aliases?.length && !scoped?.length ? <div className="empty">No aliases.</div> : (
             <table><tbody>
-              {aliases.map(a => (
-                <tr key={a.id}><td>{a.alias}</td>
+              {(scoped ?? []).map(s => (
+                <tr key={'s' + s.id}><td>{String((s.evidence as { printed?: string } | null)?.printed ?? s.raw_norm)}</td><td><span className="chip">{distName.get(s.distributor_id) ?? 'Distributor'}</span></td>
+                  {manage && <td><form action={removeAlias.bind(null, slug, id)}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="scoped" value="1" /><Submit className="btn sm danger">Remove</Submit></form></td>}
+                </tr>
+              ))}
+              {(aliases ?? []).map(a => (
+                <tr key={a.id}><td>{a.alias}</td><td><span className="chip">All distributors</span></td>
                   {manage && <td><form action={removeAlias.bind(null, slug, id)}><input type="hidden" name="id" value={a.id} /><Submit className="btn sm danger">Remove</Submit></form></td>}
                 </tr>
               ))}
