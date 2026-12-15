@@ -365,8 +365,8 @@ export async function askPayoutReview(slug: string, fd: FormData) {
   const { sb, org, user } = await loadOrg(slug, path)
   try { await assertPerm(sb, org.id, 'settlements.calculate') } catch (e) { back(path, 'error', (e as Error).message) }
   const raw = fields(fd)
-  const r = raw.month ? monthRange(raw.month) : null
-  if (!/^[0-9a-f-]{36}$/i.test(raw.doctor_id ?? '') || !r) back(path, 'error', 'Choose one doctor and a month.')
+  const r = parseQuarter(raw.quarter) ?? (raw.month ? monthRange(raw.month) : null)
+  if (!/^[0-9a-f-]{36}$/i.test(raw.doctor_id ?? '') || !r) back(path, 'error', 'Choose one doctor and a period.')
   const { bootAgents } = await import('@/lib/agents/boot')
   const { supabaseStore } = await import('@/lib/agents/store')
   const { runCase } = await import('@/lib/agents/runner')

@@ -9,6 +9,7 @@ import { Submit } from '@/components/Submit'
 import { ApprovalProgress } from '@/components/ApprovalProgress'
 import { approvalProgress } from '@/lib/settlements/progress'
 import { recentQuarters } from '@/lib/settlements/calc'
+import { PeriodPicker } from '@/components/PeriodPicker'
 import { loadSettings } from '@/lib/workflow'
 import { people, nameOf } from '@/lib/members'
 import { chunk, mapPool } from '@/lib/parallel'
@@ -47,6 +48,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
   const dn = (id: string) => { const d = docs?.find(x => x.id === id); return d ? `${d.name} (${d.code})` : id.slice(0, 8) }
   const { data: packs } = calc ? await ctx.sb.from('payout_review_packs').select('id,doctor_id,period_start,period_end,pack,narrative,refreshed_at').eq('org_id', ctx.org.id).order('refreshed_at', { ascending: false }).limit(10) : { data: null }
   const thisMonth = new Date().toISOString().slice(0, 7)
+  const quarters = recentQuarters(new Date().toISOString().slice(0, 10)).map(q => ({ value: q.value, label: q.label }))
   return (
     <main>
       <h1>Settlements</h1>
@@ -55,9 +57,9 @@ export default async function Settlements({ params, searchParams }: { params: Pr
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
       {calc && (
-        <form className="card" action={calculateSettlement.bind(null, slug)}>
+        <form className="card calc-card" action={calculateSettlement.bind(null, slug)}>
           <h2>Calculate a settlement</h2>
-          <p className="sub">Uses only matched statement lines for chemists with an approved mapping, the active business rule and the doctor’s approved commitment. Leave Doctor on “All doctors” to calculate every active doctor for the period in one go; doctors that already have a settlement, or have no business, are skipped. With a Month, quarterly doctors are skipped; with a Quarter, only quarterly doctors are calculated.</p>
+          <p className="sub">Uses only matched statement lines for chemists with an approved mapping, the active business rule and the doctor’s approved commitment. Leave Doctor on “All doctors” to calculate every active doctor for the period in one go; doctors that already have a settlement, or have no business, are skipped. Monthly runs skip quarterly doctors, and quarterly runs calculate only quarterly doctors.</p>
           <div className="row">
             <label className="lbl">Doctor
               <select className="fld" name="doctor_id" defaultValue="">
@@ -65,13 +67,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
                 {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
               </select>
             </label>
-            <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
-            <label className="lbl">or Quarter (quarterly doctors)
-              <select className="fld" name="quarter" defaultValue="">
-                <option value="">None, use Month</option>
-                {recentQuarters(new Date().toISOString().slice(0, 10)).map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
-              </select>
-            </label>
+            <PeriodPicker quarters={quarters} defaultMonth={thisMonth} />
             <Submit className="btn pri auto">Calculate draft(s)</Submit>
           </div>
           <details style={{ marginTop: 12 }}><summary>Use a custom period instead</summary>
@@ -79,7 +75,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
               <label className="lbl">From<input className="fld" type="date" name="period_start" /></label>
               <label className="lbl">To<input className="fld" type="date" name="period_end" /></label>
             </div>
-            <small>If you fill both dates, clear the Month field above.</small>
+            <small>If you fill both dates, they are used instead of the period above.</small>
           </details>
         </form>
       )}
@@ -95,13 +91,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
                 {docs?.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
               </select>
             </label>
-            <label className="lbl">Month<input className="fld" type="month" name="month" defaultValue={thisMonth} /></label>
-            <label className="lbl">or Quarter (quarterly doctors)
-              <select className="fld" name="quarter" defaultValue="">
-                <option value="">None, use Month</option>
-                {recentQuarters(new Date().toISOString().slice(0, 10)).map(q => <option key={q.value} value={q.value}>{q.label}</option>)}
-              </select>
-            </label>
+            <PeriodPicker quarters={quarters} defaultMonth={thisMonth} note={false} />
             <Submit className="btn auto">Ask AI agent to review</Submit>
           </form>
           {!!packs?.length && (

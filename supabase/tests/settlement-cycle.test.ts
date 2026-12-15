@@ -61,3 +61,20 @@ describe('settlement cycle column (database)', () => {
     } finally { await c.end() }
   })
 })
+
+describe('period picker (screen)', () => {
+  const page = readFileSync('app/o/[slug]/settlements/page.tsx', 'utf8')
+  const pick = readFileSync('components/PeriodPicker.tsx', 'utf8')
+  const act = readFileSync('app/o/[slug]/settlements/actions.ts', 'utf8')
+  it('both forms use the Monthly / Quarterly picker', () => {
+    expect(page.match(/<PeriodPicker /g)?.length).toBe(2)
+  })
+  it('only the chosen picker is submitted', () => {
+    expect(pick).toContain("mode === 'm'")
+    expect(pick).toContain('name="month"')
+    expect(pick).toContain('name="quarter"')
+  })
+  it('the AI review pack accepts a quarter too', () => {
+    expect(act).toContain('parseQuarter(raw.quarter) ?? (raw.month')
+  })
+})
