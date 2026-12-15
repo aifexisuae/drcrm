@@ -7,6 +7,7 @@ import { NavToggle } from '@/components/NavToggle'
 import { AssistantPanel } from '@/components/AssistantPanel'
 import { signOut } from '@/app/login/actions'
 import { Suspense } from 'react'
+import { myTheme } from '@/lib/ui/prefs'
 import type { OrgCtx } from '@/lib/auth'
 
 /** Notifications load after the page frame is already on screen. */
@@ -24,9 +25,10 @@ export default async function OrgLayout({ children, params }: { children: React.
   const { slug } = await params
   const ctx = await loadOrg(slug, `/o/${slug}`)
   const initial = (Array.from(ctx.org.name as string).find(c => /[\p{L}\p{N}]/u.test(c)) ?? 'N').toUpperCase()
+  const theme = await myTheme(ctx.sb, ctx.user.id)
   const groups = [...new Set(NAV.map(n => n.group))]
   return (
-    <div className="shell" style={{ '--org-initial': JSON.stringify(initial) } as React.CSSProperties}>
+    <div className="shell" data-theme={theme} style={{ '--org-initial': JSON.stringify(initial) } as React.CSSProperties}>
       <aside className="side" id="sidenav">
         <div className="brand"><b>Nemus CRM</b><span>{ctx.org.name}</span></div>
         {groups.map(g => (

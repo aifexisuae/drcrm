@@ -768,3 +768,42 @@ details.edit[open]>summary.aim-plus{margin-bottom:0}
 .pp-sum i{width:8px;height:8px;border-radius:50%;background:#059669;flex:none}
 .pp-sum b{color:var(--ink)}
 .calc-card .pp{flex:2 1 340px}
+
+/* Appearance picker (My settings) */
+.theme-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin:6px 0 16px}
+.theme-opt{display:block;cursor:pointer;position:relative}
+.theme-opt input{position:absolute;opacity:0;pointer-events:none}
+.theme-card{display:flex;flex-direction:column;gap:6px;border:2px solid var(--line);border-radius:14px;padding:12px;background:#fff;transition:border-color .12s,box-shadow .12s}
+.theme-opt input:checked+.theme-card{border-color:var(--accent);box-shadow:0 0 0 4px var(--ring)}
+.theme-opt input:focus-visible+.theme-card{box-shadow:0 0 0 4px var(--ring)}
+.theme-card small{color:var(--muted);font-size:12.5px;line-height:1.4}
+.theme-prev{display:flex;height:84px;border-radius:9px;overflow:hidden;border:1px solid var(--line)}
+.theme-prev i{width:34%;display:flex;flex-direction:column;gap:5px;padding:9px 7px}
+.theme-prev i b{display:block;height:7px;border-radius:3px}
+.theme-prev em{flex:1;display:flex;flex-direction:column;gap:6px;padding:9px}
+.theme-prev em s{display:block;height:100%;border-radius:5px;background:#fff;border:1px solid #e5e8f2}
+
+/* ===== Look: Workspace (light and airy). Applies only when this person chose it. Classic is untouched. ===== */
+.shell[data-theme="workspace"] .side{background:#fff;border-right:1px solid #eceef5;color:#475569}
+.shell[data-theme="workspace"] .brand b{color:#0f172a}
+.shell[data-theme="workspace"] .brand b:before{background:#0f172a;box-shadow:none}
+.shell[data-theme="workspace"] .brand span{color:#64748b}
+.shell[data-theme="workspace"] .grp{color:#94a3b8}
+.shell[data-theme="workspace"] .nav{color:#475569}
+.shell[data-theme="workspace"] .nav:hover{background:#f4f6fb;color:#0f172a}
+.shell[data-theme="workspace"] .nav.on{background:#f1f3f9;color:#0f172a;font-weight:600;box-shadow:none}
+.shell[data-theme="workspace"] .nav .ico{background:transparent}
+.shell[data-theme="workspace"] .nav svg{stroke:#64748b}
+.shell[data-theme="workspace"] .nav.on .ico{background:transparent}
+.shell[data-theme="workspace"] .nav.on svg{stroke:#0f172a}
+.shell[data-theme="workspace"] .nav:has(.nav-pend){background:#f1f3f9;color:#0f172a}
+.shell[data-theme="workspace"] .content{background:#fafbfe}
+.shell[data-theme="workspace"] .top{height:58px;background:#fff;backdrop-filter:none;border-bottom:1px solid #eceef5}
+.shell[data-theme="workspace"] .top .chip{background:#f1f3f9;color:#475569}
+.shell[data-theme="workspace"] .card{border:1px solid #eceef5;border-radius:14px;box-shadow:none}
+.shell[data-theme="workspace"] th{background:#f7f8fc;color:#64748b}
+.shell[data-theme="workspace"] .btn{border-radius:9px;box-shadow:none}
+.shell[data-theme="workspace"] .btn.pri{background:#0f172a;border-color:#0f172a;color:#fff}
+.shell[data-theme="workspace"] .btn.pri:hover{background:#1e293b;border-color:#1e293b}
+.shell[data-theme="workspace"] .kpi:before{display:none}
+.shell[data-theme="workspace"] .kpi:nth-child(n) .v{color:#0f172a}
