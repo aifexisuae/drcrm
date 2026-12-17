@@ -33,7 +33,7 @@ export function TeamList({ rows, slug, manage, showPresence, serverNow, resend }
     const s = q.trim().toLowerCase()
     return !s || `${r.name} ${r.email} ${r.role} ${r.territory ?? ''}`.toLowerCase().includes(s)
   })
-  const abs = (ts: string) => mounted ? fmtDateTime(ts) : fmtDateTime(ts, 'UTC') + ' UTC'
+  const abs = (ts: string) => fmtDateTime(ts) + ' IST'
 
   return (
     <>

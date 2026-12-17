@@ -51,7 +51,7 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
                 <thead><tr><th>When</th><th>What</th><th>File</th><th>New records</th><th></th></tr></thead>
                 <tbody>{batches.map(b => (
                   <tr key={b.id}>
-                    <td>{new Date(b.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC</td>
+                    <td>{new Date(b.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST</td>
                     <td>{b.kind === 'doctors' ? 'Doctors' : 'HQ / Cities'}</td>
                     <td>{b.file_name}</td>
                     <td>{(b.created_ids as string[]).length}</td>

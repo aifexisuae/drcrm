@@ -25,7 +25,7 @@ export async function imapConnector(cfg: Cfg, secret: Secret): Promise<Connector
       // Today only (the default): the IMAP search works in whole days, so ask for yesterday onward and then keep only mail whose received date,
       // in the configured time zone, is today. Otherwise look back the configured number of days.
       const todayOnly = cfg.today_only !== false
-      const tz = cfg.timezone || 'Asia/Dubai'
+      const tz = cfg.timezone || 'Asia/Kolkata'
       const dayOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d)
       const today = dayOf(new Date())
       const since = new Date(Date.now() - (todayOnly ? 2 : cfg.lookback_days) * 86_400_000)
