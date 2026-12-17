@@ -1,11 +1,13 @@
 'use client'
-import { APP_TZ } from '@/lib/format'
+import { useEffect, useState } from 'react'
 
 const OPTS: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }
-/** "13 Nov 2026, 17:45", the same style as the rest of the app. Shown in India time unless another zone is given. */
-export const fmtDateTime = (ts: string, timeZone: string = APP_TZ) => new Date(ts).toLocaleString('en-GB', { ...OPTS, timeZone })
+/** "13 Nov 2026, 17:45", the same style as the rest of the app. Without a zone it uses the viewer's own (browser) time zone. */
+export const fmtDateTime = (ts: string, timeZone?: string) => new Date(ts).toLocaleString('en-GB', { ...OPTS, timeZone })
 
-/** Shows a timestamp in India time (IST) for everyone, wherever their browser is set. The same text is produced on the server and in the browser. */
+/** Shows a timestamp in the viewer's own time zone. The server cannot know it, so it first renders UTC and the browser then corrects it. */
 export function LocalTime({ ts }: { ts: string }) {
-  return <time dateTime={ts}>{fmtDateTime(ts)} IST</time>
+  const [text, setText] = useState(() => fmtDateTime(ts, 'UTC') + ' UTC')
+  useEffect(() => setText(fmtDateTime(ts)), [ts])
+  return <time dateTime={ts}>{text}</time>
 }

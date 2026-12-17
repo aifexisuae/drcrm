@@ -48,12 +48,13 @@ describe('approval helper functions need a sign-in', () => {
   })
 })
 
-describe('dates are shown in India time', () => {
+describe('dates: browser time on screen, India time on the server', () => {
   it('formats the same instant in IST whatever the server or browser zone is', async () => {
     const { fmtDateTime } = await import('@/components/LocalTime')
     const { when, today, APP_TZ } = await import('@/lib/format')
     expect(APP_TZ).toBe('Asia/Kolkata')
-    expect(fmtDateTime('2026-12-12T23:30:00Z')).toBe('13 Dec 2026, 05:00')      // 23:30 UTC = 05:00 next morning in India
+    expect(fmtDateTime('2026-12-12T23:30:00Z', 'Asia/Kolkata')).toBe('13 Dec 2026, 05:00')   // 23:30 UTC = 05:00 next morning in India
+    expect(fmtDateTime('2026-12-12T23:30:00Z')).toMatch(/^1[23] Dec 2026, \d\d:\d\d$/)      // no zone given: the viewer's own
     expect(when('2026-12-12T23:30:00Z')).toBe('13 Dec 2026, 05:00')
     expect(fmtDateTime('2026-12-12T23:30:00Z', 'UTC')).toBe('12 Dec 2026, 23:30')
     expect(today()).toMatch(/^\d{4}-\d{2}-\d{2}$/)
