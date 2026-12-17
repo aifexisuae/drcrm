@@ -137,7 +137,7 @@ export async function openCommitmentDocument(slug: string, fd: FormData) {
   // Reading the row through the user's own session applies the same doctor-scope rules as the commitment itself.
   const { data: c } = await sb.from('commitments').select('id,document_path').eq('id', id.data).eq('org_id', org.id).maybeSingle()
   if (!c?.document_path) back(path, 'error', 'No document attached.')
-  const { data, error } = await supabaseAdmin().storage.from('statements').createSignedUrl(c.document_path, 60)
+  const { data, error } = await supabaseAdmin().storage.from('statements').createSignedUrl(c.document_path, 60, { download: true })
   if (error || !data) back(path, 'error', 'Could not open the file.')
   await sb.rpc('log_event', { p_org: org.id, p_action: 'download', p_entity: 'commitments', p_entity_id: c.id, p_details: { kind: 'document' } })
   redirect(data.signedUrl)

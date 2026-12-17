@@ -353,7 +353,7 @@ export async function openEvidence(slug: string, fd: FormData) {
     target = a?.evidence_path ?? null
   }
   if (!target) back(path, 'error', 'No file attached.')
-  const { data, error } = await supabaseAdmin().storage.from('statements').createSignedUrl(target, 60)
+  const { data, error } = await supabaseAdmin().storage.from('statements').createSignedUrl(target, 60, { download: true })
   if (error || !data) back(path, 'error', 'Could not open the file.')
   await sb.rpc('log_event', { p_org: org.id, p_action: 'download', p_entity: 'settlements', p_entity_id: s.id, p_details: { kind: p.data.kind } })
   redirect(data.signedUrl)

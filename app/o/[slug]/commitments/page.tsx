@@ -81,7 +81,7 @@ export default async function Commitments({ params, searchParams }: { params: Pr
                   <summary className="sub" style={{ cursor: 'pointer' }}>Add a note or a supporting document</summary>
                   <div className="row" style={{ marginTop: 10 }}>
                     <label className="lbl">Note<input className="fld" name="note" placeholder="reference to the agreement, optional" /></label>
-                    <label className="lbl">Supporting document<input className="fld" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xlsx,.csv,.txt" /></label>
+                    <label className="lbl">Supporting document<input className="fld" type="file" name="document" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.csv" /></label>
                   </div>
                 </details>
               )}
