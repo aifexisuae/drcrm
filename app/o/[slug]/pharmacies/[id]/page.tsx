@@ -1,4 +1,5 @@
 import { pageAllWaves } from '@/lib/parallel'
+import { ChangeHistory } from '@/components/ChangeHistory'
 import { VersionNote } from '@/components/VersionNote'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -147,6 +148,7 @@ export default async function PharmacyDetail({ params, searchParams }: { params:
           )}
         </div>
       </div>
+      <ChangeHistory sb={ctx.sb} orgId={ctx.org.id} entity="pharmacies" id={id} />
     </main>
   )
 }

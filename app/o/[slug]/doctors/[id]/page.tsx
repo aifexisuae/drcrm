@@ -1,4 +1,5 @@
 import { pageAllWaves } from '@/lib/parallel'
+import { ChangeHistory } from '@/components/ChangeHistory'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
@@ -211,6 +212,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           )}
         </div>
       )}
+      <ChangeHistory sb={ctx.sb} orgId={ctx.org.id} entity="doctors" id={doc.id} />
     </main>
   )
 }

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ChangeHistory } from '@/components/ChangeHistory'
 import { VersionNote } from '@/components/VersionNote'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
@@ -43,6 +44,7 @@ export default async function DistributorDetail({ params, searchParams }: { para
           <Submit className="btn">{d.active ? 'Deactivate distributor' : 'Activate distributor'}</Submit>
         </form>
       )}
+      <ChangeHistory sb={ctx.sb} orgId={ctx.org.id} entity="distributors" id={d.id} />
     </main>
   )
 }
