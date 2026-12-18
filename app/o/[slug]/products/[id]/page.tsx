@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { VersionNote } from '@/components/VersionNote'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { day, money, today } from '@/lib/format'
@@ -13,7 +14,7 @@ export default async function ProductDetail({ params, searchParams }: { params: 
   const manage = can(ctx, 'products.manage')
   const cur = String(ctx.org.reporting_currency)
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound()
-  const { data: p } = await ctx.sb.from('products').select('id,code,name,pack,aliases,active').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
+  const { data: p } = await ctx.sb.from('products').select('id,code,name,pack,aliases,active,version,updated_at').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
   if (!p) notFound()
   const { data: prices } = await ctx.sb.from('product_prices').select('valid_from,nrv,ptr,created_at').eq('product_id', id).eq('org_id', ctx.org.id).order('valid_from', { ascending: false })
   const t = today()
@@ -24,6 +25,7 @@ export default async function ProductDetail({ params, searchParams }: { params: 
       <p className="sub"><Link href={`/o/${slug}/products`}>← All products</Link></p>
       <h1>{p.name} <span className={p.active ? 'chip green' : 'chip'}>{p.active ? 'Active' : 'Inactive'}</span></h1>
       <p className="sub"><span className="mono">{p.code}</span>{p.pack ? ` · ${p.pack}` : ''}{(p.aliases ?? []).length ? ` · also printed as ${(p.aliases as string[]).join('; ')}` : ''}</p>
+      <VersionNote version={p.version} at={p.updated_at} />
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 
@@ -62,7 +64,7 @@ export default async function ProductDetail({ params, searchParams }: { params: 
 
       {manage && (
         <form action={setProductActive.bind(null, slug)}>
-          <input type="hidden" name="id" value={p.id} /><input type="hidden" name="from" value="detail" /><input type="hidden" name="active" value={String(!p.active)} />
+          <input type="hidden" name="id" value={p.id} /><input type="hidden" name="from" value="detail" /><input type="hidden" name="expected_version" value={p.version} /><input type="hidden" name="active" value={String(!p.active)} />
           <Submit className="btn">{p.active ? 'Deactivate product' : 'Activate product'}</Submit>
         </form>
       )}

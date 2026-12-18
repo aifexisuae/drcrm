@@ -1,5 +1,6 @@
 'use server'
 import { flushSoon } from '@/lib/notify-outbox'
+import { expectedVersion, whyNoRows } from '@/lib/master-version'
 import { z } from 'zod'
 import { approveStep, approveMany, loadSettings, maySelfApprove, waitingMessage, needsApproval } from '@/lib/workflow'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
@@ -72,9 +73,11 @@ export async function setChemistCode(slug: string, pharmacyId: string, fd: FormD
   if (!d.success) back(path, 'error', 'Invalid input.')
   try { await assertPerm(sb, org.id, 'pharmacies.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   const code = String(fd.get('distributor_code') ?? '').trim().slice(0, 40) || null
-  const { error, count } = await sb.from('pharmacy_distributors').update({ distributor_code: code }, { count: 'exact' }).eq('pharmacy_id', pharmacyId).eq('distributor_id', d.data).eq('org_id', org.id)
+  const ev = expectedVersion(fd)
+  const upd = sb.from('pharmacy_distributors').update({ distributor_code: code }, { count: 'exact' }).eq('pharmacy_id', pharmacyId).eq('distributor_id', d.data).eq('org_id', org.id)
+  const { error, count } = await (ev ? upd.eq('version', ev) : upd)
   if (error) back(path, 'error', friendly(error.message, { 'pharmacy_distributors_code_uq': 'That chemist code is already used by another chemist for this distributor.' }))
-  if (!count) back(path, 'error', 'Not permitted or not found.')
+  if (!count) back(path, 'error', await whyNoRows(sb, 'pharmacy_distributors', { pharmacy_id: pharmacyId, distributor_id: d.data, org_id: org.id }, ev))
   back(path, 'ok', 'Chemist code saved.')
 }
 

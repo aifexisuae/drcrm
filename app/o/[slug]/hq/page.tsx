@@ -14,7 +14,7 @@ export default async function HqCities({ params, searchParams }: { params: Promi
   const manage = can(ctx, 'doctors.manage')
   const PAGE = 100, page = Math.max(0, (Number(sp.page) || 1) - 1)
   const term = String(sp.q ?? '').trim().replace(/[%,()*\\]/g, ' ').slice(0, 80)
-  let q = ctx.sb.from('hq_cities').select('id,name,active', { count: 'exact' }).eq('org_id', ctx.org.id)
+  let q = ctx.sb.from('hq_cities').select('id,name,active,version', { count: 'exact' }).eq('org_id', ctx.org.id)
   for (const w of term.split(/\s+/).filter(Boolean).slice(0, 5)) q = q.ilike('name', `%${w}%`)
   const [{ data: rows, count: total }, { count: all }, { count: on }] = await Promise.all([
     q.order('name').range(page * PAGE, page * PAGE + PAGE - 1),
@@ -58,7 +58,7 @@ export default async function HqCities({ params, searchParams }: { params: Promi
                       {manage && (
                         <td>
                           <form action={setHqActive.bind(null, slug)}>
-                            <input type="hidden" name="id" value={r.id} /><input type="hidden" name="active" value={String(!r.active)} />
+                            <input type="hidden" name="id" value={r.id} /><input type="hidden" name="expected_version" value={r.version} /><input type="hidden" name="active" value={String(!r.active)} />
                             <Submit className="btn sm">{r.active ? 'Switch off' : 'Switch on'}</Submit>
                           </form>
                         </td>

@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { expectedVersion, whyNoRows } from '@/lib/master-version'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -56,7 +57,10 @@ export async function setProductActive(slug: string, fd: FormData) {
   const id = String(fd.get('id') ?? ''), active = fd.get('active') === 'true'
   if (!/^[0-9a-f-]{36}$/.test(id)) back(path, 'error', 'Unknown product.')
   try { await assertPerm(sb, org.id, 'products.manage') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { error } = await sb.from('products').update({ active }).eq('id', id).eq('org_id', org.id)
+  const ev = expectedVersion(fd)
+  const upd = sb.from('products').update({ active }, { count: 'exact' }).eq('id', id).eq('org_id', org.id)
+  const { error, count } = await (ev ? upd.eq('version', ev) : upd)
   if (error) back(path, 'error', friendly(error.message))
+  if (!count) back(path, 'error', await whyNoRows(sb, 'products', { id, org_id: org.id }, ev))
   back(path, 'ok', active ? 'Product activated.' : 'Product deactivated. It stays on past statements.')
 }

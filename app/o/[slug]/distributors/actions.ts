@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { expectedVersion, whyNoRows } from '@/lib/master-version'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -34,9 +35,11 @@ export async function setDistributorActive(slug: string, fd: FormData) {
   const { sb, org } = await loadOrg(slug, path)
   const p = z.object({ id: z.string().uuid(), active: z.enum(['true', 'false']) }).safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Invalid input.')
-  const { error, count } = await sb.from('distributors').update({ active: p.data.active === 'true' }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  const ev = expectedVersion(fd)
+  const upd = sb.from('distributors').update({ active: p.data.active === 'true' }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  const { error, count } = await (ev ? upd.eq('version', ev) : upd)
   if (error) back(path, 'error', friendly(error.message))
-  if (!count) back(path, 'error', 'Not permitted or not found.')
+  if (!count) back(path, 'error', await whyNoRows(sb, 'distributors', { id: p.data.id, org_id: org.id }, ev))
   back(path, 'ok', 'Distributor updated.')
 }
 
@@ -47,8 +50,10 @@ export async function setDistributorAliases(slug: string, fd: FormData) {
   const p = z.object({ id: z.string().uuid(), aliases: z.string().max(400).optional() }).safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Invalid input.')
   try { await assertPerm(sb, org.id, 'distributors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { error, count } = await sb.from('distributors').update({ aliases: splitAliases(p.data.aliases) }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  const ev = expectedVersion(fd)
+  const upd = sb.from('distributors').update({ aliases: splitAliases(p.data.aliases) }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  const { error, count } = await (ev ? upd.eq('version', ev) : upd)
   if (error) back(path, 'error', friendly(error.message))
-  if (!count) back(path, 'error', 'Not permitted or not found.')
+  if (!count) back(path, 'error', await whyNoRows(sb, 'distributors', { id: p.data.id, org_id: org.id }, ev))
   back(path, 'ok', 'Other names saved.')
 }

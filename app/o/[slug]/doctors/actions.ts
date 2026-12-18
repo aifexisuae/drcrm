@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { expectedVersion, whyNoRows } from '@/lib/master-version'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 import { runningCodes } from '@/lib/import/rows'
@@ -69,11 +70,13 @@ export async function updateDoctor(slug: string, fd: FormData) {
   if (!p.success) back(path, 'error', 'Territory and HQ / City are required.')
   const hq = await pickHq(sb, org.id, p.data.hq)
   if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
-  const { error, count } = await sb.from('doctors').update({
+  const ev = expectedVersion(fd)
+  const upd = sb.from('doctors').update({
     territory: p.data.territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
     active: p.data.active === 'true', cleared_till: p.data.cleared_till || null,
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  const { error, count } = await (ev ? upd.eq('version', ev) : upd)
   if (error) back(path, 'error', friendly(error.message))
-  if (!count) back(path, 'error', 'Not permitted or not found.')
+  if (!count) back(path, 'error', await whyNoRows(sb, 'doctors', { id: p.data.id, org_id: org.id }, ev))
   back(path, 'ok', 'Doctor updated.')
 }

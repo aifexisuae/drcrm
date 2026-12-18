@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { updateDoctor } from '../actions'
+import { VersionNote } from '@/components/VersionNote'
 import { people, nameOf } from '@/lib/members'
 import { chipClass, day, money, today } from '@/lib/format'
 import { Avatar, Tag, Who } from '@/components/ui'
@@ -25,7 +26,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
   const { sb, org } = ctx
   const cur = String(org.reporting_currency)
   // Row-level security already limits an ASM or MR to their own doctors, so an unassigned doctor is simply not found.
-  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,hq,scheme,country,mr_user_id,asm_user_id,active,cleared_till,settlement_cycle').eq('id', id).eq('org_id', org.id).maybeSingle()
+  const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,hq,scheme,country,mr_user_id,asm_user_id,active,cleared_till,settlement_cycle,version,updated_at').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!doc) notFound()
   const { data: hqRows } = can(ctx, 'doctors.manage') ? await sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
 
@@ -83,13 +84,14 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           </div>
         </div>
       </div>
+      <VersionNote version={doc.version} at={doc.updated_at} />
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {can(ctx, 'doctors.manage') && (
         <details className="add">
           <summary className="btn">Edit doctor</summary>
           <form className="card" action={updateDoctor.bind(null, slug)}>
-            <input type="hidden" name="id" value={doc.id} /><input type="hidden" name="from" value="detail" />
+            <input type="hidden" name="id" value={doc.id} /><input type="hidden" name="from" value="detail" /><input type="hidden" name="expected_version" value={doc.version} />
             <div className="row">
               <label className="lbl">Territory<input className="fld" name="territory" required maxLength={80} defaultValue={doc.territory ?? ''} /></label>
               <label className="lbl">HQ / City

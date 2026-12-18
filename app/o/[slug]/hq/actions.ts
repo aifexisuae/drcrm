@@ -1,5 +1,6 @@
 'use server'
 import { z } from 'zod'
+import { expectedVersion, whyNoRows } from '@/lib/master-version'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 import { fields, friendly } from '@/lib/forms'
 
@@ -24,8 +25,10 @@ export async function setHqActive(slug: string, fd: FormData) {
   const { sb, org } = await loadOrg(slug, path)
   const p = Toggle.safeParse(fields(fd))
   if (!p.success) back(path, 'error', 'Invalid input.')
-  const { error, count } = await sb.from('hq_cities').update({ active: p.data.active === 'true' }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  const ev = expectedVersion(fd)
+  const upd = sb.from('hq_cities').update({ active: p.data.active === 'true' }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
+  const { error, count } = await (ev ? upd.eq('version', ev) : upd)
   if (error) back(path, 'error', friendly(error.message))
-  if (!count) back(path, 'error', 'Not permitted or not found.')
+  if (!count) back(path, 'error', await whyNoRows(sb, 'hq_cities', { id: p.data.id, org_id: org.id }, ev))
   back(path, 'ok', p.data.active === 'true' ? 'HQ / City switched on.' : 'HQ / City switched off.')
 }
