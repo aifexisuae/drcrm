@@ -8,9 +8,10 @@ const existing: ExistingDoctor[] = [
   { id: 'id-1', code: 'A03234', name: 'Dr Jasavaroyan', territory: 'Indiranagar', hq: 'BENGALURU' },
   { id: 'id-2', code: 'DR-0001', name: 'Dr Old', territory: 'KR Puram', hq: 'BENGALURU' },
 ]
+const terrByKey = new Map([['indiranagar', 'Indiranagar'], ['kr puram', 'KR Puram'], ['zone 1', 'Zone 1'], ['zone 2', 'Zone 2'], ['jayanagar', 'Jayanagar']])
 const hqByKey = new Map([['bengaluru', 'BENGALURU'], ['pune', 'Pune']])
 const row = (n: number, v: Partial<Record<string, string>>) => ({ row: n, v: { code: '', name: 'Dr X', specialty: '', territory: 'Zone 1', hq: 'Bengaluru', scheme: '', country: '', mr_name: '', cleared_till: '', mr_email: '', asm_email: '', ...v } as Record<string, string> })
-const plan = (rows: ReturnType<typeof row>[]) => planDoctors({ rows, existing, hqByKey, userByEmail: new Map([['mr@x.com', 'u1']]), orgId: 'org', orgCountry: 'IN' })
+const plan = (rows: ReturnType<typeof row>[]) => planDoctors({ rows, existing, terrByKey, hqByKey, userByEmail: new Map([['mr@x.com', 'u1']]), orgId: 'org', orgCountry: 'IN' })
 
 describe('doctors upload: update or create', () => {
   it('a code that exists updates that doctor, with the HQ in the list\'s spelling', () => {
@@ -63,5 +64,15 @@ describe('doctor codes are a running number', () => {
     // case-insensitive, and an empty list starts at 1
     expect(runningCodes('DR', ['dr-0007'], 0, 1)).toEqual(['DR-0008']); expect(runningCodes('DR', [], 0, 1)).toEqual(['DR-0001'])
     expect(readFileSync('app/o/[slug]/doctors/actions.ts', 'utf8')).toContain("runningCodes('DR'")
+  })
+})
+
+describe('doctor import checks Territory against the list', () => {
+  it('rejects a territory that is not in the list and stores the list spelling otherwise', () => {
+    const bad = plan([row(2, { territory: 'Nowhere' })])
+    expect(bad.errors[0].message).toMatch(/not in the Territories list/)
+    const ok = plan([row(3, { territory: 'zone 2' })])
+    expect(ok.errors).toEqual([])
+    expect(ok.creates[0].rec.territory).toBe('Zone 2')
   })
 })

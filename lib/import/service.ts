@@ -85,15 +85,33 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     else created = good.length
   }
 
+  if (kind === 'territories') {
+    const existing = await all<{ name: string }>((a, b) => sb.from('territories').select('name').eq('org_id', org.id).order('id').range(a, b))
+    const taken = new Set(existing.map(h => h.name.trim().toLowerCase()))
+    const good: { row: number; rec: Record<string, unknown> }[] = []
+    for (const { row, v } of parsed.rows) {
+      const name = v.name.replace(/\s+/g, ' ').trim()
+      if (name.length > 80) { skip(row, 'The Territory name is longer than 80 characters.'); continue }
+      const k = name.toLowerCase()
+      if (taken.has(k)) { skip(row, `${name} is already in the list.`); continue }
+      taken.add(k)
+      good.push({ row, rec: { org_id: org.id, name } })
+    }
+    if (!dry) { const made = await insertChunks(good.map(g => g.rec), 'territories', ctx, i => good[i].row, errors); created = made.length }
+    else created = good.length
+  }
+
   if (kind === 'doctors') {
     // HQ / City must be one of the names in the HQ / Cities list (any capitals; the list's own spelling is stored).
     const hqList = await all<{ name: string }>((a, b) => sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
     const hqByKey = new Map(hqList.map(h => [h.name.replace(/\s+/g, ' ').trim().toLowerCase(), h.name]))
+    const terrList = await all<{ name: string }>((a, b) => sb.from('territories').select('name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
+    const terrByKey = new Map(terrList.map(t => [t.name.replace(/\s+/g, ' ').trim().toLowerCase(), t.name]))
     const existing = await all<ExistingDoctor>((a, b) => sb.from('doctors').select('id,code,name,territory,hq').eq('org_id', org.id).order('id').range(a, b))
     const { data: mem } = await sb.from('memberships').select('user_id,profile:profiles!memberships_user_id_fkey(email)').eq('org_id', org.id).in('status', ['active', 'invited'])
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const userByEmail = new Map((mem ?? []).map(m => [String((m as any).profile?.email ?? '').toLowerCase(), m.user_id as string]))
-    const plan = planDoctors({ rows: parsed.rows, existing, hqByKey, userByEmail, orgId: org.id, orgCountry: org.country })
+    const plan = planDoctors({ rows: parsed.rows, existing, hqByKey, terrByKey, userByEmail, orgId: org.id, orgCountry: org.country })
     errors.push(...plan.errors)
     if (dry) { created = plan.creates.length; updated = plan.updates.length }
     else {

@@ -29,6 +29,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
   // Row-level security already limits an ASM or MR to their own doctors, so an unassigned doctor is simply not found.
   const { data: doc } = await sb.from('doctors').select('id,code,name,specialty,territory,hq,scheme,country,mr_user_id,asm_user_id,active,cleared_till,settlement_cycle,version,updated_at').eq('id', id).eq('org_id', org.id).maybeSingle()
   if (!doc) notFound()
+  const { data: terrRows } = can(ctx, 'doctors.manage') ? await sb.from('territories').select('name').eq('org_id', org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
   const { data: hqRows } = can(ctx, 'doctors.manage') ? await sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
 
   const [commits, maps, phs, advs, sets, team] = await Promise.all([
@@ -94,7 +95,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           <form className="card" action={updateDoctor.bind(null, slug)}>
             <input type="hidden" name="id" value={doc.id} /><input type="hidden" name="from" value="detail" /><input type="hidden" name="expected_version" value={doc.version} />
             <div className="row">
-              <label className="lbl">Territory<input className="fld" name="territory" required maxLength={80} defaultValue={doc.territory ?? ''} /></label>
+              <label className="lbl">Territory<select className="fld" name="territory" required defaultValue={doc.territory ?? ''}>{doc.territory && !terrRows?.some(t => t.name === doc.territory) && <option value={doc.territory}>{doc.territory}</option>}{!doc.territory && <option value="" disabled>Select Territory</option>}{terrRows?.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select></label>
               <label className="lbl">HQ / City
                 <select className="fld" name="hq" required defaultValue={doc.hq && hqRows?.some(h => h.name === doc.hq) ? doc.hq : ''}><option value="" disabled>{hqRows?.length ? 'Select HQ / City' : 'No HQ / City yet'}</option>{hqRows?.map(h => <option key={h.name} value={h.name}>{h.name}</option>)}</select>
                 {!hqRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</small>}

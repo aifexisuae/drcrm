@@ -1,7 +1,7 @@
 // Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
 import { normalizeName } from '../forms'
 
-export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs'
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories'
 export const MAX_IMPORT_ROWS = 5000
 
 type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
@@ -23,6 +23,9 @@ export const SPECS: Record<Kind, Spec> = {
   ] },
   hqs: { columns: [
     { key: 'name', label: 'HQ / City', required: true, synonyms: ['hq/city', 'hq / city', 'hq', 'hq city', 'city', 'name', 'headquarters', 'headquarter'], example: 'Bengaluru' },
+  ] },
+  territories: { columns: [
+    { key: 'name', label: 'Territory', required: true, synonyms: ['territory', 'territories', 'area', 'name'], example: 'Indiranagar' },
   ] },
   pharmacies: { columns: [
     { key: 'code', label: 'Code', synonyms: ['code', 'chemist code', 'pharmacy code'], example: 'PH-0001' },

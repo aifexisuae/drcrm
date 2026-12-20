@@ -25,6 +25,14 @@ async function pickHq(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId: stri
   return (data ?? []).find(h => h.name.replace(/\s+/g, ' ').trim().toLowerCase() === key)?.name ?? null
 }
 
+/** The Territory must be one of the active names in the Territories list; the list's own spelling is stored. */
+async function pickTerritory(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId: string, typed: string, current?: string | null): Promise<string | null> {
+  const { data } = await sb.from('territories').select('name').eq('org_id', orgId).eq('active', true).limit(5000)
+  const key = typed.replace(/\s+/g, ' ').trim().toLowerCase()
+  if (current && current.replace(/\s+/g, ' ').trim().toLowerCase() === key) return current   // unchanged value on an existing doctor is kept
+  return (data ?? []).find(t => t.name.replace(/\s+/g, ' ').trim().toLowerCase() === key)?.name ?? null
+}
+
 export async function createDoctor(slug: string, fd: FormData) {
   const path = `/o/${slug}/doctors`
   const { sb, org } = await loadOrg(slug, path)
@@ -33,6 +41,8 @@ export async function createDoctor(slug: string, fd: FormData) {
   try { await assertPerm(sb, org.id, 'doctors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   const hq = await pickHq(sb, org.id, p.data.hq)
   if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
+  const territory = await pickTerritory(sb, org.id, p.data.territory)
+  if (!territory) back(path, 'error', 'Choose the Territory from the list. If it is not there, add it under Territories first.')
   let code = p.data.code
   if (!code) {
     // Running number: one past the highest DR- number, or the number of doctors, whichever is higher (same rule as the bulk import).
@@ -42,7 +52,7 @@ export async function createDoctor(slug: string, fd: FormData) {
   }
   const { data: created, error } = await sb.from('doctors').insert({
     org_id: org.id, code, name: p.data.name, specialty: p.data.specialty ?? null, country: org.country,
-    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
   }).select('id').single()
   if (error) back(path, 'error', friendly(error.message, { 'doctors_org_id_code_key': `Code ${code} is already used. Enter a different code.` }))
   // New doctors start at the default percentage; change it on the Commitments page.
@@ -70,9 +80,11 @@ export async function updateDoctor(slug: string, fd: FormData) {
   if (!p.success) back(path, 'error', 'Territory and HQ / City are required.')
   const hq = await pickHq(sb, org.id, p.data.hq)
   if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
+  const territory = await pickTerritory(sb, org.id, p.data.territory, (await sb.from('doctors').select('territory').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()).data?.territory)
+  if (!territory) back(path, 'error', 'Choose the Territory from the list. If it is not there, add it under Territories first.')
   const ev = expectedVersion(fd)
   const upd = sb.from('doctors').update({
-    territory: p.data.territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
     active: p.data.active === 'true', cleared_till: p.data.cleared_till || null,
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
   const { error, count } = await (ev ? upd.eq('version', ev) : upd)

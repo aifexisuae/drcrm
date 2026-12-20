@@ -13,6 +13,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   const ctx = await loadOrg(slug, `/o/${slug}/doctors`)
   requirePerm(ctx, 'doctors.view')
   const manage = can(ctx, 'doctors.manage')
+  const { data: terrRows } = manage ? await ctx.sb.from('territories').select('name').eq('org_id', ctx.org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
   const { data: hqRows } = manage ? await ctx.sb.from('hq_cities').select('name').eq('org_id', ctx.org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
   const sp = await searchParams
   // One page at a time with the search done by the database; the totals are counted, not read row by row.
@@ -67,7 +68,8 @@ export default async function Doctors({ params, searchParams }: { params: Promis
               <label className="lbl">Name<input className="fld" name="name" required minLength={2} /></label>
               <label className="lbl">Code<input className="fld" name="code" placeholder="auto (DR-0001)" /></label>
               <label className="lbl">Specialty<input className="fld" name="specialty" placeholder="optional" /></label>
-              <label className="lbl">Territory<input className="fld" name="territory" required maxLength={80} /></label>
+              <label className="lbl">Territory<select className="fld" name="territory" required defaultValue=""><option value="" disabled>{terrRows?.length ? 'Select Territory' : 'No Territory yet'}</option>{terrRows?.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select>
+                {!terrRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/territories`}>Territories</Link>.</small>}</label>
               <label className="lbl">HQ / City
                 <select className="fld" name="hq" required defaultValue=""><option value="" disabled>{hqRows?.length ? 'Select HQ / City' : 'No HQ / City yet'}</option>{hqRows?.map(h => <option key={h.name} value={h.name}>{h.name}</option>)}</select>
                 {!hqRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</small>}

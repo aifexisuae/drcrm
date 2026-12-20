@@ -7,7 +7,7 @@ export const maxDuration = 300
 export default async function ImportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params
   const ctx = await loadOrg(slug, `/o/${slug}/import`)
-  const allowed = ([can(ctx, 'distributors.manage') && 'distributors', can(ctx, 'doctors.manage') && 'hqs', can(ctx, 'doctors.manage') && 'doctors', can(ctx, 'pharmacies.manage') && 'pharmacies', can(ctx, 'pharmacies.manage') && 'chemistcodes', can(ctx, 'pharmacies.manage') && 'mappings', can(ctx, 'products.manage') && 'products'].filter(Boolean)) as ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs')[]
+  const allowed = ([can(ctx, 'distributors.manage') && 'distributors', can(ctx, 'doctors.manage') && 'hqs', can(ctx, 'doctors.manage') && 'territories', can(ctx, 'doctors.manage') && 'doctors', can(ctx, 'pharmacies.manage') && 'pharmacies', can(ctx, 'pharmacies.manage') && 'chemistcodes', can(ctx, 'pharmacies.manage') && 'mappings', can(ctx, 'products.manage') && 'products'].filter(Boolean)) as ('doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories')[]
   const canUndo = can(ctx, 'doctors.manage')
   const { data: batches } = canUndo
     ? await ctx.sb.from('import_batches').select('id,kind,file_name,created_ids,created_at,undone_at').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(10)
@@ -22,6 +22,7 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
             <h2>Templates</h2>
             <p>
               {allowed.includes('distributors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=distributors`}>Distributors template</a>{' '}</>}
+              {allowed.includes('territories') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=territories`}>Territories template</a>{' '}</>}
               {allowed.includes('hqs') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=hqs`}>HQ / Cities template</a>{' '}</>}
               {allowed.includes('doctors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=doctors`}>Doctors template</a>{' '}</>}
               {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=pharmacies`}>Chemists template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=chemistcodes`}>Chemist codes template</a>{' '}<a className="btn sm" href={`/o/${slug}/import/template?kind=mappings`}>Mappings template</a></>}
