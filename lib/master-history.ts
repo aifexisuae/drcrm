@@ -32,6 +32,13 @@ export function userIdsIn(entries: HistoryEntry[]): string[] {
   return [...ids]
 }
 
+/** MR ids named in the MR-link entries of a doctor or product, so their names can be shown. */
+export function mrIdsIn(entries: HistoryEntry[]): string[] {
+  const ids = new Set<string>()
+  for (const e of entries) if (e.entity === 'product_mrs' || e.entity === 'doctor_mrs') { const t = obj(obj(e.details).row).mr_id; if (typeof t === 'string') ids.add(t) }
+  return [...ids]
+}
+
 /** Territory ids named in an MR's territory entries, so their names can be shown. */
 export function territoryIdsIn(entries: HistoryEntry[]): string[] {
   const ids = new Set<string>()
@@ -47,6 +54,13 @@ export function historyRows(entries: HistoryEntry[], nameOf: (id: string) => str
     const base = { entryId: e.id, at: e.created_at, who }
     const push = (field: string, from: string, to: string, version: string) =>
       out.push({ ...base, key: `${e.id}-${out.length}`, first: !out.some(r => r.entryId === e.id), field, from, to, version })
+    if (e.entity === 'product_mrs' || e.entity === 'doctor_mrs') {
+      const r = obj(d.row)
+      const who2 = (typeof r.mr_id === 'string' && nameOf(r.mr_id)) || 'An MR'
+      if (e.action === 'insert') push('MR linked', '—', `${who2} from ${String(r.valid_from ?? '—')}`, '—')
+      else if (e.action === 'update' && obj(obj(d.changed).valid_to).new !== undefined) push('MR link ended', '—', `${who2} to ${String(obj(obj(d.changed).valid_to).new ?? '—')}`, '—')
+      continue
+    }
     if (e.entity === 'mr_territories') {
       const r = obj(d.row)
       const tname = (typeof r.territory_id === 'string' && nameOf(r.territory_id)) || 'A territory'

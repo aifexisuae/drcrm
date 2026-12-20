@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { ChangeHistory } from '@/components/ChangeHistory'
+import { MrLinks } from '@/components/MrLinks'
 import { VersionNote } from '@/components/VersionNote'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
@@ -69,6 +70,7 @@ export default async function ProductDetail({ params, searchParams }: { params: 
           <Submit className="btn">{p.active ? 'Deactivate product' : 'Activate product'}</Submit>
         </form>
       )}
+      <MrLinks sb={ctx.sb} orgId={ctx.org.id} slug={slug} kind="product" ownerId={p.id} manage={manage} />
       <ChangeHistory sb={ctx.sb} orgId={ctx.org.id} entity="products" id={p.id} />
     </main>
   )

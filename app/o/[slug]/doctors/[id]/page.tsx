@@ -1,5 +1,6 @@
 import { pageAllWaves } from '@/lib/parallel'
 import { ChangeHistory } from '@/components/ChangeHistory'
+import { MrLinks } from '@/components/MrLinks'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
@@ -213,6 +214,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           )}
         </div>
       )}
+      <MrLinks sb={ctx.sb} orgId={ctx.org.id} slug={slug} kind="doctor" ownerId={doc.id} manage={can(ctx, 'doctors.manage')} />
       <ChangeHistory sb={ctx.sb} orgId={ctx.org.id} entity="doctors" id={doc.id} />
     </main>
   )

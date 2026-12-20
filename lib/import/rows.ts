@@ -1,7 +1,7 @@
 // Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
 import { normalizeName } from '../forms'
 
-export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories' | 'mrs'
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories' | 'mrs' | 'productmrs' | 'doctormrs'
 export const MAX_IMPORT_ROWS = 5000
 
 type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
@@ -33,6 +33,18 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'territories', label: 'Territories (separate with ;)', synonyms: ['territories', 'territory', 'areas'], example: 'Indiranagar; Jayanagar' },
     { key: 'joined_on', label: 'Joining date', synonyms: ['joining date', 'joined', 'joined on', 'date of joining'], example: '2026-01-01' },
     { key: 'left_on', label: 'Leaving date', synonyms: ['leaving date', 'left', 'left on', 'date of leaving'], example: '' },
+  ] },
+  productmrs: { columns: [
+    { key: 'product_code', label: 'Product code', required: true, synonyms: ['product code', 'product', 'sku', 'item code'], example: 'PR-0001' },
+    { key: 'mr_code', label: 'MR code', required: true, synonyms: ['mr code', 'mr', 'representative'], example: 'MR-0001' },
+    { key: 'valid_from', label: 'Valid from', required: true, synonyms: ['valid from', 'from', 'start date', 'start'], example: '2026-04-01' },
+    { key: 'valid_to', label: 'Valid to (blank = no end)', synonyms: ['valid to', 'to', 'end date', 'end'], example: '' },
+  ] },
+  doctormrs: { columns: [
+    { key: 'doctor_code', label: 'Doctor code', required: true, synonyms: ['doctor code', 'dr code', 'doctor'], example: 'DR-0001' },
+    { key: 'mr_code', label: 'MR code', required: true, synonyms: ['mr code', 'mr', 'representative'], example: 'MR-0001' },
+    { key: 'valid_from', label: 'Valid from', required: true, synonyms: ['valid from', 'from', 'start date', 'start'], example: '2026-04-01' },
+    { key: 'valid_to', label: 'Valid to (blank = no end)', synonyms: ['valid to', 'to', 'end date', 'end'], example: '' },
   ] },
   pharmacies: { columns: [
     { key: 'code', label: 'Code', synonyms: ['code', 'chemist code', 'pharmacy code'], example: 'PH-0001' },

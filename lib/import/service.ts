@@ -101,6 +101,40 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     else created = good.length
   }
 
+  if (kind === 'productmrs' || kind === 'doctormrs') {
+    // One row = one link. Codes must exist; a link already there is skipped; a clash (a second MR for the same doctor and product in the same period) is refused by the database and reported against its row, and the rest of the file still loads.
+    const isProduct = kind === 'productmrs'
+    const table = isProduct ? 'product_mrs' : 'doctor_mrs'
+    const ownerTable = isProduct ? 'products' : 'doctors'
+    const ownCol = isProduct ? 'product_id' : 'doctor_id'
+    const owners = await all<{ id: string; code: string }>((a, b) => sb.from(ownerTable).select('id,code').eq('org_id', org.id).order('id').range(a, b))
+    const mrList = await all<{ id: string; code: string }>((a, b) => sb.from('mrs').select('id,code').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
+    const ownerBy = new Map(owners.map(o => [o.code.toLowerCase(), o.id]))
+    const mrBy = new Map(mrList.map(m => [m.code.toLowerCase(), m.id]))
+    const have = new Set((await all<{ k: string }>((a, b) => sb.from(table).select(`k:id,${ownCol},mr_id,valid_from`).eq('org_id', org.id).order('id').range(a, b) as never)).map(x => { const r = x as unknown as Record<string, string>; return `${r[ownCol]}|${r.mr_id}|${r.valid_from}` }))
+    const good: { row: number; rec: Record<string, unknown> }[] = []
+    for (const { row, v } of parsed.rows) {
+      const ownerId = ownerBy.get((isProduct ? v.product_code : v.doctor_code).trim().toLowerCase())
+      if (!ownerId) { skip(row, `${isProduct ? 'Product' : 'Doctor'} code “${isProduct ? v.product_code : v.doctor_code}” was not found.`); continue }
+      const mrId = mrBy.get(v.mr_code.trim().toLowerCase())
+      if (!mrId) { skip(row, `MR code “${v.mr_code}” was not found, or the MR is inactive.`); continue }
+      const from = parseDay(v.valid_from), to = v.valid_to ? parseDay(v.valid_to) : null
+      if (!from) { skip(row, `Valid from “${v.valid_from}” is not a date. Use 2026-04-01 or 01/04/2026.`); continue }
+      if (v.valid_to && !to) { skip(row, `Valid to “${v.valid_to}” is not a date.`); continue }
+      if (to && to < from) { skip(row, 'Valid to is before valid from.'); continue }
+      const k = `${ownerId}|${mrId}|${from}`
+      if (have.has(k)) { skip(row, 'This link already exists.'); continue }
+      have.add(k)
+      good.push({ row, rec: { org_id: org.id, [ownCol]: ownerId, mr_id: mrId, valid_from: from, valid_to: to } })
+    }
+    if (dry) created = good.length
+    else for (const g of good) {
+      const { error } = await sb.from(table).insert(g.rec)
+      if (error) skip(g.row, error.message.includes('row-level') ? 'Not permitted.' : error.message)
+      else created += 1
+    }
+  }
+
   if (kind === 'mrs') {
     // New MR (blank code) or update (code found). Territories must be in the Territories list; each is added from the joining date (or today) unless the MR already has it.
     const terrList = await all<{ id: string; name: string }>((a, b) => sb.from('territories').select('id,name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
