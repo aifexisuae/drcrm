@@ -5,6 +5,7 @@ import { loadOrg, requirePerm, type OrgCtx } from '@/lib/auth'
 import { chemistName, day, money } from '@/lib/format'
 import { CATEGORIES, catOf, salesTotals, type Category } from '@/lib/sales'
 import { SalesTiles } from '@/components/SalesTiles'
+import { MrSplit } from '@/components/MrSplit'
 
 export const maxDuration = 60
 const PAGE = 50
@@ -55,6 +56,7 @@ export default async function SalesLedger({ params, searchParams }: { params: Pr
       {f.file && <p className="sub">Showing one statement only. <Link href={linkOf(f, { file: '' })}>Show all statements</Link></p>}
 
       <Suspense key={`s-${f.month}-${f.dist}-${f.file}-${f.cat}`} fallback={<SummarySkeleton />}><Summary ctx={ctx} f={f} /></Suspense>
+      <Suspense key={`m-${f.month}-${f.dist}`} fallback={null}><MrSplit sb={ctx.sb} orgId={ctx.org.id} slug={slug} cur={f.cur} from={f.from} to={f.to} dist={f.dist || null} /></Suspense>
       <Suspense key={`t-${f.month}-${f.dist}-${f.file}-${f.cat}-${f.q}-${f.page}`} fallback={<div className="card"><div className="skel" style={{ height: 320 }} /></div>}><Table ctx={ctx} f={f} dists={dists ?? []} /></Suspense>
     </main>
   )
