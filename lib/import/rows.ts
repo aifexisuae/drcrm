@@ -1,7 +1,7 @@
 // Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
 import { normalizeName } from '../forms'
 
-export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories'
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories' | 'mrs'
 export const MAX_IMPORT_ROWS = 5000
 
 type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
@@ -26,6 +26,13 @@ export const SPECS: Record<Kind, Spec> = {
   ] },
   territories: { columns: [
     { key: 'name', label: 'Territory', required: true, synonyms: ['territory', 'territories', 'area', 'name'], example: 'Indiranagar' },
+  ] },
+  mrs: { columns: [
+    { key: 'code', label: 'MR code (blank = new MR; filled = update)', synonyms: ['mr code', 'code'], example: '' },
+    { key: 'name', label: 'MR name', required: true, synonyms: ['mr name', 'name', 'medical representative', 'representative'], example: 'Ravi Kumar' },
+    { key: 'territories', label: 'Territories (separate with ;)', synonyms: ['territories', 'territory', 'areas'], example: 'Indiranagar; Jayanagar' },
+    { key: 'joined_on', label: 'Joining date', synonyms: ['joining date', 'joined', 'joined on', 'date of joining'], example: '2026-01-01' },
+    { key: 'left_on', label: 'Leaving date', synonyms: ['leaving date', 'left', 'left on', 'date of leaving'], example: '' },
   ] },
   pharmacies: { columns: [
     { key: 'code', label: 'Code', synonyms: ['code', 'chemist code', 'pharmacy code'], example: 'PH-0001' },

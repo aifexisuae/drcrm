@@ -101,6 +101,63 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     else created = good.length
   }
 
+  if (kind === 'mrs') {
+    // New MR (blank code) or update (code found). Territories must be in the Territories list; each is added from the joining date (or today) unless the MR already has it.
+    const terrList = await all<{ id: string; name: string }>((a, b) => sb.from('territories').select('id,name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
+    const terrByKey = new Map(terrList.map(t => [t.name.replace(/\s+/g, ' ').trim().toLowerCase(), t.id]))
+    const existing = await all<{ id: string; code: string }>((a, b) => sb.from('mrs').select('id,code').eq('org_id', org.id).order('id').range(a, b))
+    const byCode = new Map(existing.map(m => [m.code.toLowerCase(), m.id]))
+    const links = await all<{ mr_id: string; territory_id: string }>((a, b) => sb.from('mr_territories').select('mr_id,territory_id,valid_to').eq('org_id', org.id).is('valid_to', null).order('id').range(a, b))
+    const have = new Set(links.map(l => `${l.mr_id}|${l.territory_id}`))
+    const taken = new Set(existing.map(m => m.code.toLowerCase()))
+    const todayStr = new Date().toISOString().slice(0, 10)
+    type G = { row: number; id?: string; code: string; name: string; joined: string | null; left: string | null; terr: string[] }
+    const good: G[] = []
+    const seen = new Set<string>()
+    for (const { row, v } of parsed.rows) {
+      const joined = v.joined_on ? parseDay(v.joined_on) : null
+      const left = v.left_on ? parseDay(v.left_on) : null
+      if (v.joined_on && !joined) { skip(row, `Joining date “${v.joined_on}” is not a date. Use 2026-01-31 or 31/01/2026.`); continue }
+      if (v.left_on && !left) { skip(row, `Leaving date “${v.left_on}” is not a date. Use 2026-01-31 or 31/01/2026.`); continue }
+      if (joined && left && left < joined) { skip(row, 'The leaving date is before the joining date.'); continue }
+      const names = (v.territories ?? '').split(/[;|]/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean)
+      const ids: string[] = []
+      let ok = true
+      for (const n of names) { const id = terrByKey.get(n.toLowerCase()); if (!id) { skip(row, `Territory “${n}” is not in the Territories list. Fix the spelling, or add it to the list first.`); ok = false; break } ids.push(id) }
+      if (!ok) continue
+      const code = (v.code ?? '').trim()
+      if (code && seen.has(code.toLowerCase())) { skip(row, `The code ${code} appears twice in the file.`); continue }
+      if (code) seen.add(code.toLowerCase())
+      good.push({ row, id: code ? byCode.get(code.toLowerCase()) : undefined, code, name: v.name, joined, left, terr: ids })
+    }
+    const fresh = good.filter(g => !g.id)
+    const nums = [...taken].map(c => Number(/^mr-(\d+)$/.exec(c)?.[1] ?? 0))
+    let next = Math.max(0, ...nums)
+    for (const g of fresh) { if (!g.code) { next += 1; g.code = `MR-${String(next).padStart(4, '0')}` } }
+    created = fresh.length; updated = good.length - fresh.length
+    if (!dry) {
+      created = 0; updated = 0
+      for (const g of good) {
+        let id = g.id
+        if (id) {
+          const { error } = await sb.from('mrs').update({ name: g.name, ...(g.joined ? { joined_on: g.joined } : {}), ...(g.left ? { left_on: g.left } : {}) }).eq('id', id).eq('org_id', org.id)
+          if (error) { skip(g.row, error.message); continue }
+          updated += 1
+        } else {
+          const { data, error } = await sb.from('mrs').insert({ org_id: org.id, code: g.code, name: g.name, joined_on: g.joined, left_on: g.left, active: !g.left }).select('id').single()
+          if (error || !data) { skip(g.row, error?.message.includes('mrs_org_code') ? `The code ${g.code} is already used by another MR.` : (error?.message ?? 'Could not add.')); continue }
+          id = data.id as string; created += 1
+        }
+        const add = g.terr.filter(t => !have.has(`${id}|${t}`))
+        if (add.length) {
+          const { error } = await sb.from('mr_territories').insert(add.map(t => ({ org_id: org.id, mr_id: id, territory_id: t, valid_from: g.joined ?? todayStr })))
+          if (error) skip(g.row, `The MR was saved but its territories were not: ${error.message}`)
+          else add.forEach(t => have.add(`${id}|${t}`))
+        }
+      }
+    }
+  }
+
   if (kind === 'doctors') {
     // HQ / City must be one of the names in the HQ / Cities list (any capitals; the list's own spelling is stored).
     const hqList = await all<{ name: string }>((a, b) => sb.from('hq_cities').select('name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))

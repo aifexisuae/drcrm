@@ -32,6 +32,13 @@ export function userIdsIn(entries: HistoryEntry[]): string[] {
   return [...ids]
 }
 
+/** Territory ids named in an MR's territory entries, so their names can be shown. */
+export function territoryIdsIn(entries: HistoryEntry[]): string[] {
+  const ids = new Set<string>()
+  for (const e of entries) if (e.entity === 'mr_territories') { const t = obj(obj(e.details).row).territory_id; if (typeof t === 'string') ids.add(t) }
+  return [...ids]
+}
+
 export function historyRows(entries: HistoryEntry[], nameOf: (id: string) => string | null = () => null): HistoryRow[] {
   const out: HistoryRow[] = []
   for (const e of entries) {
@@ -40,6 +47,16 @@ export function historyRows(entries: HistoryEntry[], nameOf: (id: string) => str
     const base = { entryId: e.id, at: e.created_at, who }
     const push = (field: string, from: string, to: string, version: string) =>
       out.push({ ...base, key: `${e.id}-${out.length}`, first: !out.some(r => r.entryId === e.id), field, from, to, version })
+    if (e.entity === 'mr_territories') {
+      const r = obj(d.row)
+      const tname = (typeof r.territory_id === 'string' && nameOf(r.territory_id)) || 'A territory'
+      if (e.action === 'insert') push('Territory added', '—', `${tname} from ${String(r.valid_from ?? '—')}`, '—')
+      else if (e.action === 'update') {
+        const ch = obj(d.changed)
+        if (obj(ch.valid_to).new !== undefined) push('Territory ended', '—', `${String(obj(ch.valid_to).new ?? '—')}`, '—')
+      }
+      continue
+    }
     if (e.entity === 'product_prices') {
       const r = obj(d.row)
       if (e.action === 'insert') push('New price', '—', `NRV ${r.nrv ?? '—'} · PTR ${r.ptr ?? '—'} from ${r.valid_from === '2000-01-01' ? 'always' : String(r.valid_from ?? '—')}`, '—')

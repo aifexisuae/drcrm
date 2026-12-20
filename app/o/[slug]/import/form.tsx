@@ -3,13 +3,14 @@ import { useActionState, useState, startTransition } from 'react'
 import { importFile } from './actions'
 import type { ImportResult } from '@/lib/import/service'
 
-type K = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories'
-const NAME = { distributors: 'distributors', doctors: 'doctors', pharmacies: 'chemists', mappings: 'doctor–chemist mappings', products: 'products and prices', chemistcodes: 'chemist codes', hqs: 'HQ / Cities (the list doctors choose from)', territories: 'Territories (the list doctors and MRs choose from)' } as const
+type K = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories' | 'mrs'
+const NAME = { distributors: 'distributors', doctors: 'doctors', pharmacies: 'chemists', mappings: 'doctor–chemist mappings', products: 'products and prices', chemistcodes: 'chemist codes', hqs: 'HQ / Cities (the list doctors choose from)', territories: 'Territories (the list doctors and MRs choose from)', mrs: 'MRs and the territories they cover' } as const
 // Tiles in the suggested import order: a short title and a one-line hint each.
 const TILES: { k: K; title: string; hint: string }[] = [
   { k: 'distributors', title: 'Distributors', hint: 'Stockists you settle with' },
   { k: 'hqs', title: 'HQ / Cities', hint: 'List doctors choose from' },
   { k: 'territories', title: 'Territories', hint: 'List doctors and MRs choose from' },
+  { k: 'mrs', title: 'MRs', hint: 'New, or update by code' },
   { k: 'doctors', title: 'Doctors', hint: 'New, or update by code' },
   { k: 'pharmacies', title: 'Chemists', hint: 'Pharmacies and aliases' },
   { k: 'chemistcodes', title: 'Chemist codes', hint: 'Distributor’s own codes' },
