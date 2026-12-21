@@ -3,7 +3,7 @@ import { SPECS, type Kind } from './rows'
 import { normalizeName } from '../forms'
 
 export const KIND_LABEL: Record<Kind, string> = {
-  doctors: 'Doctors', hqs: 'HQ / Cities', territories: 'Territories', mrs: 'MRs', productmrs: 'Product to MR links', doctormrs: 'Doctor to MR links', pharmacies: 'Chemists', distributors: 'Distributors',
+  doctors: 'Doctors', hqs: 'HQ / Cities', territories: 'Territories', mrs: 'MRs', productmrs: 'Product to MR links', doctormrs: 'Doctor to MR links', mrtargets: 'MR targets', pharmacies: 'Chemists', distributors: 'Distributors',
   products: 'Products and prices', chemistcodes: 'Chemist codes', mappings: 'Mappings',
 }
 
@@ -40,6 +40,7 @@ export function kindsInFileName(fileName: string): Kind[] {
   if (/ (doctor|doctors|dr|drs) /.test(n) || /doctor/.test(n)) out.push('doctors')
   if (/ hq /.test(n) || /cities| city /.test(n)) out.push('hqs')
   if (/territor/.test(n)) out.push('territories')
+  if (/target/.test(n) && /mr/.test(n)) out.push('mrtargets')
   if (/product.*mr/.test(n)) out.push('productmrs')
   else if (/doctor.*mr|dr.*mr/.test(n)) out.push('doctormrs')
   else if (/ mrs? /.test(n) || /medical rep/.test(n)) out.push('mrs')

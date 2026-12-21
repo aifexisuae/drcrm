@@ -1,7 +1,7 @@
 // Pure parsing and validation for bulk imports. Database checks (existing codes, emails) happen in the server layer.
 import { normalizeName } from '../forms'
 
-export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories' | 'mrs' | 'productmrs' | 'doctormrs'
+export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories' | 'mrs' | 'productmrs' | 'doctormrs' | 'mrtargets'
 export const MAX_IMPORT_ROWS = 5000
 
 type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
@@ -45,6 +45,13 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'mr_code', label: 'MR code', required: true, synonyms: ['mr code', 'mr', 'representative'], example: 'MR-0001' },
     { key: 'valid_from', label: 'Valid from', required: true, synonyms: ['valid from', 'from', 'start date', 'start'], example: '2026-04-01' },
     { key: 'valid_to', label: 'Valid to (blank = no end)', synonyms: ['valid to', 'to', 'end date', 'end'], example: '' },
+  ] },
+  mrtargets: { columns: [
+    { key: 'mr_code', label: 'MR code', required: true, synonyms: ['mr code', 'mr', 'representative'], example: 'MR-0001' },
+    { key: 'product_code', label: 'Product code', required: true, synonyms: ['product code', 'product', 'sku', 'item code'], example: 'PR-0001' },
+    { key: 'month', label: 'Month (2026-04)', required: true, synonyms: ['month', 'period', 'target month'], example: '2026-04' },
+    { key: 'target_value', label: 'Target value (blank if none)', synonyms: ['target value', 'value target', 'target amount', 'value'], example: '250000' },
+    { key: 'target_qty', label: 'Target quantity (blank if none)', synonyms: ['target quantity', 'target qty', 'quantity target', 'qty', 'quantity'], example: '500' },
   ] },
   pharmacies: { columns: [
     { key: 'code', label: 'Code', synonyms: ['code', 'chemist code', 'pharmacy code'], example: 'PH-0001' },

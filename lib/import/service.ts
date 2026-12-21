@@ -135,6 +135,33 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     }
   }
 
+  if (kind === 'mrtargets') {
+    // One row = one target for an MR, a product and a month. A row for a month that already has a target changes it.
+    const mrList = await all<{ id: string; code: string }>((a, b) => sb.from('mrs').select('id,code').eq('org_id', org.id).order('id').range(a, b))
+    const prods = await all<{ id: string; code: string }>((a, b) => sb.from('products').select('id,code').eq('org_id', org.id).order('id').range(a, b))
+    const mrBy = new Map(mrList.map(m => [m.code.toLowerCase(), m.id])), prBy = new Map(prods.map(p => [p.code.toLowerCase(), p.id]))
+    const have = new Map((await all<{ id: string; mr_id: string; product_id: string; month: string }>((a, b) => sb.from('mr_targets').select('id,mr_id,product_id,month').eq('org_id', org.id).order('id').range(a, b))).map(t => [`${t.mr_id}|${t.product_id}|${String(t.month).slice(0, 7)}`, t.id]))
+    const num = (s: string) => { const t = (s ?? '').replace(/,/g, '').trim(); if (!t) return null; const n = Number(t); return Number.isFinite(n) && n >= 0 ? n : NaN }
+    const seen = new Set<string>()
+    for (const { row, v } of parsed.rows) {
+      const mrId = mrBy.get(v.mr_code.trim().toLowerCase()); if (!mrId) { skip(row, `MR code “${v.mr_code}” was not found.`); continue }
+      const prId = prBy.get(v.product_code.trim().toLowerCase()); if (!prId) { skip(row, `Product code “${v.product_code}” was not found.`); continue }
+      const m = /^(\d{4})[-/](\d{1,2})$/.exec(v.month.trim()); const mo = m ? `${m[1]}-${m[2].padStart(2, '0')}` : ''
+      if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) { skip(row, `Month “${v.month}” is not a month. Use 2026-04.`); continue }
+      const tv = num(v.target_value), tq = num(v.target_qty)
+      if (Number.isNaN(tv) || Number.isNaN(tq)) { skip(row, 'Target value and quantity must be numbers, zero or more.'); continue }
+      if (tv == null && tq == null) { skip(row, 'Give a target value, a target quantity, or both.'); continue }
+      const key = `${mrId}|${prId}|${mo}`
+      if (seen.has(key)) { skip(row, 'This MR, product and month appear twice in the file.'); continue }
+      seen.add(key)
+      if (dry) { created += 1; continue }
+      const id = have.get(key)
+      const { error } = id ? await sb.from('mr_targets').update({ target_value: tv, target_qty: tq }).eq('id', id).eq('org_id', org.id) : await sb.from('mr_targets').insert({ org_id: org.id, mr_id: mrId, product_id: prId, month: `${mo}-01`, target_value: tv, target_qty: tq })
+      if (error) skip(row, error.message.includes('row-level') ? 'Not permitted.' : error.message)
+      else created += 1
+    }
+  }
+
   if (kind === 'mrs') {
     // New MR (blank code) or update (code found). Territories must be in the Territories list; each is added from the joining date (or today) unless the MR already has it.
     const terrList = await all<{ id: string; name: string }>((a, b) => sb.from('territories').select('id,name').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
