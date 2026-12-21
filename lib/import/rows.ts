@@ -49,7 +49,7 @@ export const SPECS: Record<Kind, Spec> = {
   mrtargets: { columns: [
     { key: 'mr_code', label: 'MR code', required: true, synonyms: ['mr code', 'mr', 'representative'], example: 'MR-0001' },
     { key: 'product_code', label: 'Product code', required: true, synonyms: ['product code', 'product', 'sku', 'item code'], example: 'PR-0001' },
-    { key: 'month', label: 'Month (2026-04)', required: true, synonyms: ['month', 'period', 'target month'], example: '2026-04' },
+    { key: 'month', label: 'Month', required: true, synonyms: ['month', 'period', 'target month'], example: '2026-04' },
     { key: 'target_value', label: 'Target value (blank if none)', synonyms: ['target value', 'value target', 'target amount', 'value'], example: '250000' },
     { key: 'target_qty', label: 'Target quantity (blank if none)', synonyms: ['target quantity', 'target qty', 'quantity target', 'qty', 'quantity'], example: '500' },
   ] },

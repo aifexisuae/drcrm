@@ -7,6 +7,7 @@ import { normalizeName } from '@/lib/forms'
 import { readTable, kindOf } from '@/lib/statements/read'
 import { parseTable, parseDay, parseClearedTill, nextCodes, type Kind, type RowErr } from './rows'
 import { planDoctors, type ExistingDoctor } from './doctors-plan'
+import { chemistPatch, linkEndChange, type ChemistNow } from './update-plan'
 import { checkFileMatchesKind, sampleRows } from './guard'
 import { normCode } from '@/lib/statements/match'
 import { parseNumber } from '@/lib/statements/parse'
@@ -111,8 +112,9 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     const mrList = await all<{ id: string; code: string }>((a, b) => sb.from('mrs').select('id,code').eq('org_id', org.id).eq('active', true).order('id').range(a, b))
     const ownerBy = new Map(owners.map(o => [o.code.toLowerCase(), o.id]))
     const mrBy = new Map(mrList.map(m => [m.code.toLowerCase(), m.id]))
-    const have = new Set((await all<{ k: string }>((a, b) => sb.from(table).select(`k:id,${ownCol},mr_id,valid_from`).eq('org_id', org.id).order('id').range(a, b) as never)).map(x => { const r = x as unknown as Record<string, string>; return `${r[ownCol]}|${r.mr_id}|${r.valid_from}` }))
+    const have = new Map<string, { id: string; valid_to: string | null }>((await all<{ k: string }>((a, b) => sb.from(table).select(`k:id,${ownCol},mr_id,valid_from,valid_to`).eq('org_id', org.id).order('id').range(a, b) as never)).map(x => { const r = x as unknown as Record<string, string | null>; return [`${r[ownCol]}|${r.mr_id}|${r.valid_from}`, { id: String(r.k), valid_to: r.valid_to }] as [string, { id: string; valid_to: string | null }] }))
     const good: { row: number; rec: Record<string, unknown> }[] = []
+    const ends: { row: number; id: string; valid_to: string }[] = []
     for (const { row, v } of parsed.rows) {
       const ownerId = ownerBy.get((isProduct ? v.product_code : v.doctor_code).trim().toLowerCase())
       if (!ownerId) { skip(row, `${isProduct ? 'Product' : 'Doctor'} code “${isProduct ? v.product_code : v.doctor_code}” was not found.`); continue }
@@ -123,15 +125,32 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
       if (v.valid_to && !to) { skip(row, `Valid to “${v.valid_to}” is not a date.`); continue }
       if (to && to < from) { skip(row, 'Valid to is before valid from.'); continue }
       const k = `${ownerId}|${mrId}|${from}`
-      if (have.has(k)) { skip(row, 'This link already exists.'); continue }
-      have.add(k)
+      const cur = have.get(k)
+      if (cur) {
+        // The link is already there: a different end date in the file changes it (this is how a link is ended in bulk). A blank end date leaves it alone.
+        const ch = linkEndChange({ id: cur.id, valid_to: cur.valid_to }, to)
+        if (!ch.change) { skip(row, 'This link already exists, no change.'); continue }
+        if (ch.valid_to && ch.valid_to < from) { skip(row, 'Valid to is before valid from.'); continue }
+        cur.valid_to = ch.valid_to
+        ends.push({ row, id: cur.id, valid_to: ch.valid_to as string })
+        continue
+      }
+      have.set(k, { id: '', valid_to: to })
       good.push({ row, rec: { org_id: org.id, [ownCol]: ownerId, mr_id: mrId, valid_from: from, valid_to: to } })
     }
-    if (dry) created = good.length
-    else for (const g of good) {
-      const { error } = await sb.from(table).insert(g.rec)
-      if (error) skip(g.row, error.message.includes('row-level') ? 'Not permitted.' : error.message)
-      else created += 1
+    if (dry) { created = good.length; updated = ends.length }
+    else {
+      for (const e of ends) {
+        const { error, count } = await sb.from(table).update({ valid_to: e.valid_to }, { count: 'exact' }).eq('id', e.id).eq('org_id', org.id)
+        if (error) skip(e.row, error.message.includes('row-level') ? 'Not permitted.' : error.message)
+        else if (!count) skip(e.row, 'Not permitted or not found.')
+        else updated += 1
+      }
+      for (const g of good) {
+        const { error } = await sb.from(table).insert(g.rec)
+        if (error) skip(g.row, error.message.includes('row-level') ? 'Not permitted.' : error.message)
+        else created += 1
+      }
     }
   }
 
@@ -146,8 +165,8 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     for (const { row, v } of parsed.rows) {
       const mrId = mrBy.get(v.mr_code.trim().toLowerCase()); if (!mrId) { skip(row, `MR code “${v.mr_code}” was not found.`); continue }
       const prId = prBy.get(v.product_code.trim().toLowerCase()); if (!prId) { skip(row, `Product code “${v.product_code}” was not found.`); continue }
-      const m = /^(\d{4})[-/](\d{1,2})$/.exec(v.month.trim()); const mo = m ? `${m[1]}-${m[2].padStart(2, '0')}` : ''
-      if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) { skip(row, `Month “${v.month}” is not a month. Use 2026-04.`); continue }
+      const m = /^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$/.exec(v.month.trim()); const mo = m ? `${m[1]}-${m[2].padStart(2, '0')}` : ''
+      if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) { skip(row, `Month “${v.month}” is not a month. Use 2026-04 (a date in that month also works).`); continue }
       const tv = num(v.target_value), tq = num(v.target_qty)
       if (Number.isNaN(tv) || Number.isNaN(tq)) { skip(row, 'Target value and quantity must be numbers, zero or more.'); continue }
       if (tv == null && tq == null) { skip(row, 'Give a target value, a target quantity, or both.'); continue }
@@ -250,8 +269,10 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
   }
 
   if (kind === 'pharmacies') {
-    const existing = await all<{ code: string; registered_name: string; tax_id_type: string | null; tax_id: string | null }>((a, b) =>
-      sb.from('pharmacies').select('code,registered_name,tax_id_type,tax_id').eq('org_id', org.id).order('id').range(a, b))
+    const existing = await all<ChemistNow>((a, b) =>
+      sb.from('pharmacies').select('id,code,registered_name,trading_name,address,city,tax_id_type,tax_id').eq('org_id', org.id).order('id').range(a, b))
+    const byCodeNow = new Map(existing.map(p => [p.code.toLowerCase(), p]))
+    const upd: { row: number; id: string; patch: Record<string, string | null>; aliases: string[] }[] = []
     const aliasRows = await all<{ normalized: string }>((a, b) => sb.from('pharmacy_aliases').select('normalized').eq('org_id', org.id).order('id').range(a, b))
     const taken = new Set(existing.map(p => p.code.toLowerCase()))
     const names = new Set([...existing.map(p => normalizeName(p.registered_name)), ...aliasRows.map(a => a.normalized)])
@@ -259,7 +280,20 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     const seenCode = new Set<string>()
     const good: { row: number; rec: Record<string, unknown>; aliases: string[]; needsCode: boolean }[] = []
     for (const { row, v } of parsed.rows) {
-      if (v.code) { const k = v.code.toLowerCase(); if (taken.has(k) || seenCode.has(k)) { skip(row, `Code ${v.code} already exists.`); continue } seenCode.add(k) }
+      if (v.code) {
+        const k = v.code.toLowerCase()
+        if (seenCode.has(k)) { skip(row, `Code ${v.code} appears twice in the file.`); continue }
+        seenCode.add(k)
+        const now = byCodeNow.get(k)
+        if (now) {
+          // Existing chemist: the cells in the file change it. Blank cells are left as they are. New aliases are added.
+          const patch = chemistPatch(now, v as never)
+          const aliases = v.aliases.split(/[;|]/).map(s => s.trim()).filter(Boolean).filter(a => { const n = normalizeName(a); if (n.length < 2 || names.has(n)) return false; names.add(n); return true })
+          if (!Object.keys(patch).length && !aliases.length) { skip(row, `Chemist ${v.code}: no change.`); continue }
+          upd.push({ row, id: now.id, patch, aliases })
+          continue
+        }
+      }
       const nm = normalizeName(v.registered_name)
       if (nm.length < 2) { skip(row, 'The registered name has no usable letters or numbers.'); continue }
       // Several pharmacies may share a name (chains, branches): the pharmacy code is the unique identifier.
@@ -272,8 +306,20 @@ export async function runImport(ctx: OrgCtx, kind: Kind, file: File, dry: boolea
     const gen = nextCodes('PH', new Set([...taken, ...seenCode]), good.filter(g => g.needsCode).length)
     let gi = 0
     for (const g of good) if (g.needsCode) g.rec.code = gen[gi++]
-    if (dry) created = good.length
+    if (dry) { created = good.length; updated = upd.length }
     else {
+      for (const u of upd) {
+        if (Object.keys(u.patch).length) {
+          const { error, count } = await sb.from('pharmacies').update(u.patch, { count: 'exact' }).eq('id', u.id).eq('org_id', org.id)
+          if (error) { skip(u.row, error.message.includes('row-level') ? 'Not permitted.' : error.message.includes('tax') ? 'That Tax ID is already registered to another chemist.' : error.message); continue }
+          if (!count) { skip(u.row, 'Not permitted or not found.'); continue }
+        }
+        if (u.aliases.length) {
+          const { error } = await sb.from('pharmacy_aliases').insert(u.aliases.map(a => ({ org_id: org.id, pharmacy_id: u.id, alias: a, normalized: normalizeName(a) })))
+          if (error) { skip(u.row, 'Aliases could not be saved: ' + error.message); continue }
+        }
+        updated += 1
+      }
       const made = await insertChunks(good.map(g => g.rec), 'pharmacies', ctx, i => good[i].row, errors)
       created = made.length
       const al = made.flatMap(m => good[m.i].aliases.map(a => ({ org_id: org.id, pharmacy_id: m.id, alias: a, normalized: normalizeName(a) })))
