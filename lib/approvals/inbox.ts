@@ -15,7 +15,7 @@ export type InboxItem = {
 }
 
 export const KIND_LABEL: Record<InboxKind, { label: string; group: string; action: string }> = {
-  settlement_verify: { label: 'ASM / MR confirmation', group: 'Settlements', action: 'Open to confirm' },
+  settlement_verify: { label: 'Business confirmation', group: 'Settlements', action: 'Open to confirm' },
   settlement_approve: { label: 'Settlement approval', group: 'Settlements', action: 'Open to review' },
   settlement_pay: { label: 'Payment authorisation', group: 'Settlements', action: 'Open to review' },
   commitment: { label: 'Doctor commitment', group: 'Commitments', action: 'Open' },

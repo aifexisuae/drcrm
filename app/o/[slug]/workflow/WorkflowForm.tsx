@@ -2,21 +2,21 @@
 import { useState } from 'react'
 import { STEPS, PRESETS, type Setting, type StepKey } from '@/lib/workflow'
 
-// Steps offered on screen (the country rule pack is no longer part of settlement approval).
-const SHOWN = STEPS.filter(s => !s.hidden)
 
 type Role = { id: string; name: string }
 
-export function WorkflowForm({ initial, roles, currency, canManage, action }: {
-  initial: Record<StepKey, Setting>; roles: Role[]; currency: string; canManage: boolean; action: (fd: FormData) => Promise<void>
+export function WorkflowForm({ initial, roles, currency, canManage, action, mrLogin = false }: {
+  mrLogin?: boolean; initial: Record<StepKey, Setting>; roles: Role[]; currency: string; canManage: boolean; action: (fd: FormData) => Promise<void>
 }) {
+  // Steps offered on screen: no country rule pack, and no MR step unless this organisation has MR login approval switched on.
+  const SHOWN = STEPS.filter(s => !s.hidden && (s.key !== 'mr' || mrLogin))
   const [v, setV] = useState<Record<StepKey, Setting>>(initial)
   const set = (k: StepKey, patch: Partial<Setting>) => setV(p => ({ ...p, [k]: { ...p[k], ...patch } }))
   const preset = (n: 'strict' | 'standard' | 'lean') => setV(p => Object.fromEntries(STEPS.map(s => [s.key, { ...p[s.key], ...PRESETS[n][s.key] }])) as Record<StepKey, Setting>)
   const on = SHOWN.filter(s => v[s.key].enabled).length
   const multi = SHOWN.filter(s => v[s.key].enabled && v[s.key].approvals_required > 1).length
   const self = SHOWN.filter(s => v[s.key].enabled && v[s.key].allow_self_approval && !s.selfDefault).length
-  const bothOff = !v.mr.enabled && !v.asm.enabled
+  const bothOff = !v.asm.enabled && !(mrLogin && v.mr.enabled)
   return (
     <form action={action}>
       <div className="row" style={{ alignItems: 'center', marginBottom: 12 }}>

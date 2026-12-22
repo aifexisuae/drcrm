@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { people, nameOf } from '@/lib/members'
+import { mrLoginOn } from '@/lib/workflow'
 import { day, money, when } from '@/lib/format'
 import { AiButton } from '@/components/AiButton'
 import { ProductWiseTable } from '@/components/ProductWiseTable'
@@ -15,7 +16,7 @@ import { Submit } from '@/components/Submit'
 
 export const maxDuration = 300
 
-const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
+const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting verification', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
 const STEPS = ['draft', 'pending_verification', 'verified', 'approved', 'paid']
 
 export default async function SettlementDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -69,11 +70,12 @@ export default async function SettlementDetail({ params, searchParams }: { param
   const cur = s.currency as string
   const isMaker = s.created_by === user.id
   const lastDecision = (step: string) => [...(appr ?? [])].reverse().find(a => a.step === step && (!s.submitted_at || a.decided_at >= s.submitted_at))
+  const mrOn = mrLoginOn(org)   // MR approval is off unless the organisation switches it on
   const asmDone = lastDecision('asm')?.decision === 'approved', mrDone = lastDecision('mr')?.decision === 'approved'
   const myStep: 'asm' | 'mr' | null =
     s.status === 'pending_verification'
       ? (can(ctx, 'settlements.verify_asm') && doc?.asm_user_id === user.id && !asmDone ? 'asm'
-        : can(ctx, 'settlements.verify_mr') && doc?.mr_user_id === user.id && !mrDone ? 'mr' : null)
+        : mrOn && can(ctx, 'settlements.verify_mr') && doc?.mr_user_id === user.id && !mrDone ? 'mr' : null)
       : null
   const approvedAdj = (adjs ?? []).filter(a => a.status === 'approved').reduce((t, a) => t + Number(a.amount), 0)
 
@@ -106,7 +108,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
         <h2>What happens next</h2>
         {s.status === 'draft' && (
           <>
-            <p>Review the figures below. Anyone with calculate rights can refresh them from the latest approved data, then submit to the doctor’s ASM and MR.</p>
+            <p>Review the figures below. Anyone with calculate rights can refresh them from the latest approved data, then submit to the doctor’s ASM{mrOn ? ' and MR' : ''}.</p>
             {can(ctx, 'settlements.calculate') && (
               <div className="row">
                 <form className="auto" action={recalculate.bind(null, slug)}><input type="hidden" name="id" value={id} /><Submit className="btn">Recalculate</Submit></form>
@@ -118,7 +120,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
         )}
         {s.status === 'pending_verification' && (
           <>
-            <p>ASM: <b>{nameOf(team, doc?.asm_user_id)}</b> {asmDone ? <span className="chip green">confirmed</span> : <span className="chip amber">waiting</span>} · MR: <b>{nameOf(team, doc?.mr_user_id)}</b> {mrDone ? <span className="chip green">confirmed</span> : <span className="chip amber">waiting</span>}</p>
+            <p>ASM: <b>{nameOf(team, doc?.asm_user_id)}</b> {asmDone ? <span className="chip green">confirmed</span> : <span className="chip amber">waiting</span>} {mrOn && <> · MR: <b>{nameOf(team, doc?.mr_user_id)}</b> {mrDone ? <span className="chip green">confirmed</span> : <span className="chip amber">waiting</span>}</>}</p>
             {myStep ? (
               <form action={verifySettlement.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}
                 <input type="hidden" name="id" value={id} /><input type="hidden" name="step" value={myStep} />
@@ -128,7 +130,7 @@ export default async function SettlementDetail({ params, searchParams }: { param
                   <Submit className="btn danger auto" name="decision" value="discrepancy">Report a discrepancy</Submit>
                 </div>
               </form>
-            ) : <p><small>Only the doctor’s assigned ASM and MR can confirm. Others can only watch.</small></p>}
+            ) : <p><small>Only the doctor’s assigned ASM{mrOn ? ' and MR' : ''} can confirm. Others can only watch.</small></p>}
             {can(ctx, 'settlements.calculate') && <form style={{ marginTop: 12 }} action={returnToDraft.bind(null, slug)}>{fromInbox && <input type="hidden" name="from" value="inbox" />}<input type="hidden" name="id" value={id} /><Submit className="btn sm">Withdraw to draft</Submit></form>}
           </>
         )}

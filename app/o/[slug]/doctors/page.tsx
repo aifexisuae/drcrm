@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { mrLoginOn } from '@/lib/workflow'
 import { people, nameOf } from '@/lib/members'
 import { createDoctor } from './actions'
 import { Avatar, Tag, Who, Stat, ICON, PinIcon } from '@/components/ui'
@@ -11,6 +12,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   const { slug } = await params
   const f = flash(await searchParams)
   const ctx = await loadOrg(slug, `/o/${slug}/doctors`)
+  const mrOn = mrLoginOn(ctx.org)   // the old MR (login) field only shows when MR approval is switched on
   requirePerm(ctx, 'doctors.view')
   const manage = can(ctx, 'doctors.manage')
   const { data: terrRows } = manage ? await ctx.sb.from('territories').select('name').eq('org_id', ctx.org.id).eq('active', true).order('name').limit(5000) : { data: [] as { name: string }[] }
@@ -48,7 +50,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
   return (
     <main>
       <h1>Doctors</h1>
-      <p className="sub">Doctors in {ctx.org.name}, with the MR and ASM who verify their business. MRs and ASMs only see the doctors assigned to them.</p>
+      <p className="sub">Doctors in {ctx.org.name}, with the ASM who verifies their business. ASMs only see the doctors assigned to them.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       <div className="stats">
@@ -80,7 +82,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
               </label>
             </div>
             <div className="row" style={{ marginTop: 14 }}>
-              <label className="lbl">Medical representative{picker('mr_user_id')}</label>
+              {mrOn && <label className="lbl">Medical representative (login){picker('mr_user_id')}</label>}
               <label className="lbl">Area sales manager{picker('asm_user_id')}</label>
               <Submit className="btn pri auto">Add doctor</Submit>
             </div>
@@ -93,7 +95,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
           <>
             <div className="scroll">
               <table>
-                <thead><tr><th>Doctor</th><th>Area</th><th>HQ / City</th><th>Scheme</th><th>MR</th><th>ASM</th><th>Status</th></tr></thead>
+                <thead><tr><th>Doctor</th><th>Area</th><th>HQ / City</th><th>Scheme</th>{mrOn && <th>MR</th>}<th>ASM</th><th>Status</th></tr></thead>
                 <tbody>
                   {docs.map(d => (
                     <tr key={d.id} data-status={d.active ? 'active' : 'inactive'}>
@@ -106,7 +108,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
                       <td>{d.territory ? <span className="loc"><PinIcon />{d.territory}</span> : <span className="muted">—</span>}</td>
                       <td>{d.hq ? d.hq : <span className="muted">—</span>}</td>
                       <td>{d.scheme ? <span className="chip">{d.scheme}</span> : <span className="muted">—</span>}</td>
-                      <td><Who label={d.mr_user_id ? nameOf(team, d.mr_user_id) : (d.mr_name || nameOf(team, null))} /></td>
+                      {mrOn && <td><Who label={d.mr_user_id ? nameOf(team, d.mr_user_id) : (d.mr_name || nameOf(team, null))} /></td>}
                       <td><Who label={nameOf(team, d.asm_user_id)} /></td>
                       <td><span className={d.active ? 'chip green' : 'chip'}>{d.active ? 'Active' : 'Inactive'}</span></td>
                     </tr>

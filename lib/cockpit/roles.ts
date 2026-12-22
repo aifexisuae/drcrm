@@ -33,8 +33,8 @@ export async function loadRoleTiles(sb: SupabaseClient, o: { org: string; userId
       if (can('doctors.view')) tiles.push({ l: 'My doctors', v: ids.length, s: 'assigned to you', k: '#14b8a6', href: `${base}/doctors` })
     }
     if (can('doctors.view')) {
-      const none = await count(head('doctors').or('asm_user_id.is.null,mr_user_id.is.null'))
-      tiles.push({ l: 'Doctors without MR / ASM', v: none, s: 'no one is assigned to verify', k: '#ec4899', href: `${base}/doctors` })
+      const none = await count(head('doctors').is('asm_user_id', null))
+      tiles.push({ l: 'Doctors without ASM', v: none, s: 'no one is assigned to verify', k: '#ec4899', href: `${base}/doctors` })
     }
     if (tiles.length) out.push({ name: 'Your doctors', note: 'Settlements and doctors you are responsible for', tiles })
   }

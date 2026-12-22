@@ -153,7 +153,7 @@ export async function submitSettlement(slug: string, fd: FormData) {
     if (await autoApprove(sb, org.id, id.data)) back(path, 'ok', 'Submitted. No verification or approval is required, so it is approved. A third person must now authorise the payment.')
     back(path, 'ok', 'Submitted. No verification is required, so it is verified and ready for approval.')
   }
-  back(path, 'ok', 'Submitted. The doctor’s MR and ASM have been asked to confirm the business.')
+  back(path, 'ok', (wf.mr.enabled ? 'Submitted. The doctor’s MR and ASM have been asked to confirm the business.' : 'Submitted. The doctor’s ASM has been asked to confirm the business.'))
 }
 
 export async function returnToDraft(slug: string, fd: FormData) {

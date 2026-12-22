@@ -25,7 +25,7 @@ export const PROCESS_HELP = `PROCESS (how the system works)
 4. Rules and compliance: a business rule says what counts as eligible business (net of credit notes or not, the match confidence threshold). A country rule pack must be approved before any payment.
 5. Statements: Sales Operations uploads each distributor's monthly statement (PDF, CSV or Excel). Lines are matched to chemists by tax ID, then exact name or alias, then close name. Anything uncertain becomes an Exception. Nothing in an exception counts for any doctor until a person resolves it.
 6. Settlement: Sales Operations calculates it for a doctor and period. Eligible business = invoices minus credit notes and returns for the chemists mapped to that doctor. Entitlement = eligible business x commitment percentage. Payable = entitlement - advances deducted - other deductions.
-7. Verification: the doctor's ASM and MR each confirm the business, or report a discrepancy with a comment.
+7. Verification: the doctor's ASM confirms the business (an MR confirms too only if the organisation has MR login approval switched on), or report a discrepancy with a comment.
 8. Approval: someone who did not create the settlement approves it (maker-checker). Then a third person authorises the payment. Then payment is recorded with a reference, mode, date and optionally the doctor's acknowledgement. Finance can place a settlement on hold with a reason.
 9. Everything is written to a tamper-evident audit log.
 Statuses: draft, awaiting ASM/MR verification, verified, approved, paid. Also on hold and void.`
@@ -105,7 +105,7 @@ export type SettlementFacts = {
   ruleBase: string; creditNotesDeducted: boolean | null; commitmentVersion: number | null; ruleVersion: number | null
 }
 const STATUS_TEXT: Record<string, string> = {
-  draft: 'a draft that has not been submitted', pending_verification: 'waiting for the ASM and MR to confirm the business', verified: 'verified and waiting for approval',
+  draft: 'a draft that has not been submitted', pending_verification: 'waiting for the ASM to confirm the business', verified: 'verified and waiting for approval',
   approved: 'approved and waiting for payment authorisation and payment', on_hold: 'on hold', paid: 'paid', void: 'void',
 }
 export const statusText = (s: string) => STATUS_TEXT[s] ?? s

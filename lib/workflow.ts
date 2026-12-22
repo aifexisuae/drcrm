@@ -17,6 +17,12 @@ export const STEPS: StepDef[] = [
   { key: 'payment', label: 'Payment authorisation', perm: 'settlements.authorise_payment', single: true, locked: true, help: 'Always a third person: never the maker or the approver' },
 ]
 
+/**
+ * MR approval is off: a medical representative is a plain record with no login. It comes back only when an organisation's
+ * `mr_login_approval` switch is on (the database ignores the MR step otherwise) and an MR is linked to a login user.
+ */
+export const mrLoginOn = (org: { mr_login_approval?: boolean | null } | null | undefined) => org?.mr_login_approval === true
+
 export type Setting = { step: StepKey; enabled: boolean; approvals_required: number; approver_role_id: string | null; allow_self_approval: boolean; threshold_amount: number }
 
 export const PRESETS: Record<'strict' | 'standard' | 'lean', Record<StepKey, Partial<Setting>>> = {
@@ -34,9 +40,13 @@ export function defaultSetting(step: StepKey): Setting {
 }
 
 export async function loadSettings(sb: SupabaseClient, orgId: string): Promise<Record<StepKey, Setting>> {
-  const { data } = await sb.from('org_workflow_settings').select('step,enabled,approvals_required,approver_role_id,allow_self_approval,threshold_amount').eq('org_id', orgId)
+  const [{ data }, { data: o }] = await Promise.all([
+    sb.from('org_workflow_settings').select('step,enabled,approvals_required,approver_role_id,allow_self_approval,threshold_amount').eq('org_id', orgId),
+    sb.from('organizations').select('mr_login_approval').eq('id', orgId).maybeSingle(),   // column missing before migration 69: error, treated as off
+  ])
   const out = Object.fromEntries(STEPS.map(s => [s.key, defaultSetting(s.key)])) as Record<StepKey, Setting>
   for (const r of data ?? []) out[r.step as StepKey] = { ...r, threshold_amount: Number(r.threshold_amount) } as Setting
+  if (!mrLoginOn(o as { mr_login_approval?: boolean } | null)) out.mr = { ...out.mr, enabled: false }
   return out
 }
 

@@ -29,6 +29,7 @@ beforeAll(async () => {
     org = (await q(`select platform_create_organization('Nemus','nemus','AE','AED') id`)).rows[0].id
     await q(`select platform_add_member($1,$2,'Org Admin')`, [org, U.adminA])
   })
+  await q('update organizations set mr_login_approval=true where id=$1', [org])   // these tests cover the MR step, which is off unless this switch is on
   for (const [u, r] of [['financeA', 'Finance Manager'], ['financeB', 'Finance Manager'], ['complianceA', 'Compliance Officer'], ['salesops', 'Sales Operations'], ['asmA', 'Area Sales Manager']])
     await q(`insert into memberships (org_id,user_id,role_id,status) values ($1,$2,$3,'active')`, [org, U[u], await role(r)])
   await q(`update memberships set status='active' where user_id=$1`, [U.adminA])

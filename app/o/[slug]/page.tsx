@@ -70,7 +70,7 @@ export default async function Home({ params, searchParams }: { params: Promise<{
     { l: 'Counted in settlement', v: T.commissionable.lines, s: val(T.commissionable.value), k: '#22c55e', href: salesHref('commissionable') },
   ] })
   if (ok('settlements.view')) sections.push({ name: 'Verification and approval', note: `Settlements for ${p.label}`, tiles: [
-    { l: 'Pending verification', v: sett('pending_verification').n, s: `${val(sett('pending_verification').payable)} with ASM / MR`, k: '#6366f1', href: `${base}/settlements?status=pending_verification` },
+    { l: 'Pending verification', v: sett('pending_verification').n, s: `${val(sett('pending_verification').payable)} with ASM`, k: '#6366f1', href: `${base}/settlements?status=pending_verification` },
     { l: 'Pending approval', v: sett('verified').n, s: `${val(sett('verified').payable)} verified`, k: '#f59e0b', href: `${base}/settlements?status=verified` },
     { l: 'Awaiting payment', v: sett('approved').n, s: `${val(sett('approved').payable)} approved`, k: '#22c55e', href: `${base}/settlements?status=approved` },
     { l: 'Paid', v: sett('paid').n, s: val(sett('paid').payable), k: '#14b8a6', href: `${base}/settlements?status=paid` },

@@ -17,7 +17,7 @@ import { chunk, mapPool } from '@/lib/parallel'
 export const maxDuration = 300
 
 const STATUS_CHIP: Record<string, string> = { draft: 'chip', pending_verification: 'chip amber', verified: 'chip blue', approved: 'chip green', on_hold: 'chip red', paid: 'chip green', void: 'chip' }
-const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
+const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting verification', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
 
 export default async function Settlements({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
@@ -52,7 +52,7 @@ export default async function Settlements({ params, searchParams }: { params: Pr
   return (
     <main>
       <h1>Settlements</h1>
-      <p className="sub">One settlement per doctor and period: eligible business × commitment %, less advances, verified by the doctor’s ASM and MR, approved, authorised and paid by three different people.</p>
+      <p className="sub">One settlement per doctor and period: eligible business × commitment %, less advances, verified by the doctor’s ASM, approved, authorised and paid by three different people.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 

@@ -4,6 +4,7 @@ import { MrLinks } from '@/components/MrLinks'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
+import { mrLoginOn } from '@/lib/workflow'
 import { updateDoctor } from '../actions'
 import { VersionNote } from '@/components/VersionNote'
 import { people, nameOf } from '@/lib/members'
@@ -13,7 +14,7 @@ import { ProductWiseTable } from '@/components/ProductWiseTable'
 import { loadProductWise } from '@/lib/productwise'
 import { Submit } from '@/components/Submit'
 
-const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting ASM / MR', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
+const LABEL: Record<string, string> = { draft: 'Draft', pending_verification: 'Awaiting verification', verified: 'Verified', approved: 'Approved', on_hold: 'On hold', paid: 'Paid', void: 'Void' }
 const chip = (st: string) => (st === 'paid' || st === 'approved' ? 'chip green' : st === 'on_hold' ? 'chip red' : st === 'void' ? 'chip' : 'chip amber')
 const n = (v: unknown) => Number(v ?? 0)
 const r2 = (x: number) => Math.round(x * 100) / 100
@@ -24,6 +25,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
   const q = await searchParams
   const f = flash(q)
   const ctx = await loadOrg(slug, `/o/${slug}/doctors/${id}`)
+  const mrOn = mrLoginOn(ctx.org)   // the old MR (login) field only shows when MR approval is switched on
   requirePerm(ctx, 'doctors.view')
   const { sb, org } = ctx
   const cur = String(org.reporting_currency)
@@ -83,7 +85,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
             {doc.hq ? <span className="chip blue">HQ {doc.hq}</span> : <span className="chip amber">HQ missing</span>}
             {doc.scheme ? <span className="chip amber">Scheme {doc.scheme}</span> : null}
             {doc.settlement_cycle === 'quarterly' ? <span className="chip">Settled quarterly</span> : null}
-            <span className="muted">MR</span> <Who label={nameOf(team, doc.mr_user_id)} /> <span className="muted">ASM</span> <Who label={nameOf(team, doc.asm_user_id)} />
+            {mrOn && <><span className="muted">MR</span> <Who label={nameOf(team, doc.mr_user_id)} /> </>}<span className="muted">ASM</span> <Who label={nameOf(team, doc.asm_user_id)} />
           </div>
         </div>
       </div>
@@ -108,7 +110,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
                   <option value="quarterly">Quarterly (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar)</option>
                 </select>
               </label>
-              <label className="lbl">Medical representative<select className="fld" name="mr_user_id" defaultValue={doc.mr_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
+              {mrOn && <label className="lbl">Medical representative (login)<select className="fld" name="mr_user_id" defaultValue={doc.mr_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}
               <label className="lbl">Area sales manager<select className="fld" name="asm_user_id" defaultValue={doc.asm_user_id ?? ''}><option value="">— none —</option>{team.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
               <label className="lbl">Cleared till<input className="fld" type="date" name="cleared_till" defaultValue={doc.cleared_till ?? ''} /></label>
               <label className="lbl">Status<select className="fld" name="active" defaultValue={String(doc.active)}><option value="true">Active</option><option value="false">Inactive</option></select></label>

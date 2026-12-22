@@ -4,7 +4,8 @@ import { normalizeName } from '../forms'
 export type Kind = 'doctors' | 'pharmacies' | 'mappings' | 'distributors' | 'products' | 'chemistcodes' | 'hqs' | 'territories' | 'mrs' | 'productmrs' | 'doctormrs' | 'mrtargets'
 export const MAX_IMPORT_ROWS = 5000
 
-type Spec = { columns: { key: string; label: string; required?: boolean; synonyms: string[]; example: string }[] }
+/** legacy: still read when an old file has the column, but left out of the downloadable template and exports. */
+type Spec = { columns: { key: string; label: string; required?: boolean; legacy?: boolean; synonyms: string[]; example: string }[] }
 
 export const SPECS: Record<Kind, Spec> = {
   doctors: { columns: [
@@ -15,10 +16,10 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'hq', label: 'HQ / City', required: true, synonyms: ['hq/city', 'hq / city', 'hq', 'hq city', 'headquarters', 'headquarter', 'city'], example: 'Bengaluru' },
     { key: 'scheme', label: 'Scheme', synonyms: ['scheme', 'scheme (buy+free)'], example: '10+2' },
     { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'AE' },
-    { key: 'mr_name', label: 'MR name', synonyms: ['mr name', 'mr code', 'medical representative', 'mr', 'representative', 'field staff'], example: 'Ravi Kumar' },
+    { key: 'mr_name', label: 'MR name', legacy: true, synonyms: ['mr name', 'mr code', 'medical representative', 'mr', 'representative', 'field staff'], example: 'Ravi Kumar' },
     { key: 'cleared_till', label: 'Cleared till (month or date)', synonyms: ['cleared till', 'cleared up to', 'cleared upto', 'settled till'], example: '2026-09' },
     { key: 'settlement_cycle', label: 'Settlement cycle (monthly or quarterly)', synonyms: ['settlement cycle', 'settlement', 'cycle', 'settlement frequency', 'payout cycle'], example: 'Monthly' },
-    { key: 'mr_email', label: 'MR email', synonyms: ['mr email', 'mr login'], example: 'mr@nemus.com' },
+    { key: 'mr_email', label: 'MR email', legacy: true, synonyms: ['mr email', 'mr login'], example: 'mr@nemus.com' },
     { key: 'asm_email', label: 'ASM email', synonyms: ['asm email', 'asm', 'asm login'], example: 'asm@nemus.com' },
   ] },
   hqs: { columns: [
@@ -152,7 +153,7 @@ export function parseDay(s: string): string | null {
 
 const esc = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
 export function templateCsv(kind: Kind): string {
-  const cols = SPECS[kind].columns
+  const cols = SPECS[kind].columns.filter(c => !c.legacy)
   return '﻿' + [cols.map(c => esc(c.label)).join(','), cols.map(c => esc(c.example)).join(',')].join('\r\n') + '\r\n'
 }
 

@@ -84,7 +84,7 @@ export async function updateDoctor(slug: string, fd: FormData) {
   if (!territory) back(path, 'error', 'Choose the Area from the list. If it is not there, add it under Areas first.')
   const ev = expectedVersion(fd)
   const upd = sb.from('doctors').update({
-    territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,
+    territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', ...(fd.has('mr_user_id') ? { mr_user_id: p.data.mr_user_id ?? null } : {}), asm_user_id: p.data.asm_user_id ?? null,   // the MR login field is only on the form when MR approval is on
     active: p.data.active === 'true', cleared_till: p.data.cleared_till || null,
   }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id)
   const { error, count } = await (ev ? upd.eq('version', ev) : upd)

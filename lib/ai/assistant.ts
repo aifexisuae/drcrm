@@ -6,6 +6,7 @@ import { people, nameOf, type Person } from '@/lib/members'
 import { chemistName, day, money } from '@/lib/format'
 import { loadReport, defaultRange } from '@/lib/reports'
 import { runAI } from './router'
+import { mrLoginOn } from '@/lib/workflow'
 import { defer } from '@/lib/defer'
 import type { ChatMessage } from './providers'
 import {
@@ -51,7 +52,7 @@ export async function waitingFor(ctx: OrgCtx): Promise<Card[]> {
     if (s.status === 'pending_verification') {
       const done = (step: string) => [...(appr ?? [])].reverse().find(a => a.settlement_id === s.id && a.step === step && (!s.submitted_at || a.decided_at >= s.submitted_at))?.decision === 'approved'
       if (can(ctx, 'settlements.verify_asm') && d?.asm_user_id === user.id && !done('asm')) cards.push({ title: `Confirm business for ${nm}`, detail: `${per} · payable ${amt} · you are the ASM`, href, action: 'Open and confirm', tone: 'amber' })
-      else if (can(ctx, 'settlements.verify_mr') && d?.mr_user_id === user.id && !done('mr')) cards.push({ title: `Confirm business for ${nm}`, detail: `${per} · payable ${amt} · you are the MR`, href, action: 'Open and confirm', tone: 'amber' })
+      else if (mrLoginOn(org) && can(ctx, 'settlements.verify_mr') && d?.mr_user_id === user.id && !done('mr')) cards.push({ title: `Confirm business for ${nm}`, detail: `${per} · payable ${amt} · you are the MR`, href, action: 'Open and confirm', tone: 'amber' })
     } else if (s.status === 'verified') {
       if (can(ctx, 'settlements.approve') && s.created_by !== user.id) cards.push({ title: `Approve settlement for ${nm}`, detail: `${per} · payable ${amt}`, href, action: 'Open and approve', tone: 'blue' })
     } else if (s.status === 'approved') {
@@ -232,13 +233,13 @@ async function settlementContext(ctx: OrgCtx, id: string) {
   const pendingNames: string[] = []
   if (s.status === 'pending_verification') {
     if (asm?.decision !== 'approved') pendingNames.push(nameOf(team, doc?.asm_user_id))
-    if (mr?.decision !== 'approved') pendingNames.push(nameOf(team, doc?.mr_user_id))
+    if (mrLoginOn(ctx.org) && mr?.decision !== 'approved') pendingNames.push(nameOf(team, doc?.mr_user_id))
   }
   const isMaker = s.created_by === user.id
   let next: string
   switch (s.status) {
-    case 'draft': next = 'Next: Sales Operations reviews the figures and submits it to the ASM and MR.'; break
-    case 'pending_verification': next = `Next: ${pendingNames.join(' and ') || 'the ASM and MR'} must confirm the business (or report a discrepancy).`; break
+    case 'draft': next = 'Next: Sales Operations reviews the figures and submits it to the ASM' + (mrLoginOn(ctx.org) ? ' and MR.' : '.'); break
+    case 'pending_verification': next = `Next: ${pendingNames.join(' and ') || 'the ASM'} must confirm the business (or report a discrepancy).`; break
     case 'verified': next = `Next: someone who did not create it must approve it.${isMaker ? ' The signed-in person created it, so they cannot approve it themselves.' : ''}`; break
     case 'approved': next = s.authorised_by ? `Next: payment was authorised by ${nameOf(team, s.authorised_by)}; the payment now has to be recorded with a reference.` : 'Next: a third person (not the creator, not the approver) authorises the payment, then it is recorded.'; break
     case 'on_hold': next = `On hold: ${s.hold_reason ?? 'no reason recorded'}. An approver or compliance officer releases it.`; break
@@ -257,7 +258,7 @@ RULE v${sf.ruleVersion}: business base ${sf.ruleBase}${sf.ruleBase === 'net' ? (
 BY CHEMIST: ${[...per].map(([pid, p]) => `${phs?.find(x => x.id === pid)?.registered_name ?? pid.slice(0, 8)}: invoiced ${fmt(p.gross)}, returns/credit notes ${fmt(p.returns)}, eligible ${fmt(p.eligible)}`).join('; ') || 'no lines'}
 ADVANCES DEDUCTED: ${(apps ?? []).map(a => { const v = advs?.find(x => x.id === a.advance_id); return `${fmt(n(a.amount))} (ref ${v?.reference}, paid ${v?.paid_on})` }).join('; ') || 'none'}
 MANUAL ADJUSTMENTS: ${(adjs ?? []).map(a => `${fmt(n(a.amount))} ${a.status}: ${a.reason}`).join('; ') || 'none'}
-VERIFICATION: ASM ${nameOf(team, doc?.asm_user_id)} ${asm?.decision ?? 'not yet'}${asm?.comment ? ` ("${clip(asm.comment, 120)}")` : ''}; MR ${nameOf(team, doc?.mr_user_id)} ${mr?.decision ?? 'not yet'}${mr?.comment ? ` ("${clip(mr.comment, 120)}")` : ''}.
+VERIFICATION: ASM ${nameOf(team, doc?.asm_user_id)} ${asm?.decision ?? 'not yet'}${asm?.comment ? ` ("${clip(asm.comment, 120)}")` : ''}${mrLoginOn(ctx.org) ? `; MR ${nameOf(team, doc?.mr_user_id)} ${mr?.decision ?? 'not yet'}${mr?.comment ? ` ("${clip(mr.comment, 120)}")` : ''}` : ''}.
 ${next}`
   return { s, sf, facts, next, pendingNames, doctor: sf.doctor, period: `${sf.periodFrom} to ${sf.periodTo}`, fmt }
 }

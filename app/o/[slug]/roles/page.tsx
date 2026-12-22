@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { mrLoginOn } from '@/lib/workflow'
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
 import { createRole, savePermissions, deleteRole } from './actions'
 import { Submit } from '@/components/Submit'
@@ -18,7 +19,8 @@ export default async function Roles({ params, searchParams }: { params: Promise<
   const sel = roles?.find(r => r.id === sp.role) ?? roles?.[0]
   const { data: rp } = sel ? await ctx.sb.from('role_permissions').select('permission_key').eq('role_id', sel.id) : { data: [] }
   const granted = new Set((rp ?? []).map(x => x.permission_key))
-  const mods = [...new Set((perms ?? []).map(p => p.module))]
+  const shownPerms = (perms ?? []).filter(p => mrLoginOn(ctx.org) || p.key !== 'settlements.verify_mr')   // no "Verify as MR" while MR approval is off
+  const mods = [...new Set(shownPerms.map(p => p.module))]
   const users = (id: string) => (counts ?? []).filter(c => c.role_id === id).length
   return (
     <main>
@@ -47,7 +49,7 @@ export default async function Roles({ params, searchParams }: { params: Promise<
             </div>
             {mods.map(mod => (
               <fieldset key={mod} className="permgrp"><legend>{mod}</legend>
-                {perms?.filter(p => p.module === mod).map(p => (
+                {shownPerms.filter(p => p.module === mod).map(p => (
                   <label key={p.key} className="perm">
                     <input type="checkbox" name="perm" value={p.key} defaultChecked={granted.has(p.key)} disabled={!manage} />
                     <span><b>{p.label}</b><small> {p.description}</small></span>

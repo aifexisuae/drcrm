@@ -9,15 +9,15 @@ import { doctorExport, chemistExport, exportName, DOCTOR_HEAD } from '../../lib/
 const doc = (o: Partial<Parameters<typeof doctorExport>[0][number]> = {}) => ({ code: 'DR-0001', name: 'Dr A', specialty: 'Cardiology', territory: 'Jayanagar', hq: 'BENGALURU', scheme: '10+2', country: 'IN', mr_name: 'Ravi', cleared_till: '2026-09-30', mr_user_id: 'u1', asm_user_id: null, ...o })
 
 describe('export of doctors and chemists', () => {
-  it('doctor rows carry code, HQ and the MR email, and use the import headings', () => {
+  it('doctor rows carry code, HQ and the ASM email, and use the import headings', () => {
     const rows = doctorExport([doc(), doc({ code: 'OTB1', name: '=cmd', mr_user_id: null })], new Map([['u1', 'mr@x.com']]))
     expect(rows[0]).toEqual(DOCTOR_HEAD)
-    expect(rows[1]).toEqual(['DR-0001', 'Dr A', 'Cardiology', 'Jayanagar', 'BENGALURU', '10+2', 'IN', 'Ravi', '2026-09-30', 'mr@x.com', '', 'Monthly'])
+    expect(rows[1]).toEqual(['DR-0001', 'Dr A', 'Cardiology', 'Jayanagar', 'BENGALURU', '10+2', 'IN', '2026-09-30', '', 'Monthly'])
     expect(toCsv(rows)).toContain("'=cmd")   // a name that starts with = can never run as a spreadsheet formula
   })
   it('a quarterly doctor exports as Quarterly and the import reads it back', () => {
     const rows = doctorExport([doc({ settlement_cycle: 'quarterly' })], new Map())
-    expect(rows[1][11]).toBe('Quarterly')
+    expect(rows[1][9]).toBe('Quarterly')
     const p = parseTable('doctors', parseCsv(toCsv(rows).replace(/^﻿/, '')))
     expect(p.rows[0].v.settlement_cycle).toBe('Quarterly')
   })

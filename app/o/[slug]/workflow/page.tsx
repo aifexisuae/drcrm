@@ -1,5 +1,5 @@
 import { loadOrg, can, requirePerm, flash } from '@/lib/auth'
-import { loadSettings } from '@/lib/workflow'
+import { loadSettings, mrLoginOn } from '@/lib/workflow'
 import { Submit } from '@/components/Submit'
 import { saveWorkflow, resetWorkflow } from './actions'
 import { saveApprovalEmails } from './emails'
@@ -25,7 +25,7 @@ export default async function Workflow({ params, searchParams }: { params: Promi
       <p className="sub">Choose, for each step, whether a second person must check it, how many approvals it needs, which role may approve, and the amount above which the check applies. Changes apply to future approvals and are written to the audit log.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
-      <WorkflowForm initial={settings} roles={roles ?? []} currency={ctx.org.reporting_currency} canManage={manage} action={saveWorkflow.bind(null, slug)} />
+      <WorkflowForm initial={settings} roles={roles ?? []} currency={ctx.org.reporting_currency} canManage={manage} mrLogin={mrLoginOn(ctx.org)} action={saveWorkflow.bind(null, slug)} />
       <form className="card" style={{ marginTop: 16 }} action={saveApprovalEmails.bind(null, slug)}>
         <h2>Approval emails</h2>
         <p className="sub">When something needs a person&apos;s approval it appears in their Approval inbox. These settings decide what is also sent to them by email. Everyone can switch approval emails off for themselves under My settings.</p>

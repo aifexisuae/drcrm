@@ -1,4 +1,5 @@
 'use server'
+import { mrLoginOn } from '@/lib/workflow'
 import { z } from 'zod'
 import { loadOrg, assertPerm, back } from '@/lib/auth'
 
@@ -24,7 +25,7 @@ export async function savePermissions(slug: string, roleId: string, formData: Fo
   const keys = [...wanted].filter(k => all.has(k))
   const { data: cur } = await sb.from('role_permissions').select('permission_key').eq('role_id', roleId).eq('org_id', org.id)
   const have = new Set((cur ?? []).map(c => c.permission_key))
-  const add = keys.filter(k => !have.has(k)), del = [...have].filter(k => !wanted.has(k))
+  const add = keys.filter(k => !have.has(k)), del = [...have].filter(k => !wanted.has(k) && !(k === 'settlements.verify_mr' && !mrLoginOn(org)))   // the MR right is hidden (not offered) while MR approval is off, so saving must not drop it
   // Removals first so a failed grant (no escalation) never leaves a role with more than intended.
   if (del.length) { const { error } = await sb.from('role_permissions').delete().eq('role_id', roleId).eq('org_id', org.id).in('permission_key', del); if (error) back(path, 'error', error.message) }
   if (add.length) { const { error } = await sb.from('role_permissions').insert(add.map(k => ({ role_id: roleId, org_id: org.id, permission_key: k }))); if (error) back(path, 'error', error.message) }

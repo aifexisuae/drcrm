@@ -31,7 +31,7 @@ export async function saveWorkflow(slug: string, fd: FormData) {
   // Switch steps on before others are switched off, so the "keep one verification step" rule is never tripped halfway through.
   rows.sort((a, b) => Number(b.enabled) - Number(a.enabled))
   const { error } = await sb.from('org_workflow_settings').upsert(rows, { onConflict: 'org_id,step' })
-  if (error) back(path, 'error', error.message.includes('At least one of MR') ? 'Keep at least one of MR verification and ASM verification switched on.' : error.message)
+  if (error) back(path, 'error', error.message.includes('At least one of MR') ? 'Keep ASM verification switched on.' : error.message)
   back(path, 'ok', 'Approval workflow saved. It applies to approvals from now on; records already approved are unchanged.')
 }
 
