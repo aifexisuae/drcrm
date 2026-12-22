@@ -119,6 +119,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           </form>
         </details>
       )}
+      <MrLinks sb={ctx.sb} orgId={ctx.org.id} slug={slug} kind="doctor" ownerId={doc.id} manage={can(ctx, 'doctors.manage')} />
       <p className="sub">Doctor ledger: every commitment version, chemist link, advance and settlement for this doctor, across all periods.</p>
 
       <div className="kpis sm">
@@ -216,7 +217,6 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           )}
         </div>
       )}
-      <MrLinks sb={ctx.sb} orgId={ctx.org.id} slug={slug} kind="doctor" ownerId={doc.id} manage={can(ctx, 'doctors.manage')} />
       <ChangeHistory sb={ctx.sb} orgId={ctx.org.id} entity="doctors" id={doc.id} />
     </main>
   )
