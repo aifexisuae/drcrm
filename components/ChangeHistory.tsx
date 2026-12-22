@@ -11,7 +11,7 @@ export async function ChangeHistory({ sb, orgId, entity, id }: { sb: SupabaseCli
   const { data: ppl } = ids.length ? await sb.from('profiles').select('id,full_name,email').in('id', ids) : { data: [] as { id: string; full_name: string | null; email: string }[] }
   const names = new Map((ppl ?? []).map(p => [p.id, p.full_name || p.email]))
   const mids = mrIdsIn(entries)
-  if (mids.length) { const { data: ms } = await sb.from('mrs').select('id,name').in('id', mids); for (const m of ms ?? []) names.set(m.id as string, m.name as string) }
+  if (mids.length) { const { data: ms } = await sb.from('mrs').select('id,code,name').in('id', mids); for (const m of ms ?? []) names.set(m.id as string, `${m.code} · ${m.name}`) }
   const tids = hqIdsIn(entries)
   if (tids.length) { const { data: ts } = await sb.from('hq_cities').select('id,name').in('id', tids); for (const t of ts ?? []) names.set(t.id as string, t.name as string) }
   const rows = historyRows(entries, i => names.get(i) ?? null)
