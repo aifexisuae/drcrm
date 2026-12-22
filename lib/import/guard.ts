@@ -3,7 +3,7 @@ import { SPECS, type Kind } from './rows'
 import { normalizeName } from '../forms'
 
 export const KIND_LABEL: Record<Kind, string> = {
-  doctors: 'Doctors', hqs: 'HQ / Cities', territories: 'Territories', mrs: 'MRs', productmrs: 'Product to MR links', doctormrs: 'Doctor to MR links', mrtargets: 'MR targets', pharmacies: 'Chemists', distributors: 'Distributors',
+  doctors: 'Doctors', hqs: 'HQ / Cities', territories: 'Areas', mrs: 'MRs', productmrs: 'Product to MR links', doctormrs: 'Doctor to MR links', mrtargets: 'MR targets', pharmacies: 'Chemists', distributors: 'Distributors',
   products: 'Products and prices', chemistcodes: 'Chemist codes', mappings: 'Mappings',
 }
 

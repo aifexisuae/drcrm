@@ -11,7 +11,7 @@ const COLS: Record<Kind, string> = {
 }
 export const HEADERS: Record<Kind, string[]> = {
   chemist: ['Code', 'Name', 'Location', 'Status'],
-  doctor: ['Code', 'Name', 'Territory / HQ', 'Status'],
+  doctor: ['Code', 'Name', 'Area / HQ', 'Status'],
   distributor: ['Name', 'Country', 'Status'],
 }
 

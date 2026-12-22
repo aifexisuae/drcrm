@@ -1,5 +1,5 @@
 // Export rows for doctors and chemists (pure). The headings are the import template's, so an exported file can be edited and uploaded again.
-export const DOCTOR_HEAD = ['Doctor code', 'Name', 'Specialty', 'Territory', 'HQ / City', 'Scheme', 'Country', 'MR name', 'Cleared till (month or date)', 'MR email', 'ASM email', 'Settlement cycle (monthly or quarterly)']
+export const DOCTOR_HEAD = ['Doctor code', 'Name', 'Specialty', 'Area', 'HQ / City', 'Scheme', 'Country', 'MR name', 'Cleared till (month or date)', 'MR email', 'ASM email', 'Settlement cycle (monthly or quarterly)']
 export const CHEMIST_HEAD = ['Code', 'Registered name', 'Trading name', 'Address', 'City / area', 'Tax ID type', 'Tax ID', 'Aliases (separate with ;)']
 
 export type DoctorRow = { code: string; name: string; specialty: string | null; territory: string | null; hq: string | null; scheme: string | null; country: string | null; mr_name: string | null; cleared_till: string | null; settlement_cycle?: string | null; mr_user_id: string | null; asm_user_id: string | null }

@@ -24,7 +24,7 @@ describe('downloads read back as uploads', () => {
   const asTable = (rows: unknown[][]) => rows.map(r => r.map(String))
   it('MRs', () => {
     const rows = mrExport([{ id: '1', code: 'MR-1', name: 'Ravi', joined_on: '2026-01-01', left_on: null }], new Map([['1', ['A', 'B']]]))
-    const p = parseTable('mrs', asTable(rows)); expect(p.fatal).toBeUndefined(); expect(p.rows[0].v).toMatchObject({ code: 'MR-1', name: 'Ravi', territories: 'A; B', joined_on: '2026-01-01' })
+    const p = parseTable('mrs', asTable(rows)); expect(p.fatal).toBeUndefined(); expect(p.rows[0].v).toMatchObject({ code: 'MR-1', name: 'Ravi', hqs: 'A; B', joined_on: '2026-01-01' })
   })
   it('links', () => {
     const rows = linkExport('doctormrs', [{ owner_code: 'DR-1', mr_code: 'MR-1', valid_from: '2026-04-01', valid_to: null }])

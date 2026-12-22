@@ -54,7 +54,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
       <div className="stats">
         <Stat icon={ICON.doctor} label="Total doctors" value={allCount ?? 0} color="indigo" />
         <Stat icon={ICON.check} label="Active" value={activeCount ?? 0} color="green" />
-        <Stat icon={ICON.pin} label="Territories" value={new Set(terr.map(d => d.territory).filter(Boolean)).size} color="amber" />
+        <Stat icon={ICON.pin} label="Areas" value={new Set(terr.map(d => d.territory).filter(Boolean)).size} color="amber" />
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: -4 }}>
         <a className="btn sm" href={`/o/${slug}/doctors/export?${term ? `q=${encodeURIComponent(term)}&` : ''}${status ? `status=${status}&` : ''}${territory ? `territory=${encodeURIComponent(territory)}&` : ''}${hq ? `hq=${encodeURIComponent(hq)}` : ''}`} title="Download the doctors shown (all, or the current search and filters) as a file for Excel">Export{term || status || territory || hq ? ' this list' : ' all'} (CSV)</a>
@@ -68,8 +68,8 @@ export default async function Doctors({ params, searchParams }: { params: Promis
               <label className="lbl">Name<input className="fld" name="name" required minLength={2} /></label>
               <label className="lbl">Code<input className="fld" name="code" placeholder="auto (DR-0001)" /></label>
               <label className="lbl">Specialty<input className="fld" name="specialty" placeholder="optional" /></label>
-              <label className="lbl">Territory<select className="fld" name="territory" required defaultValue=""><option value="" disabled>{terrRows?.length ? 'Select Territory' : 'No Territory yet'}</option>{terrRows?.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select>
-                {!terrRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/territories`}>Territories</Link>.</small>}</label>
+              <label className="lbl">Area<select className="fld" name="territory" required defaultValue=""><option value="" disabled>{terrRows?.length ? 'Select Area' : 'No Area yet'}</option>{terrRows?.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select>
+                {!terrRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/territories`}>Areas</Link>.</small>}</label>
               <label className="lbl">HQ / City
                 <select className="fld" name="hq" required defaultValue=""><option value="" disabled>{hqRows?.length ? 'Select HQ / City' : 'No HQ / City yet'}</option>{hqRows?.map(h => <option key={h.name} value={h.name}>{h.name}</option>)}</select>
                 {!hqRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</small>}
@@ -93,7 +93,7 @@ export default async function Doctors({ params, searchParams }: { params: Promis
           <>
             <div className="scroll">
               <table>
-                <thead><tr><th>Doctor</th><th>Territory</th><th>HQ / City</th><th>Scheme</th><th>MR</th><th>ASM</th><th>Status</th></tr></thead>
+                <thead><tr><th>Doctor</th><th>Area</th><th>HQ / City</th><th>Scheme</th><th>MR</th><th>ASM</th><th>Status</th></tr></thead>
                 <tbody>
                   {docs.map(d => (
                     <tr key={d.id} data-status={d.active ? 'active' : 'inactive'}>

@@ -47,7 +47,7 @@ describe('import guard: file must fit the chosen type', () => {
   })
   it('sample shows the first rows and only the columns that have values', () => {
     const s = sampleRows('doctors', [{ v: { code: '', name: 'A', specialty: '', territory: 'T', hq: 'H' } }, { v: { code: '', name: 'B', specialty: '', territory: 'T', hq: 'H' } }])
-    expect(s.cols).toEqual(['Name', 'Territory', 'HQ / City']); expect(s.rows).toEqual([['A', 'T', 'H'], ['B', 'T', 'H']])
+    expect(s.cols).toEqual(['Name', 'Area', 'HQ / City']); expect(s.rows).toEqual([['A', 'T', 'H'], ['B', 'T', 'H']])
   })
 })
 

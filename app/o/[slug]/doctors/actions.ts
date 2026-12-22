@@ -25,7 +25,7 @@ async function pickHq(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId: stri
   return (data ?? []).find(h => h.name.replace(/\s+/g, ' ').trim().toLowerCase() === key)?.name ?? null
 }
 
-/** The Territory must be one of the active names in the Territories list; the list's own spelling is stored. */
+/** The Area must be one of the active names in the Areas list; the list's own spelling is stored. */
 async function pickTerritory(sb: Awaited<ReturnType<typeof loadOrg>>['sb'], orgId: string, typed: string, current?: string | null): Promise<string | null> {
   const { data } = await sb.from('territories').select('name').eq('org_id', orgId).eq('active', true).limit(5000)
   const key = typed.replace(/\s+/g, ' ').trim().toLowerCase()
@@ -37,12 +37,12 @@ export async function createDoctor(slug: string, fd: FormData) {
   const path = `/o/${slug}/doctors`
   const { sb, org } = await loadOrg(slug, path)
   const p = Create.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Enter the doctor’s name (at least 2 characters), the Territory and the HQ / City. All three are required.')
+  if (!p.success) back(path, 'error', 'Enter the doctor’s name (at least 2 characters), the Area and the HQ / City. All three are required.')
   try { await assertPerm(sb, org.id, 'doctors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   const hq = await pickHq(sb, org.id, p.data.hq)
   if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
   const territory = await pickTerritory(sb, org.id, p.data.territory)
-  if (!territory) back(path, 'error', 'Choose the Territory from the list. If it is not there, add it under Territories first.')
+  if (!territory) back(path, 'error', 'Choose the Area from the list. If it is not there, add it under Areas first.')
   let code = p.data.code
   if (!code) {
     // Running number: one past the highest DR- number, or the number of doctors, whichever is higher (same rule as the bulk import).
@@ -77,11 +77,11 @@ export async function updateDoctor(slug: string, fd: FormData) {
   const path = fd.get('from') === 'detail' && /^[0-9a-f-]{36}$/.test(id0) ? `/o/${slug}/doctors/${id0}` : `/o/${slug}/doctors`
   const { sb, org } = await loadOrg(slug, path)
   const p = Update.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Territory and HQ / City are required.')
+  if (!p.success) back(path, 'error', 'Area and HQ / City are required.')
   const hq = await pickHq(sb, org.id, p.data.hq)
   if (!hq) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
   const territory = await pickTerritory(sb, org.id, p.data.territory, (await sb.from('doctors').select('territory').eq('id', p.data.id).eq('org_id', org.id).maybeSingle()).data?.territory)
-  if (!territory) back(path, 'error', 'Choose the Territory from the list. If it is not there, add it under Territories first.')
+  if (!territory) back(path, 'error', 'Choose the Area from the list. If it is not there, add it under Areas first.')
   const ev = expectedVersion(fd)
   const upd = sb.from('doctors').update({
     territory, hq, scheme: p.data.scheme ?? null, settlement_cycle: p.data.settlement_cycle ?? 'monthly', mr_user_id: p.data.mr_user_id ?? null, asm_user_id: p.data.asm_user_id ?? null,

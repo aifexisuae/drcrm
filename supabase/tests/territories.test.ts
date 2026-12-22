@@ -28,6 +28,6 @@ describe('Territory master', () => {
   })
   it('has an import template with one Territory column', () => {
     expect(SPECS.territories.columns.map(c => c.key)).toEqual(['name'])
-    expect(templateCsv('territories')).toMatch(/Territory/)
+    expect(templateCsv('territories')).toMatch(/Area/)
   })
 })

@@ -4,8 +4,8 @@ import { SPECS } from '@/lib/import/rows'
 const head = (k: 'mrs' | 'productmrs' | 'doctormrs' | 'mrtargets') => SPECS[k].columns.map(c => c.label)
 
 export type MrRow = { id: string; code: string; name: string; joined_on: string | null; left_on: string | null }
-export function mrExport(mrs: MrRow[], territoriesOf: Map<string, string[]>): unknown[][] {
-  return [head('mrs'), ...mrs.map(m => [m.code, m.name, (territoriesOf.get(m.id) ?? []).join('; '), m.joined_on ?? '', m.left_on ?? ''])]
+export function mrExport(mrs: MrRow[], hqsOf: Map<string, string[]>): unknown[][] {
+  return [head('mrs'), ...mrs.map(m => [m.code, m.name, (hqsOf.get(m.id) ?? []).join('; '), m.joined_on ?? '', m.left_on ?? ''])]
 }
 
 export type LinkRow = { owner_code: string; mr_code: string; valid_from: string; valid_to: string | null }

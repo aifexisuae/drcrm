@@ -5,7 +5,7 @@ import { day, today } from '@/lib/format'
 import { ChangeHistory } from '@/components/ChangeHistory'
 import { VersionNote } from '@/components/VersionNote'
 import { Submit } from '@/components/Submit'
-import { updateMr, addMrTerritory, endMrTerritory } from '../actions'
+import { updateMr, addMrHq, endMrHq } from '../actions'
 
 export default async function MrDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug, id } = await params
@@ -17,8 +17,8 @@ export default async function MrDetail({ params, searchParams }: { params: Promi
   const { data: m } = await ctx.sb.from('mrs').select('id,code,name,active,joined_on,left_on,version,updated_at').eq('id', id).eq('org_id', ctx.org.id).maybeSingle()
   if (!m) notFound()
   const [{ data: links }, { data: all }] = await Promise.all([
-    ctx.sb.from('mr_territories').select('id,valid_from,valid_to,version,territory:territories(name)').eq('mr_id', id).eq('org_id', ctx.org.id).order('valid_from', { ascending: false }),
-    manage ? ctx.sb.from('territories').select('id,name').eq('org_id', ctx.org.id).eq('active', true).order('name').limit(5000) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    ctx.sb.from('mr_hqs').select('id,valid_from,valid_to,version,hq:hq_cities(name)').eq('mr_id', id).eq('org_id', ctx.org.id).order('valid_from', { ascending: false }),
+    manage ? ctx.sb.from('hq_cities').select('id,name').eq('org_id', ctx.org.id).eq('active', true).order('name').limit(5000) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
   ])
   const t = today()
   return (
@@ -46,20 +46,20 @@ export default async function MrDetail({ params, searchParams }: { params: Promi
       </div>
 
       <div className="card scroll">
-        <h2>Territories</h2>
-        {!links?.length ? <div className="empty">No territories yet.</div> : (
+        <h2>HQ / Cities</h2>
+        {!links?.length ? <div className="empty">No HQ / City linked yet.</div> : (
           <table>
-            <thead><tr><th>Territory</th><th>From</th><th>To</th><th /></tr></thead>
+            <thead><tr><th>HQ / City</th><th>From</th><th>To</th><th /></tr></thead>
             <tbody>
               {links.map(l => {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const name = (l as any).territory?.name as string | undefined
+                const name = (l as any).hq?.name as string | undefined
                 const ended = !!l.valid_to && (l.valid_to as string) < t
                 return (
                   <tr key={l.id}>
                     <td>{name ?? '—'}</td><td>{day(l.valid_from as string)}</td><td>{l.valid_to ? day(l.valid_to as string) : <span className="chip green">Current</span>}</td>
                     <td>{manage && !l.valid_to && !ended && (
-                      <form action={endMrTerritory.bind(null, slug)} className="row">
+                      <form action={endMrHq.bind(null, slug)} className="row">
                         <input type="hidden" name="id" value={l.id} /><input type="hidden" name="mr_id" value={m.id} /><input type="hidden" name="expected_version" value={l.version} />
                         <input className="fld" name="valid_to" type="date" required defaultValue={t} aria-label="End date" />
                         <Submit className="btn sm">End</Submit>
@@ -71,14 +71,14 @@ export default async function MrDetail({ params, searchParams }: { params: Promi
           </table>
         )}
         {manage && (
-          <form action={addMrTerritory.bind(null, slug)} className="row" style={{ marginTop: 12 }}>
+          <form action={addMrHq.bind(null, slug)} className="row" style={{ marginTop: 12 }}>
             <input type="hidden" name="mr_id" value={m.id} />
-            <label className="lbl">Add territory<select className="fld" name="territory_id" required defaultValue=""><option value="" disabled>{all?.length ? 'Select Territory' : 'No Territory yet'}</option>{all?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+            <label className="lbl">Add HQ / City<select className="fld" name="hq_id" required defaultValue=""><option value="" disabled>{all?.length ? 'Select HQ / City' : 'No HQ / City yet'}</option>{all?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
             <label className="lbl">From<input className="fld" name="valid_from" type="date" required defaultValue={t} /></label>
             <Submit className="btn pri auto">Add</Submit>
           </form>
         )}
-        {manage && !all?.length && <p className="muted">Add the list first under <Link href={`/o/${slug}/territories`}>Territories</Link>.</p>}
+        {manage && !all?.length && <p className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</p>}
       </div>
       <ChangeHistory sb={ctx.sb} orgId={ctx.org.id} entity="mrs" id={m.id} />
     </main>

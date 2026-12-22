@@ -10,7 +10,7 @@ describe('history rows (plain text)', () => {
   it('shows one row per changed field with old and new, and hides bookkeeping fields', () => {
     const rows = historyRows([e(5, 'update', { changed: { territory: { old: 'RtNagar', new: 'RtNagar-T1' }, active: { old: true, new: false }, version: { old: 1, new: 2 }, updated_at: { old: 'a', new: 'b' } } })])
     expect(rows.map(r => [r.field, r.from, r.to, r.version, r.who])).toEqual([
-      ['Territory', 'RtNagar', 'RtNagar-T1', 'v2', 'Asha'], ['Status', 'Active', 'Inactive', 'v2', 'Asha']])
+      ['Area', 'RtNagar', 'RtNagar-T1', 'v2', 'Asha'], ['Status', 'Active', 'Inactive', 'v2', 'Asha']])
     expect(rows.map(r => r.first)).toEqual([true, false])
   })
   it('names people instead of ids', () => {

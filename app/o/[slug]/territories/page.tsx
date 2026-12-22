@@ -4,8 +4,8 @@ import { Submit } from '@/components/Submit'
 import { LiveSearch } from '@/components/LiveSearch'
 import { addTerritory, setTerritoryActive } from './actions'
 
-/** The list of allowed Territory values. Doctors pick from it; the bulk import checks against it. */
-export default async function Territories({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
+/** The list of allowed Area values. Doctors pick from it; the bulk import checks against it. */
+export default async function Areas({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string>> }) {
   const { slug } = await params
   const sp = await searchParams
   const f = flash(sp)
@@ -25,30 +25,30 @@ export default async function Territories({ params, searchParams }: { params: Pr
   const link = (p: number) => `/o/${slug}/territories?${term ? `q=${encodeURIComponent(term)}&` : ''}page=${p}`
   return (
     <main>
-      <h1>Territories</h1>
-      <p className="sub">The allowed Territory values for doctors. When a doctor is added, edited or bulk imported, the Territory must be one of these. {all ?? 0} in the list, {on ?? 0} switched on.</p>
+      <h1>Areas</h1>
+      <p className="sub">The allowed Area values for doctors. When a doctor is added, edited or bulk imported, the Area must be one of these. {all ?? 0} in the list, {on ?? 0} switched on.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       {manage && (
         <details className="add">
-          <summary className="btn pri">+ Add Territory</summary>
+          <summary className="btn pri">+ Add Area</summary>
           <form className="card" action={addTerritory.bind(null, slug)}>
-            <h2>Add a Territory</h2>
+            <h2>Add a Area</h2>
             <div className="row">
               <label className="lbl">Name<input className="fld" name="name" required maxLength={80} /></label>
               <Submit className="btn pri auto">Add</Submit>
             </div>
-            <p className="muted" style={{ marginTop: 10 }}>Have a whole list? Upload it in <Link href={`/o/${slug}/import`}>Bulk import</Link> (choose “Territories”).</p>
+            <p className="muted" style={{ marginTop: 10 }}>Have a whole list? Upload it in <Link href={`/o/${slug}/import`}>Bulk import</Link> (choose “Areas”).</p>
           </form>
         </details>
       )}
       <div className="card listcard">
-        <LiveSearch base={`/o/${slug}/territories`} q={term} placeholder="Search Territory" label="Search Territory" />
-        {!rows?.length ? <div className="empty">{term ? 'No Territory matches that search.' : <>The list is empty. Add the first one{manage ? ' above, or upload your list in Bulk import' : ''}.</>}</div> : (
+        <LiveSearch base={`/o/${slug}/territories`} q={term} placeholder="Search Area" label="Search Area" />
+        {!rows?.length ? <div className="empty">{term ? 'No Area matches that search.' : <>The list is empty. Add the first one{manage ? ' above, or upload your list in Bulk import' : ''}.</>}</div> : (
           <>
             <div className="scroll">
               <table>
-                <thead><tr><th>Territory</th><th>Doctors</th><th>Status</th>{manage && <th />}</tr></thead>
+                <thead><tr><th>Area</th><th>Doctors</th><th>Status</th>{manage && <th />}</tr></thead>
                 <tbody>
                   {rows.map(r => (
                     <tr key={r.id}>

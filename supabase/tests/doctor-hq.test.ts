@@ -12,7 +12,7 @@ describe('doctor HQ / City', () => {
   it('Territory and HQ / City are both required, and the template carries both', () => {
     const req = SPECS.doctors.columns.filter(c => c.required).map(c => c.key)
     expect(req).toEqual(expect.arrayContaining(['territory', 'hq']))
-    expect(templateCsv('doctors').split('\r\n')[0]).toMatch(/Territory,HQ \/ City/)
+    expect(templateCsv('doctors').split('\r\n')[0]).toMatch(/Area,HQ \/ City/)
     const p = parseTable('doctors', parseCsv(templateCsv('doctors')))
     expect(p.errors).toEqual([])
     expect(p.rows[0].v.hq).toBe('Bengaluru')
@@ -27,7 +27,7 @@ describe('doctor HQ / City', () => {
   it('rejects a doctor row with no Territory or no HQ', () => {
     const p = parseTable('doctors', [['Doctor code', 'Name', 'Territory', 'HQ'], ['D1', 'Dr A', '', 'Pune'], ['D2', 'Dr B', 'Z', '']])
     expect(p.rows).toHaveLength(0)
-    expect(p.errors.map(e => e.message)).toEqual(['Missing Territory.', 'Missing HQ / City.'])
+    expect(p.errors.map(e => e.message)).toEqual(['Missing Area.', 'Missing HQ / City.'])
   })
   it('a file with no HQ column is refused with a clear message', () => {
     expect(parseTable('doctors', [['Doctor code', 'Name', 'Territory'], ['D1', 'Dr A', 'Z']]).fatal).toMatch(/HQ \/ City/)

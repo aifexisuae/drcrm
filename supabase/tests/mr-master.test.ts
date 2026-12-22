@@ -33,9 +33,9 @@ describe('MR master (database)', () => {
 
 describe('MR import template', () => {
   it('has the five columns and parses its own example', () => {
-    expect(templateCsv('mrs').split('\r\n')[0]).toMatch(/MR code.*MR name.*Territories.*Joining date.*Leaving date/)
+    expect(templateCsv('mrs').split('\r\n')[0]).toMatch(/MR code.*MR name.*HQ \/ Cities.*Joining date.*Leaving date/)
     const p = parseTable('mrs', parseCsv(templateCsv('mrs')))
     expect(p.errors).toEqual([])
-    expect(p.rows[0].v.territories).toBe('Indiranagar; Jayanagar')
+    expect(p.rows[0].v.hqs).toBe('Bengaluru; Mysuru')
   })
 })

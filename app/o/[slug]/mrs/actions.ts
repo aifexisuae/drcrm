@@ -44,35 +44,35 @@ export async function updateMr(slug: string, fd: FormData) {
   back(path, 'ok', 'MR saved.')
 }
 
-const AddT = z.object({ mr_id: z.string().uuid(), territory_id: z.string().uuid(), valid_from: day })
+const AddT = z.object({ mr_id: z.string().uuid(), hq_id: z.string().uuid(), valid_from: day })
 
-export async function addMrTerritory(slug: string, fd: FormData) {
+export async function addMrHq(slug: string, fd: FormData) {
   const p0 = fields(fd)
   const path = `/o/${slug}/mrs/${String(p0.mr_id ?? '')}`
   const { sb, org } = await loadOrg(slug, path)
   const p = AddT.safeParse(p0)
-  if (!p.success) back(path, 'error', 'Choose the Territory and the date it starts.')
+  if (!p.success) back(path, 'error', 'Choose the HQ / City and the date it starts.')
   try { await assertPerm(sb, org.id, 'mrs.manage') } catch (e) { back(path, 'error', (e as Error).message) }
-  const { data: t } = await sb.from('territories').select('id').eq('id', p.data.territory_id).eq('org_id', org.id).eq('active', true).maybeSingle()
-  if (!t) back(path, 'error', 'Choose the Territory from the list. If it is not there, add it under Territories first.')
-  const { error } = await sb.from('mr_territories').insert({ org_id: org.id, mr_id: p.data.mr_id, territory_id: p.data.territory_id, valid_from: p.data.valid_from })
-  if (error) back(path, 'error', friendly(error.message, { mr_territories_org_id_mr_id_territory_id_valid_from_key: 'This MR already has that territory from that date.' }))
-  back(path, 'ok', 'Territory added.')
+  const { data: t } = await sb.from('hq_cities').select('id').eq('id', p.data.hq_id).eq('org_id', org.id).eq('active', true).maybeSingle()
+  if (!t) back(path, 'error', 'Choose the HQ / City from the list. If it is not there, add it under HQ / Cities first.')
+  const { error } = await sb.from('mr_hqs').insert({ org_id: org.id, mr_id: p.data.mr_id, hq_id: p.data.hq_id, valid_from: p.data.valid_from })
+  if (error) back(path, 'error', friendly(error.message, { mr_hqs_org_id_mr_id_hq_id_valid_from_key: 'This MR already has that HQ / City from that date.' }))
+  back(path, 'ok', 'HQ / City added.')
 }
 
 const EndT = z.object({ id: z.string().uuid(), mr_id: z.string().uuid(), valid_to: day })
 
-export async function endMrTerritory(slug: string, fd: FormData) {
+export async function endMrHq(slug: string, fd: FormData) {
   const p0 = fields(fd)
   const path = `/o/${slug}/mrs/${String(p0.mr_id ?? '')}`
   const { sb, org } = await loadOrg(slug, path)
   const p = EndT.safeParse(p0)
-  if (!p.success) back(path, 'error', 'Enter the date the territory ends.')
+  if (!p.success) back(path, 'error', 'Enter the date the HQ / City ends.')
   try { await assertPerm(sb, org.id, 'mrs.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   const ev = expectedVersion(fd)
-  const upd = sb.from('mr_territories').update({ valid_to: p.data.valid_to }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).eq('mr_id', p.data.mr_id)
+  const upd = sb.from('mr_hqs').update({ valid_to: p.data.valid_to }, { count: 'exact' }).eq('id', p.data.id).eq('org_id', org.id).eq('mr_id', p.data.mr_id)
   const { error, count } = await (ev ? upd.eq('version', ev) : upd)
-  if (error) back(path, 'error', friendly(error.message, { mr_territories_check: 'The end date cannot be before the start date.' }))
-  if (!count) back(path, 'error', await whyNoRows(sb, 'mr_territories', { id: p.data.id, org_id: org.id }, ev))
-  back(path, 'ok', 'Territory ended.')
+  if (error) back(path, 'error', friendly(error.message, { mr_hqs_check: 'The end date cannot be before the start date.' }))
+  if (!count) back(path, 'error', await whyNoRows(sb, 'mr_hqs', { id: p.data.id, org_id: org.id }, ev))
+  back(path, 'ok', 'HQ / City ended.')
 }

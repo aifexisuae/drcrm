@@ -70,7 +70,7 @@ describe('doctor codes are a running number', () => {
 describe('doctor import checks Territory against the list', () => {
   it('rejects a territory that is not in the list and stores the list spelling otherwise', () => {
     const bad = plan([row(2, { territory: 'Nowhere' })])
-    expect(bad.errors[0].message).toMatch(/not in the Territories list/)
+    expect(bad.errors[0].message).toMatch(/not in the Areas list/)
     const ok = plan([row(3, { territory: 'zone 2' })])
     expect(ok.errors).toEqual([])
     expect(ok.creates[0].rec.territory).toBe('Zone 2')

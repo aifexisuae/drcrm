@@ -10,7 +10,7 @@ export async function addTerritory(slug: string, fd: FormData) {
   const path = `/o/${slug}/territories`
   const { sb, org } = await loadOrg(slug, path)
   const p = Add.safeParse(fields(fd))
-  if (!p.success) back(path, 'error', 'Enter the Territory name.')
+  if (!p.success) back(path, 'error', 'Enter the Area name.')
   try { await assertPerm(sb, org.id, 'doctors.manage') } catch (e) { back(path, 'error', (e as Error).message) }
   const { error } = await sb.from('territories').insert({ org_id: org.id, name: p.data.name })
   if (error) back(path, 'error', friendly(error.message, { territories_org_name: `${p.data.name} is already in the list.` }))
@@ -19,7 +19,7 @@ export async function addTerritory(slug: string, fd: FormData) {
 
 const Toggle = z.object({ id: z.string().uuid(), active: z.enum(['true', 'false']) })
 
-/** Switching a Territory off only removes it from the choices for new doctors; doctors already on it keep it. */
+/** Switching a Area off only removes it from the choices for new doctors; doctors already on it keep it. */
 export async function setTerritoryActive(slug: string, fd: FormData) {
   const path = `/o/${slug}/territories`
   const { sb, org } = await loadOrg(slug, path)
@@ -30,5 +30,5 @@ export async function setTerritoryActive(slug: string, fd: FormData) {
   const { error, count } = await (ev ? upd.eq('version', ev) : upd)
   if (error) back(path, 'error', friendly(error.message))
   if (!count) back(path, 'error', await whyNoRows(sb, 'territories', { id: p.data.id, org_id: org.id }, ev))
-  back(path, 'ok', p.data.active === 'true' ? 'Territory switched on.' : 'Territory switched off.')
+  back(path, 'ok', p.data.active === 'true' ? 'Area switched on.' : 'Area switched off.')
 }

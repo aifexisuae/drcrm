@@ -96,7 +96,7 @@ export default async function DoctorLedger({ params, searchParams }: { params: P
           <form className="card" action={updateDoctor.bind(null, slug)}>
             <input type="hidden" name="id" value={doc.id} /><input type="hidden" name="from" value="detail" /><input type="hidden" name="expected_version" value={doc.version} />
             <div className="row">
-              <label className="lbl">Territory<select className="fld" name="territory" required defaultValue={doc.territory ?? ''}>{doc.territory && !terrRows?.some(t => t.name === doc.territory) && <option value={doc.territory}>{doc.territory}</option>}{!doc.territory && <option value="" disabled>Select Territory</option>}{terrRows?.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select></label>
+              <label className="lbl">Area<select className="fld" name="territory" required defaultValue={doc.territory ?? ''}>{doc.territory && !terrRows?.some(t => t.name === doc.territory) && <option value={doc.territory}>{doc.territory}</option>}{!doc.territory && <option value="" disabled>Select Area</option>}{terrRows?.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select></label>
               <label className="lbl">HQ / City
                 <select className="fld" name="hq" required defaultValue={doc.hq && hqRows?.some(h => h.name === doc.hq) ? doc.hq : ''}><option value="" disabled>{hqRows?.length ? 'Select HQ / City' : 'No HQ / City yet'}</option>{hqRows?.map(h => <option key={h.name} value={h.name}>{h.name}</option>)}</select>
                 {!hqRows?.length && <small className="muted">Add the list first under <Link href={`/o/${slug}/hq`}>HQ / Cities</Link>.</small>}

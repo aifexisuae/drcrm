@@ -11,7 +11,7 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'code', label: 'Doctor code (blank = new doctor; filled = update)', synonyms: ['doctor code', 'dr code', 'code'], example: '' },
     { key: 'name', label: 'Name', required: true, synonyms: ['name', 'doctor name', 'doctor'], example: 'Dr Layla Hassan' },
     { key: 'specialty', label: 'Specialty', synonyms: ['specialty', 'speciality'], example: 'Cardiology' },
-    { key: 'territory', label: 'Territory', required: true, synonyms: ['territory', 'area', 'region', 'place', 'town'], example: 'Bagalkot' },
+    { key: 'territory', label: 'Area', required: true, synonyms: ['territory', 'area', 'region', 'place', 'town'], example: 'Bagalkot' },
     { key: 'hq', label: 'HQ / City', required: true, synonyms: ['hq/city', 'hq / city', 'hq', 'hq city', 'headquarters', 'headquarter', 'city'], example: 'Bengaluru' },
     { key: 'scheme', label: 'Scheme', synonyms: ['scheme', 'scheme (buy+free)'], example: '10+2' },
     { key: 'country', label: 'Country', synonyms: ['country', 'country code'], example: 'AE' },
@@ -25,12 +25,12 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'name', label: 'HQ / City', required: true, synonyms: ['hq/city', 'hq / city', 'hq', 'hq city', 'city', 'name', 'headquarters', 'headquarter'], example: 'Bengaluru' },
   ] },
   territories: { columns: [
-    { key: 'name', label: 'Territory', required: true, synonyms: ['territory', 'territories', 'area', 'name'], example: 'Indiranagar' },
+    { key: 'name', label: 'Area', required: true, synonyms: ['territory', 'territories', 'area', 'name'], example: 'Indiranagar' },
   ] },
   mrs: { columns: [
     { key: 'code', label: 'MR code (blank = new MR; filled = update)', synonyms: ['mr code', 'code'], example: '' },
     { key: 'name', label: 'MR name', required: true, synonyms: ['mr name', 'name', 'medical representative', 'representative'], example: 'Ravi Kumar' },
-    { key: 'territories', label: 'Territories (separate with ;)', synonyms: ['territories', 'territory', 'areas'], example: 'Indiranagar; Jayanagar' },
+    { key: 'hqs', label: 'HQ / Cities (separate with ;)', synonyms: ['hq / cities', 'hq cities', 'hq / city', 'hqs', 'hq', 'cities', 'city'], example: 'Bengaluru; Mysuru' },
     { key: 'joined_on', label: 'Joining date', synonyms: ['joining date', 'joined', 'joined on', 'date of joining'], example: '2026-01-01' },
     { key: 'left_on', label: 'Leaving date', synonyms: ['leaving date', 'left', 'left on', 'date of leaving'], example: '' },
   ] },

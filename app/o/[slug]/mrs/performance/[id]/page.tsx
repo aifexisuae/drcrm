@@ -9,7 +9,7 @@ import { saveMrTarget, removeMrTarget } from '../actions'
 type Mo = { month: string; quantity: string; value: string; target_value: string | null; target_qty: string | null }
 type Bd = { key: string; label: string; extra: string | null; quantity: string; value: string; lines: string }
 type Tv = { product_id: string; product_name: string; target_value: string | null; target_qty: string | null; actual_value: string; actual_qty: string }
-const TABS = [['doctor', 'Doctors'], ['product', 'Products'], ['territory', 'Territories'], ['chemist', 'Chemists'], ['distributor', 'Distributors'], ['target', 'Target vs actual']] as const
+const TABS = [['doctor', 'Doctors'], ['product', 'Products'], ['territory', 'Areas'], ['chemist', 'Chemists'], ['distributor', 'Distributors'], ['target', 'Target vs actual']] as const
 
 /** One MR: totals, month by month against target, and a breakdown by doctor, product, territory, chemist or distributor. */
 export default async function MrPerformanceDetail({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -90,7 +90,7 @@ export default async function MrPerformanceDetail({ params, searchParams }: { pa
         <div className="card listcard scroll">
           {!rows.length ? <div className="empty">No MR-attributed sales in this period.</div> : (
             <table>
-              <thead><tr><th>{TABS.find(t => t[0] === tab)![1].replace(/s$/, '')}</th>{tab === 'doctor' && <th>Territory</th>}{tab === 'chemist' && <th>Doctor</th>}<th>Quantity</th><th>Value</th><th>Share</th></tr></thead>
+              <thead><tr><th>{TABS.find(t => t[0] === tab)![1].replace(/s$/, '')}</th>{tab === 'doctor' && <th>Area</th>}{tab === 'chemist' && <th>Doctor</th>}<th>Quantity</th><th>Value</th><th>Share</th></tr></thead>
               <tbody>{rows.map(x => <tr key={x.key}><td>{x.label ?? '—'}</td>{(tab === 'doctor' || tab === 'chemist') && <td>{x.extra ?? '—'}</td>}<td>{Number(x.quantity).toLocaleString()}</td><td>{money(Number(x.value), cur)}</td><td>{value ? pct((Number(x.value) / value) * 100, 1) : '—'}</td></tr>)}</tbody>
             </table>
           )}

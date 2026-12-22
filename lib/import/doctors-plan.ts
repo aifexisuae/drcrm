@@ -17,7 +17,7 @@ const key = (name: string, territory: string | null, hq: string | null) => [norm
 export function planDoctors(input: {
   rows: { row: number; v: Record<string, string> }[]
   existing: ExistingDoctor[]
-  terrByKey: Map<string, string>        // lower-cased Territory -> the list's own spelling
+  terrByKey: Map<string, string>        // lower-cased Area -> the list's own spelling
   hqByKey: Map<string, string>          // lower-cased HQ / City -> the list's own spelling
   userByEmail: Map<string, string>      // lower-cased email -> user id
   orgId: string
@@ -34,7 +34,7 @@ export function planDoctors(input: {
     const hq = hqByKey.get(v.hq.replace(/\s+/g, ' ').trim().toLowerCase())
     if (!hq) { fail(row, hqByKey.size ? `HQ / City “${v.hq}” is not in the HQ / Cities list. Fix the spelling, or add it to the list first.` : 'The HQ / Cities list is empty. Import or add the HQ / Cities first.'); continue }
     const territory = terrByKey.get(v.territory.replace(/\s+/g, ' ').trim().toLowerCase())
-    if (!territory) { fail(row, terrByKey.size ? `Territory “${v.territory}” is not in the Territories list. Fix the spelling, or add it to the list first.` : 'The Territories list is empty. Import or add the Territories first.'); continue }
+    if (!territory) { fail(row, terrByKey.size ? `Area “${v.territory}” is not in the Areas list. Fix the spelling, or add it to the list first.` : 'The Areas list is empty. Import or add the Areas first.'); continue }
     if (v.country && !/^[A-Za-z]{2}$/.test(v.country)) { fail(row, `Country “${v.country}” must be a two-letter code such as AE or IN.`); continue }
     const cleared = v.cleared_till ? parseClearedTill(v.cleared_till) : null
     if (v.cleared_till && !cleared) { fail(row, `Cleared till “${v.cleared_till}” is not a month or date. Use 2026-09 or 30/09/2026.`); continue }

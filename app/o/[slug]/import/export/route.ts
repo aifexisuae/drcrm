@@ -19,7 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   const mrCode = new Map(mrs.map(m => [m.id, m.code]))
 
   if (kind === 'mrs') {
-    const links = await pageAllWaves<{ mr_id: string; territory: { name: string } | { name: string }[] | null }>((a, b) => sb.from('mr_territories').select('mr_id,territory:territories(name)').eq('org_id', org.id).is('valid_to', null).order('id').range(a, b) as never)
+    const links = await pageAllWaves<{ mr_id: string; territory: { name: string } | { name: string }[] | null }>((a, b) => sb.from('mr_hqs').select('mr_id,territory:hq_cities(name)').eq('org_id', org.id).is('valid_to', null).order('id').range(a, b) as never)
     const of = new Map<string, string[]>()
     for (const l of links) { const t = Array.isArray(l.territory) ? l.territory[0] : l.territory; if (t) of.set(l.mr_id, [...(of.get(l.mr_id) ?? []), t.name]) }
     return csvResponse(exportName('mrs'), mrExport(mrs, of))

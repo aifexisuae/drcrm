@@ -38,7 +38,7 @@ export default async function Mappings({ params, searchParams }: { params: Promi
         {!!nRevoked && <Stat icon={ICON.doctor} label="Revoked" value={nRevoked} color="indigo" />}
       </div>
       <div className="card listcard">
-        <LiveSearch base={`/o/${slug}/mappings`} q={term} placeholder="Search doctor, chemist, code, territory or tax ID" label="Search mappings"
+        <LiveSearch base={`/o/${slug}/mappings`} q={term} placeholder="Search doctor, chemist, code, area or tax ID" label="Search mappings"
           select={{ name: 'status', value: status, label: 'Status', options: [{ value: '', label: 'All statuses' }, { value: 'approved', label: 'Approved' }, { value: 'proposed', label: 'Awaiting approval' }, { value: 'revoked', label: 'Revoked' }] }} />
         {!rows?.length ? <div className="empty">{term || status ? 'No link matches that search.' : 'No doctor–chemist links yet. Open a chemist and propose one, or use Bulk import with the mappings template.'}</div> : (
           <>

@@ -49,7 +49,7 @@ export default async function Cleanup({ params, searchParams }: { params: Promis
         <input type="hidden" name="kind" value={kind} />
         <div className="cl-filters">
           {txt('q', kind === 'chemist' ? 'Search (name, code, address)' : kind === 'doctor' ? 'Search (name, code, MR)' : 'Search (name)')}
-          {kind !== 'distributor' ? txt('loc', kind === 'chemist' ? 'Location (address or city)' : 'Territory or HQ contains') : null}
+          {kind !== 'distributor' ? txt('loc', kind === 'chemist' ? 'Location (address or city)' : 'Area or HQ contains') : null}
           {kind === 'doctor' && txt('specialty', 'Specialty')}
           {txt('country', 'Country')}
           {sel('status', 'Status', [['', 'All'], ['active', 'Active'], ['inactive', 'Inactive']])}

@@ -6,7 +6,7 @@ export type HistoryRow = { key: string; entryId: number; first: boolean; at: str
 const SKIP = new Set(['version', 'updated_at', 'updated_by', 'created_at', 'org_id', 'id'])
 const LABEL: Record<string, string> = {
   hq: 'HQ / City', mr_user_id: 'MR', asm_user_id: 'ASM', mr_name: 'MR name', settlement_cycle: 'Settlement cycle', cleared_till: 'Cleared till', tax_id: 'Tax ID', tax_id_type: 'Tax ID type',
-  registered_name: 'Registered name', trading_name: 'Trading name', active: 'Status', pack: 'Pack', aliases: 'Other names', scheme: 'Scheme', territory: 'Territory', specialty: 'Specialty', name: 'Name', code: 'Code', country: 'Country', address: 'Address',
+  registered_name: 'Registered name', trading_name: 'Trading name', active: 'Status', pack: 'Pack', aliases: 'Other names', scheme: 'Scheme', territory: 'Area', specialty: 'Specialty', name: 'Name', code: 'Code', country: 'Country', address: 'Address',
 }
 const humanize = (k: string) => LABEL[k] ?? (k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' '))
 const clip = (s: string, n = 80) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
@@ -39,10 +39,10 @@ export function mrIdsIn(entries: HistoryEntry[]): string[] {
   return [...ids]
 }
 
-/** Territory ids named in an MR's territory entries, so their names can be shown. */
-export function territoryIdsIn(entries: HistoryEntry[]): string[] {
+/** HQ / City ids named in an MR's HQ / City entries, so their names can be shown. */
+export function hqIdsIn(entries: HistoryEntry[]): string[] {
   const ids = new Set<string>()
-  for (const e of entries) if (e.entity === 'mr_territories') { const t = obj(obj(e.details).row).territory_id; if (typeof t === 'string') ids.add(t) }
+  for (const e of entries) if (e.entity === 'mr_hqs' || e.entity === 'mr_territories') { const t = obj(obj(e.details).row).hq_id ?? obj(obj(e.details).row).territory_id; if (typeof t === 'string') ids.add(t) }
   return [...ids]
 }
 
@@ -61,13 +61,14 @@ export function historyRows(entries: HistoryEntry[], nameOf: (id: string) => str
       else if (e.action === 'update' && obj(obj(d.changed).valid_to).new !== undefined) push('MR link ended', '—', `${who2} to ${String(obj(obj(d.changed).valid_to).new ?? '—')}`, '—')
       continue
     }
-    if (e.entity === 'mr_territories') {
+    if (e.entity === 'mr_hqs' || e.entity === 'mr_territories') {
       const r = obj(d.row)
-      const tname = (typeof r.territory_id === 'string' && nameOf(r.territory_id)) || 'A territory'
-      if (e.action === 'insert') push('Territory added', '—', `${tname} from ${String(r.valid_from ?? '—')}`, '—')
+      const hid = r.hq_id ?? r.territory_id
+      const tname = (typeof hid === 'string' && nameOf(hid)) || 'An HQ / City'
+      if (e.action === 'insert') push('HQ / City added', '—', `${tname} from ${String(r.valid_from ?? '—')}`, '—')
       else if (e.action === 'update') {
         const ch = obj(d.changed)
-        if (obj(ch.valid_to).new !== undefined) push('Territory ended', '—', `${String(obj(ch.valid_to).new ?? '—')}`, '—')
+        if (obj(ch.valid_to).new !== undefined) push('HQ / City ended', '—', `${String(obj(ch.valid_to).new ?? '—')}`, '—')
       }
       continue
     }
