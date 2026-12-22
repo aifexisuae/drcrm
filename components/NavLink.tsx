@@ -39,6 +39,8 @@ const ICONS: Record<string, string> = {
   workflow: 'M6 3v6M6 15v6M18 9v6M6 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   'read-logs': 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5a2 2 0 0 1 2-2h14v14H6.5A2.5 2.5 0 0 0 4 19.5z',
   cleanup: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5',
+  billing: 'M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20M6 15h4',
+  costs: 'M3 3v18h18M7 14l4-4 3 3 5-6',
   audit: 'M9 12h6M9 16h6M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v5h5',
 }
 
@@ -47,9 +49,10 @@ function Pend() { const { pending } = useLinkStatus(); return pending ? <span cl
 
 export function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
   const path = usePathname()
-  const root = href.split('/').length <= 3
-  const on = root ? path === href : path === href || path.startsWith(href + '/')
-  const key = href.split('/')[3] ?? ''
+  const admin = href === '/admin' || href.startsWith('/admin/')   // the platform console has no organisation in its address
+  const root = !admin && href.split('/').length <= 3
+  const on = href === '/admin' ? path === href || path.startsWith('/admin/orgs') : root ? path === href : path === href || path.startsWith(href + '/')
+  const key = admin ? (href.split('/')[2] ?? 'team') : href.split('/')[3] ?? ''
   return (
     <Link className={on ? 'nav on' : 'nav'} href={href} aria-current={on ? 'page' : undefined}>
       <span className={`ico t-${key || 'home'}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[key] ?? ICONS['']} /></svg></span>

@@ -808,3 +808,5 @@ details.edit[open]>summary.aim-plus{margin-bottom:0}
 .shell[data-theme="workspace"] .btn.pri:hover{background:#1e293b;border-color:#1e293b}
 .shell[data-theme="workspace"] .kpi:before{display:none}
 .shell[data-theme="workspace"] .kpi:nth-child(n) .v{color:#0f172a}
+.t-billing{--t:#4ade80}.t-costs{--t:#fbbf24}
+tfoot td{border-bottom:0;border-top:1px solid var(--line)}
