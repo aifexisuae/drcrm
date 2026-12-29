@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand'
 import { signIn } from './actions'
 import { flash } from '@/lib/auth'
 import { Submit } from '@/components/Submit'
@@ -9,7 +10,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Re
   return (
     <main className="authwrap">
       <form className="authcard stack" action={signIn}>
-        <div><h1>Sign in</h1><p className="sub">Nemus CRM · Doctor business and settlement</p></div>
+        <div><h1>Sign in</h1><p className="sub">{APP_NAME} · Doctor business and settlement</p></div>
         {f.error && <div className="flash error" role="alert">{f.error}</div>}
         {f.ok && <div className="flash ok">{f.ok}</div>}
         <input type="hidden" name="next" value={next} />

@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand'
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import { monthName } from './calc'
 import type { Bill } from './data'
@@ -16,7 +17,7 @@ export async function billPdf(bill: Bill, orgName: string): Promise<Uint8Array> 
   const down = (h: number) => { y -= h; if (y < 60) { page = doc.addPage([595, 842]); y = 790 } }
   const rule = () => { page.drawLine({ start: { x: 50, y: y + 12 }, end: { x: 545, y: y + 12 }, thickness: 0.6, color: rgb(0.8, 0.82, 0.87) }) }
 
-  text(bill.status === 'draft' ? 'Nemus CRM - DRAFT statement of charges' : 'Nemus CRM - Statement of charges', 50, 16, bold); down(26)
+  text(bill.status === 'draft' ? `${APP_NAME} - DRAFT statement of charges` : `${APP_NAME} - Statement of charges`, 50, 16, bold); down(26)
   text(orgName, 50, 12, bold); down(16)
   text(`Month: ${monthName(bill.month)}${bill.due_date ? `     Due: ${bill.due_date}` : ''}`, 50); down(30)
   text('Charge', 50, 10, bold); text('Quantity used', 195, 10, bold); text('Rate', 345, 10, bold); right('Amount', 10, bold); down(20)

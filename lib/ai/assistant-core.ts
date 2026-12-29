@@ -1,3 +1,4 @@
+import { APP_NAME } from '../brand'
 /**
  * Pure helpers for the AI assistant (no database, no network), so they can be unit tested.
  * The assistant never lets the model invent numbers: every figure it can talk about is gathered by code
@@ -7,7 +8,7 @@ import { normName, normTax, similarity } from '../statements/match'
 
 export type Card = { title: string; detail: string; href: string; action: string; tone?: 'amber' | 'red' | 'blue' | 'green' }
 
-export const SYSTEM_PROMPT = `You are the Nemus CRM assistant, built into a pharma doctor-business and settlement system.
+export const SYSTEM_PROMPT = `You are the ${APP_NAME} assistant, built into a pharma doctor-business and settlement system.
 Rules you must follow:
 - Answer ONLY from the FACTS and PROCESS sections below. Never invent or estimate a number, name, date or status.
 - If the answer is not in FACTS, say you cannot see it. The signed-in person may simply not have access to it. Do not guess.

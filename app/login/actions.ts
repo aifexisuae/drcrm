@@ -1,4 +1,5 @@
 'use server'
+import { APP_NAME } from '@/lib/brand'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { supabaseServer } from '@/lib/supabase/server'
@@ -70,7 +71,7 @@ export async function sendReset(formData: FormData) {
     if (prof) {   // only existing accounts; the response below is identical either way
       const { data: m } = await admin.from('memberships').select('organization:organizations(name)').eq('user_id', prof.id).limit(1).maybeSingle()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const orgName = ((m as any)?.organization?.name as string) ?? 'Nemus CRM'
+      const orgName = ((m as any)?.organization?.name as string) ?? APP_NAME
       const { data, error } = await admin.auth.admin.generateLink({ type: 'recovery', email: addr })
       if (!error && data?.properties?.hashed_token) {
         const url = `${process.env.NEXT_PUBLIC_SITE_URL}/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=recovery&next=/set-password`

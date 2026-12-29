@@ -19,8 +19,8 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'mr_name', label: 'MR name', legacy: true, synonyms: ['mr name', 'mr code', 'medical representative', 'mr', 'representative', 'field staff'], example: 'Ravi Kumar' },
     { key: 'cleared_till', label: 'Cleared till (month or date)', synonyms: ['cleared till', 'cleared up to', 'cleared upto', 'settled till'], example: '2026-09' },
     { key: 'settlement_cycle', label: 'Settlement cycle (monthly or quarterly)', synonyms: ['settlement cycle', 'settlement', 'cycle', 'settlement frequency', 'payout cycle'], example: 'Monthly' },
-    { key: 'mr_email', label: 'MR email', legacy: true, synonyms: ['mr email', 'mr login'], example: 'mr@nemus.com' },
-    { key: 'asm_email', label: 'ASM email', synonyms: ['asm email', 'asm', 'asm login'], example: 'asm@nemus.com' },
+    { key: 'mr_email', label: 'MR email', legacy: true, synonyms: ['mr email', 'mr login'], example: 'mr@company.com' },
+    { key: 'asm_email', label: 'ASM email', synonyms: ['asm email', 'asm', 'asm login'], example: 'asm@company.com' },
   ] },
   hqs: { columns: [
     { key: 'name', label: 'HQ / City', required: true, synonyms: ['hq/city', 'hq / city', 'hq', 'hq city', 'city', 'name', 'headquarters', 'headquarter'], example: 'Bengaluru' },

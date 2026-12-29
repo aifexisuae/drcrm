@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand'
 import 'server-only'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
@@ -12,7 +13,7 @@ function senderAddress(): string {
 export async function sendEmail(to: string, subject: string, text: string, opts?: { fromName?: string; button?: { label: string; url: string }; idempotencyKey?: string }): Promise<{ ok: boolean; error?: string }> {
   const key = process.env.RESEND_API_KEY
   if (!key) return { ok: false, error: 'RESEND_API_KEY not configured' }
-  const name = (opts?.fromName ?? 'Nemus CRM').replace(/[<>",\r\n]/g, '').slice(0, 80) || 'Nemus CRM'
+  const name = (opts?.fromName ?? APP_NAME).replace(/[<>",\r\n]/g, '').slice(0, 80) || APP_NAME
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2937;max-width:520px">`
     + text.split('\n\n').map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
     + (opts?.button ? `<p><a href="${esc(opts.button.url)}" style="display:inline-block;background:#233876;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">${esc(opts.button.label)}</a></p><p style="font-size:12px;color:#6b7280">If the button does not work, copy this link into your browser:<br>${esc(opts.button.url)}</p>` : '')

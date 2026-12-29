@@ -1,4 +1,5 @@
 'use server'
+import { APP_NAME } from '@/lib/brand'
 import { z } from 'zod'
 import { requirePlatformAdmin, back } from '@/lib/auth'
 import { createAccessLink, emailAccessLink } from '@/lib/invite'
@@ -27,7 +28,7 @@ export async function inviteOrgUser(orgId: string, formData: FormData) {
   const { error } = await sb.rpc('platform_add_member', { p_org: orgId, p_user: link.userId, p_role_name: p.data.role })
   if (error) back(path, 'error', error.message)
   const { data: org } = await sb.rpc('platform_org_stats')
-  const orgName = (org ?? []).find((o: { org_id: string }) => o.org_id === orgId)?.name ?? 'Nemus CRM'
+  const orgName = (org ?? []).find((o: { org_id: string }) => o.org_id === orgId)?.name ?? APP_NAME
   const sent = await emailAccessLink(p.data.email, orgName, link.url, link.kind)
   if (!sent.ok) back(path, 'error', `User linked, but the email failed: ${sent.error}`)
   back(path, 'ok', `Invitation sent to ${p.data.email}.`)

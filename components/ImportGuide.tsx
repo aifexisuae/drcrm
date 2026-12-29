@@ -30,7 +30,7 @@ export function ImportGuide({ slug, dists, sourceId, canUpload, canManage, hasMa
 
   function hello() {
     setMsgs([]); setPicks(null)
-    say(<>Hi, I am the import agent. I will take you from a distributor’s statement to sales in Nemus, one step at a time. <b>Nothing is imported unless you say so</b>, and you can start over at any point.</>)
+    say(<>Hi, I am the import agent. I will take you from a distributor’s statement to sales in the app, one step at a time. <b>Nothing is imported unless you say so</b>, and you can start over at any point.</>)
     say('Where is the statement you want to bring in?')
     setPicks(<>
       {canUpload && <Btn pri label="A file on this computer" go={chooseFile} />}

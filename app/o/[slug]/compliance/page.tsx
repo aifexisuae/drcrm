@@ -20,7 +20,7 @@ export default async function Compliance({ params, searchParams }: { params: Pro
   return (
     <main>
       <h1>Compliance rule packs</h1>
-      <p className="sub">A settlement cannot be approved for payment until the doctor’s country has an approved rule pack. Record the legal or policy basis that Nemus’s legal / compliance team has signed off on. Payments to healthcare professionals are regulated differently in each country, so get sign-off before the first real payment.</p>
+      <p className="sub">A settlement cannot be approved for payment until the doctor’s country has an approved rule pack. Record the legal or policy basis that your legal / compliance team has signed off on. Payments to healthcare professionals are regulated differently in each country, so get sign-off before the first real payment.</p>
       {f.error && <div className="flash error" role="alert">{f.error}</div>}
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
 

@@ -15,7 +15,7 @@ describe('bulk import parsing', () => {
     const p = parseTable('pharmacies', parseCsv(templateCsv('pharmacies')))
     expect(p.rows[0].v.aliases).toMatch(/Alnoor/)
     expect(p.rows[0].v.tax_id).toBe('100123456700003')
-    expect(parseTable('doctors', parseCsv(templateCsv('doctors'))).rows[0].v.asm_email).toBe('asm@nemus.com')
+    expect(parseTable('doctors', parseCsv(templateCsv('doctors'))).rows[0].v.asm_email).toBe('asm@company.com')
     expect(templateCsv('doctors')).not.toMatch(/MR name|MR email/)   // the old MR columns are no longer offered, but old files with them still load
   })
   it('finds the header below a title row and accepts alternate column names', () => {

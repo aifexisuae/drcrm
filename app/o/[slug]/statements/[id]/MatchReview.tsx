@@ -74,7 +74,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
             {toConfirm.length === 0 ? <p className="sub">All products recognised.</p> : <>
               <p className="sub">The distributor uses its own short names. Each suggestion is based on the name and on the unit price (value ÷ quantity).</p>
               <div className="scroll"><table className="mt">
-                <thead><tr><th>On the statement</th><th>Sold</th><th>Name match</th><th>Price check</th><th>Score / size</th><th>Nemus product</th><th>Decision</th></tr></thead>
+                <thead><tr><th>On the statement</th><th>Sold</th><th>Name match</th><th>Price check</th><th>Score / size</th><th>Our product</th><th>Decision</th></tr></thead>
                 <tbody>
                   {toConfirm.map((x, i) => {
                     const s = sv('product', pKey(x))
@@ -109,7 +109,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
               </table></div></>}<Bar scope="product" noun="product" /></div>) },
           { id: 'chemists', label: <>Chemists to confirm <span className="chip amber">{cDone}/{chemTodo.length}</span></>, content: (<div>
             {chemTodo.length === 0 ? <p className="sub">No chemists need confirming.</p> : <>
-              <p className="sub">Biggest value first. A clear best match is already Accepted and a row with no candidate is already Rejected (probably not a Nemus chemist), so only the rows left on Pending need you. Accepting a chemist saves the printed name as an alias of it, so the same shop matches by itself next month. Nothing changes in your master data until you press Apply accepted matches.</p>
+              <p className="sub">Biggest value first. A clear best match is already Accepted and a row with no candidate is already Rejected (probably not one of our chemists), so only the rows left on Pending need you. Accepting a chemist saves the printed name as an alias of it, so the same shop matches by itself next month. Nothing changes in your master data until you press Apply accepted matches.</p>
               <div className="scroll"><table className="mt">
                 <thead><tr><th>On the statement</th><th>Lines / value</th><th>Best match</th><th>Chemist</th><th>Decision</th></tr></thead>
                 <tbody>
@@ -124,7 +124,7 @@ export function MatchReview({ slug, fileId, distributor, a, products, saved, cur
                         <td>{top ? <><Pct v={top.score} label={top.why} /><br /><small>{top.why}</small></> : <span className="chip red">no match</span>}</td>
                         <td>{applied ? <span className="chip green">Applied to master data</span> :
                           <select className="fld" name={`c_${i}`} defaultValue={s?.target ?? (top?.strong ? top.id : '')} disabled={!canSave}>
-                            <option value="">{r.candidates.length ? '— leave for Exceptions —' : '— not a Nemus chemist —'}</option>
+                            <option value="">{r.candidates.length ? '— leave for Exceptions —' : '— not one of our chemists —'}</option>
                             {r.candidates.map(k => <option key={k.id} value={k.id}>{Math.round(k.score)}% · {k.name}{k.address ? ` · ${k.address.slice(0, 40)}` : ''}</option>)}
                           </select>}</td>
                         <td>{applied ? '' : <><Decide name={`cd_${i}`} value={s?.decision ?? dflt(r)} disabled={!canSave} />{!s && tri.tail.has(r.raw) ? <small className="muted">small: parked, lines stay in Exceptions</small> : null}</>}</td>

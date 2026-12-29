@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand'
 import 'server-only'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { sendEmail } from '@/lib/notify'
@@ -37,8 +38,8 @@ export async function emailAccessLink(email: string, orgName: string, url: strin
     email,
     invite ? `You have been invited to ${orgName}` : `Set your password for ${orgName}`,
     invite
-      ? `You have been invited to join ${orgName} on Nemus CRM.\n\nUse the button below to set your password and sign in. The link works once and expires soon.`
-      : `Use the button below to set a new password for your ${orgName} account on Nemus CRM. The link works once and expires soon.\n\nIf you did not expect this email, you can ignore it.`,
+      ? `You have been invited to join ${orgName} on ${APP_NAME}.\n\nUse the button below to set your password and sign in. The link works once and expires soon.`
+      : `Use the button below to set a new password for your ${orgName} account on ${APP_NAME}. The link works once and expires soon.\n\nIf you did not expect this email, you can ignore it.`,
     { fromName: orgName, button: { label: invite ? 'Accept invitation' : 'Set password', url } },
   )
 }

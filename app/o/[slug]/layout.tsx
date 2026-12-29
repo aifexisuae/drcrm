@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand'
 import { loadOrg, can } from '@/lib/auth'
 import { NAV } from '@/lib/permissions'
 import { NavLink } from '@/components/NavLink'
@@ -30,7 +31,7 @@ export default async function OrgLayout({ children, params }: { children: React.
   return (
     <div className="shell" data-theme={theme} style={{ '--org-initial': JSON.stringify(initial) } as React.CSSProperties}>
       <aside className="side" id="sidenav">
-        <div className="brand"><b>Nemus CRM</b><span>{ctx.org.name}</span></div>
+        <div className="brand"><b>{APP_NAME}</b><span>{ctx.org.name}</span></div>
         {groups.map(g => (
           <div key={g}>
             <div className="grp">{g}</div>

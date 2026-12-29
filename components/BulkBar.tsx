@@ -20,7 +20,7 @@ export function BulkBar({ formId, action, kinds, file }: { formId: string; actio
       </div>
       <div className="row" style={{ marginTop: 10, alignItems: 'flex-end' }}>
         <label className="lbl" style={{ flex: 1 }}>Reason for excluding the selected lines (required)
-          <input className="fld" name="reason" minLength={5} maxLength={300} placeholder="e.g. not a Nemus chemist" required />
+          <input className="fld" name="reason" minLength={5} maxLength={300} placeholder="e.g. not one of our chemists" required />
         </label>
         <button className="btn danger auto" disabled={!n} onClick={e => { if (!confirm(`Exclude ${n} line(s) from every calculation?`)) e.preventDefault() }}>Exclude {n || ''} selected</button>
       </div>

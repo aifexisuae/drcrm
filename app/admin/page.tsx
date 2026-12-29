@@ -15,7 +15,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       {f.ok && <div className="flash ok" role="status">{f.ok}</div>}
       <form className="card row" action={createOrg}>
         <label className="lbl">Company name<input className="fld" name="name" required minLength={2} /></label>
-        <label className="lbl">URL slug<input className="fld" name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" placeholder="nemus" /></label>
+        <label className="lbl">URL slug<input className="fld" name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" placeholder="client-name" /></label>
         <label className="lbl">Country<input className="fld" name="country" defaultValue="AE" maxLength={2} required /></label>
         <label className="lbl">Currency<input className="fld" name="currency" defaultValue="AED" maxLength={3} required /></label>
         <label className="lbl">Plan<input className="fld" name="plan" defaultValue="pilot" required /></label>

@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand'
 import { NavLink } from '@/components/NavLink'
 import { requirePlatformAdmin } from '@/lib/auth'
 import { signOut } from '@/app/login/actions'
@@ -7,7 +8,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   await requirePlatformAdmin()
   return (
     <div className="shell">
-      <aside className="side"><div className="brand"><b>Nemus CRM</b><span>Platform console</span></div>
+      <aside className="side"><div className="brand"><b>{APP_NAME}</b><span>Platform console</span></div>
         <div className="grp">Platform</div>
         <NavLink href="/admin">Organisations</NavLink>
         <NavLink href="/admin/billing">Billing</NavLink>

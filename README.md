@@ -1,4 +1,4 @@
-# Nemus CRM
+# DrCRM
 
 Multi-tenant SaaS for doctor business calculation and settlement for pharmaceutical companies.
 Next.js 16 · Supabase (Postgres, Auth, RLS, Realtime) · Vercel.
