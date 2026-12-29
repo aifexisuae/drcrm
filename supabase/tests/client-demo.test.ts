@@ -13,6 +13,12 @@ describe('client demo page', () => {
   it('keeps every narration line inside its video, in order', () => {
     for (const s of DEMO_SECTIONS) { const t = s.lines.map(l => l[0]); expect(t).toEqual([...t].sort((a, b) => a - b)); expect(t.at(-1)!).toBeLessThan(s.seconds) }
   })
+  it('lists every section as a numbered step, starting with the overview', () => {
+    const html = publicDemoHtml('https://example.com')
+    expect(DEMO_SECTIONS[0].slug).toBe('process')
+    DEMO_SECTIONS.forEach((s, i) => expect(html).toContain(`<i>${i + 1}</i><b>${s.title}</b>`))
+    expect(() => new Function(html.split('<script>')[1].split('</script>')[0])).not.toThrow()
+  })
   it('names no real customer', () => { expect(publicDemoHtml('https://example.com')).not.toMatch(/nemus|sysconic/i) })
 })
 

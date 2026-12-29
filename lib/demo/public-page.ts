@@ -1,21 +1,11 @@
 import { APP_NAME } from '@/lib/brand'
-import { DEMO_SECTIONS, type DemoSection } from './public-sections'
+import { DEMO_SECTIONS } from './public-sections'
 
 /** Where clients write to from the demo page. */
 export const DEMO_CONTACT_EMAIL = 'support@aifexis.com'
 
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-const FLOW: [string, string][] = [['Receive', 'By mailbox or upload'], ['Read', 'Excel, CSV or text PDF'], ['Match', 'Chemists and products'], ['Record', 'One sales ledger'], ['Calculate', 'Less any advances'], ['Approve', 'By the right people'], ['Pay', 'With its reference']]
-
-const player = (s: DemoSection, next?: DemoSection) => `<div class="player">
-  <video id="v-${s.slug}" playsinline preload="none" poster="/demo/${s.slug}.jpg" src="/demo/${s.slug}.mp4" aria-label="${esc(s.title)} video"></video>
-  <button class="play" data-play="${s.slug}" aria-label="Play ${esc(s.title)}"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></i><span>${esc(s.title)} <em>${clock(s.seconds)}</em></span></button>
-  <div class="after" hidden><button data-play="${s.slug}">Watch again</button>${next ? `<button class="main" data-play="${next.slug}">Next: ${esc(next.title)}</button>` : ''}</div>
-</div>`
-const narration = (s: DemoSection) => `<details><summary>Read the narration</summary><p>${s.lines.map(([t, l]) => `<button data-play="${s.slug}" data-at="${t}">${esc(l)}</button>`).join(' ')}</p></details>`
-const contact = (label: string) => `<a class="cta" href="mailto:${esc(DEMO_CONTACT_EMAIL)}?subject=${encodeURIComponent(`${APP_NAME} demo`)}">${label}</a>`
-
 /** Title and link-preview tags. The preview picture (public/demo-card.jpg) is the only demo picture anyone can open; it shows the logo only. */
 export function demoMeta(site: string) {
   const title = `${APP_NAME}: product demo`
@@ -31,11 +21,12 @@ ${site ? `<meta property="og:url" content="${esc(site)}/demo">\n<meta property="
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">`
 }
 
-/** The client demo at /demo, shown only to a verified guest (lib/demo/access.ts): one self-contained page with a video for each section.
+/** The client demo at /demo, shown only to a verified guest (lib/demo/access.ts): a guided tour with one step on screen at a time.
  *  The videos show the real app with sample data. No customer data. */
 export function publicDemoHtml(site: string) {
-  const [first, ...rest] = DEMO_SECTIONS
-  const total = Math.ceil(DEMO_SECTIONS.reduce((a, s) => a + s.seconds, 0) / 60)
+  const total = Math.ceil(DEMO_SECTIONS.reduce((a, s) => a + s.seconds, 0) / 60), n = DEMO_SECTIONS.length
+  const steps = DEMO_SECTIONS.map(s => ({ slug: s.slug, title: s.title, time: clock(s.seconds), headline: s.headline, text: s.text, points: s.points, lines: s.lines }))
+  const mail = `mailto:${esc(DEMO_CONTACT_EMAIL)}?subject=${encodeURIComponent(`${APP_NAME} demo`)}`
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -43,109 +34,143 @@ export function publicDemoHtml(site: string) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${demoMeta(site)}
 <style>
-:root{--ink:#14143a;--text:#474a6b;--line:#dfe1f0;--deep:#17164a;--brand:#4f46e5;--hot:#ffb25c}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:76px}
-body{margin:0;font:17px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);background:#fff;-webkit-font-smoothing:antialiased;overflow-x:clip}
-.wrap{max-width:1280px;margin:auto;padding-inline:clamp(18px,4vw,40px)}
-h1,h2{color:var(--ink);letter-spacing:-.03em;line-height:1.1;margin:0;text-wrap:balance}
-h2{font-size:clamp(28px,3.2vw,40px);font-weight:700}
-p{margin:0}
-button{font:inherit;cursor:pointer}
-a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--hot);outline-offset:3px;border-radius:8px}
-header{position:sticky;top:0;z-index:9;background:var(--deep);color:#fff}
-header .wrap{display:flex;align-items:center;gap:22px;height:62px}
-.logo{flex:none;display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;color:#fff;text-decoration:none;letter-spacing:-.02em}
-.logo i{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#818cf8,#4338ca);display:grid;place-items:center;font-style:normal;font-size:17px}
-nav{display:flex;gap:4px;overflow-x:auto;margin-left:auto;scrollbar-width:none}
-nav a{color:#cfd1f5;text-decoration:none;font-size:14.5px;font-weight:500;padding:10px 11px;white-space:nowrap;border-radius:8px}
-nav a:hover{color:#fff;background:#2a2970}
-.cta{flex:none;display:inline-block;background:var(--hot);color:#2a1a05;font-weight:700;text-decoration:none;border-radius:10px;padding:10px 18px;font-size:15px;white-space:nowrap}
-.hero{background:radial-gradient(900px 520px at 82% 0,#3d38ad,transparent 70%),var(--deep);color:#d6d8fb;padding-top:clamp(40px,6vw,76px)}
-.hero .top{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px 56px;align-items:end;margin-bottom:clamp(28px,4vw,46px)}
-h1{color:#fff;font-size:clamp(38px,5vw,62px);font-weight:800;line-height:1.04}
-.hero .top p{font-size:clamp(17px,1.5vw,20px)}
-.hero .player{margin-bottom:-90px;box-shadow:0 30px 80px -20px rgba(10,8,50,.75)}
-.player{position:relative;border-radius:16px;overflow:hidden;background:#12123a;box-shadow:0 24px 60px -24px rgba(23,22,74,.5);aspect-ratio:16/9}
-video{display:block;width:100%;height:100%;object-fit:cover}
-.play{position:absolute;inset:0;width:100%;border:0;background:linear-gradient(0deg,rgba(18,18,58,.78),rgba(18,18,58,.12) 55%);color:#fff;display:grid;place-items:center;text-align:left}
-.play i{width:clamp(62px,8vw,92px);aspect-ratio:1;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 12px 40px rgba(10,8,50,.45);transition:transform .2s}
-.play:hover i{transform:scale(1.07)}
-.play svg{width:46%;margin-left:6%;fill:var(--brand)}
-.play span{position:absolute;left:20px;bottom:15px;font-weight:700;font-size:16px}
-.play em{font-style:normal;font-weight:500;opacity:.85;margin-left:8px}
-.after{position:absolute;inset:0;background:rgba(18,18,58,.86);display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;align-content:center;padding:14px}
-.after button{border:1px solid #6d6bb8;background:none;color:#fff;border-radius:10px;padding:12px 20px;font-weight:600}
-.after .main{background:#fff;color:var(--ink);border-color:#fff}
 [hidden]{display:none!important}
-.flow{padding-block:142px clamp(52px,7vw,92px)}
-.flow ol{list-style:none;margin:30px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative}
-.flow ol:before{content:"";position:absolute;left:7px;right:calc(100%/7 - 7px);top:7px;height:2px;background:#c5c7ea}
-.flow li{position:relative;padding:28px 12px 0 0;font-size:14.5px;line-height:1.4}
-.flow li:before{content:"";position:absolute;left:0;top:0;width:16px;height:16px;border-radius:50%;background:var(--brand)}
-.flow li:last-child:before{background:var(--hot)}
-.flow b{display:block;color:var(--ink);font-size:18px;margin-bottom:3px}
-.sec{padding-block:clamp(48px,6.5vw,92px);border-top:1px solid var(--line)}
-.sec:nth-of-type(odd){background:#f5f5fd}
-.sec .wrap{display:grid;grid-template-columns:minmax(0,.72fr) minmax(0,1.28fr);gap:clamp(26px,4.5vw,68px);align-items:center}
-.sec.flip .player{order:-1}
-.sec.flip .wrap{grid-template-columns:minmax(0,1.28fr) minmax(0,.72fr)}
-.name{color:var(--brand);font-weight:700;font-size:16px;margin-bottom:10px}
-.sec h2+p{margin-top:16px}
-ul{list-style:none;margin:22px 0 0;padding:0}
-li.pt{padding:11px 0 11px 30px;border-top:1px solid var(--line);color:var(--ink);font-weight:500;font-size:16px;line-height:1.45;position:relative}
-li.pt:before{content:"";position:absolute;left:4px;top:16px;width:12px;height:6px;border:solid var(--brand);border-width:0 0 2.5px 2.5px;transform:rotate(-45deg)}
-details{margin-top:12px;font-size:15px}
-summary{cursor:pointer;color:var(--brand);font-weight:600;padding:8px 0}
-details button{display:inline;border:0;background:none;padding:0;color:var(--text);text-align:left;font-size:15px;line-height:1.6}
-details button:hover{color:var(--brand)}
-.end{background:var(--deep);color:#d6d8fb;padding-block:clamp(52px,7vw,96px)}
-.end h2{color:#fff;font-size:clamp(32px,4.4vw,54px);max-width:17ch}
-.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 44px;margin:36px 0}
-.facts b{display:block;color:#fff;font-size:20px;letter-spacing:-.01em;margin-bottom:4px}
-.mail{margin-top:18px}.mail a{color:#fff}
-.end small{display:block;font-size:14px;color:#a9abd9;margin-top:40px;padding-top:22px;border-top:1px solid #35347a}
-.end small a{color:#fff}
-@media(max-width:1380px){header .wrap{gap:14px}nav a{font-size:13.5px;padding:10px 7px}}
-@media(max-width:1140px){nav{display:none}header .cta{margin-left:auto}}
-@media(max-width:900px){nav{display:none}header .cta{margin-left:auto}.hero .top,.sec .wrap,.sec.flip .wrap,.facts{grid-template-columns:minmax(0,1fr)}.sec.flip .player{order:0}.hero .player{margin-bottom:-50px}.flow{padding-top:96px}
-.flow ol{grid-template-columns:minmax(0,1fr)}.flow ol:before{left:7px;right:auto;width:2px;height:auto;top:10px;bottom:40px}.flow li{padding:0 0 18px 34px;font-size:16px}.flow li:before{top:6px}.play span{font-size:14.5px;left:14px;bottom:10px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.play i{transition:none}}
+body{margin:0;min-height:100vh;background:#17164a;color:#d6d8fb;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #ffb25c;outline-offset:3px;border-radius:10px}
+header{border-bottom:1px solid #34337a}
+.wrap{max-width:1500px;margin:auto;padding-inline:clamp(16px,2.6vw,40px)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;padding-block:12px}
+.logo{display:flex;align-items:center;gap:10px;color:#fff;font-weight:800;font-size:19px;letter-spacing:-.02em}
+.logo i{width:32px;height:32px;border-radius:9px;background:#4f46e5;display:grid;place-items:center;font-style:normal;font-size:17px}
+.count{margin-left:auto;color:#fff;font-weight:600}
+.cta{background:#ffb25c;color:#2a1a05;font-weight:700;text-decoration:none;border-radius:10px;padding:10px 18px;white-space:nowrap}
+.cta:hover{background:#ffc27f}
+main{display:grid;grid-template-columns:minmax(0,310px) minmax(0,1fr);gap:28px 40px;padding-block:24px 40px;align-items:start}
+h2{margin:0;color:#fff;font-size:20px;letter-spacing:-.01em}
+p{margin:0}
+aside p{font-size:15px;margin:4px 0 14px}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+ol button{display:flex;align-items:center;gap:13px;width:100%;min-height:54px;text-align:left;border:0;border-radius:12px;padding:8px 12px;background:none;color:#c6c8f3}
+ol button:hover{background:#24236a}
+ol i{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:2px solid #6d6bb8;font-style:normal;font-weight:700;font-size:15px}
+ol b{flex:1;font-weight:600;font-size:15.5px;line-height:1.3}
+ol time{font-size:14px;font-variant-numeric:tabular-nums}
+ol .now{background:#33319a;color:#fff}
+ol .now i{background:#fff;border-color:#fff;color:#17164a}
+ol .done i{background:#ffb25c;border-color:#ffb25c;color:#2a1a05}
+.step{color:#ffb25c;font-weight:700}
+h1{margin:2px 0 14px;color:#fff;font-size:clamp(26px,2.6vw,36px);line-height:1.12;letter-spacing:-.025em}
+.box{position:relative;aspect-ratio:16/9;width:min(100%,calc((100vh - 262px)*16/9));min-width:min(100%,560px);border-radius:16px;overflow:hidden;background:#0f0e38}
+video{display:block;width:100%;height:100%}
+.play,.end{position:absolute;inset:0;width:100%;border:0;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:16px}
+.play{background:rgba(18,18,58,.45)}
+.play i{width:clamp(62px,7vw,88px);aspect-ratio:1;border-radius:50%;background:#fff;display:grid;place-items:center;transition:transform .2s}
+.play:hover i{transform:scale(1.07)}
+.play svg{width:46%;margin-left:6%;fill:#4f46e5}
+.play span{font-weight:700;font-size:clamp(16px,1.5vw,19px);background:#17164a;border-radius:10px;padding:8px 18px}
+.end{background:rgba(18,18,58,.92)}
+.end strong{font-size:clamp(20px,2.2vw,28px);letter-spacing:-.02em}
+.main{border:0;border-radius:12px;background:#ffb25c;color:#2a1a05;font-weight:700;font-size:clamp(16px,1.4vw,18px);padding:14px 26px;text-decoration:none}
+.main:hover{background:#ffc27f}
+.nav .main{background:#4f46e5;color:#fff}.nav .main:hover{background:#5d55f0}
+.quiet{border:1px solid #6d6bb8;border-radius:12px;background:none;color:#fff;font-weight:600;padding:12px 20px}
+.quiet:hover{background:#24236a}
+.quiet:disabled{opacity:.4;cursor:default}
+.nav{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:14px}
+.info{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px 44px;margin-top:22px;padding-top:22px;border-top:1px solid #34337a;font-size:17px}
+.info h3{margin:0 0 6px;color:#fff;font-size:21px;letter-spacing:-.015em}
+ul{margin:0;padding:0;list-style:none;display:grid;gap:9px;font-size:16px;color:#fff}
+li.pt{position:relative;padding-left:26px}
+li.pt:before{content:"";position:absolute;left:2px;top:6px;width:12px;height:6px;border:solid #ffb25c;border-width:0 0 2.5px 2.5px;transform:rotate(-45deg)}
+details{grid-column:1/-1;font-size:15.5px}
+summary{cursor:pointer;color:#fff;font-weight:600;padding:8px 0;width:fit-content}
+details button{display:inline;border:0;background:none;padding:0;color:#d6d8fb;text-align:left}
+details button:hover{color:#ffb25c}
+footer{border-top:1px solid #34337a;font-size:14px;color:#b9bbe6}
+footer .wrap{padding-block:18px 28px}
+footer a{color:#fff}
+.vis{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:940px){main{grid-template-columns:minmax(0,1fr)}.stage{order:-1}.box{width:100%;min-width:0}.nav .main{flex:1 1 240px}aside{border-top:1px solid #34337a;padding-top:20px}}
+@media(max-width:640px){.info{grid-template-columns:minmax(0,1fr)}.play{gap:10px}.end{gap:10px;padding:10px}.end p{display:none}.count{font-size:14px}.cta{padding:9px 13px;font-size:14.5px}}
+@media(prefers-reduced-motion:reduce){.play i{transition:none}}
 </style>
 </head>
 <body>
-<header><div class="wrap"><a class="logo" href="#top"><i>${esc(APP_NAME[0])}</i>${esc(APP_NAME)}</a>
-<nav aria-label="Sections">${rest.map(s => `<a href="#${s.slug}">${esc(s.title)}</a>`).join('')}</nav>${contact('Talk to us')}</div></header>
-<div class="hero" id="top"><div class="wrap">
-  <div class="top"><h1>From distributor statement to approved settlement</h1>
-  <p>${esc(APP_NAME)} reads your distributors’ sales statements, works out each doctor’s business and shows how every medical representative is performing. See the real application in seven short videos, about ${total} minutes in all.</p></div>
-  ${player(first, rest[0])}
-</div></div>
-<section class="flow" id="${first.slug}"><div class="wrap"><h2>${esc(first.headline)}</h2><p style="max-width:70ch;margin-top:14px">${esc(first.text)}</p>
-<ol>${FLOW.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join('')}</ol>${narration(first)}</div></section>
-${rest.map((s, i) => `<section class="sec${i % 2 ? ' flip' : ''}" id="${s.slug}"><div class="wrap"><div><p class="name">${esc(s.title)}</p><h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>
-<ul>${s.points.map(p => `<li class="pt">${esc(p)}</li>`).join('')}</ul>${narration(s)}</div>${player(s, rest[i + 1])}</div></section>`).join('\n')}
-<section class="end"><div class="wrap"><h2>Every statement read, every sale traced</h2>
-<div class="facts"><p><b>Separate people for separate steps</b>Whoever authorises a payment is never the person who prepared or approved it.</p><p><b>Each role sees its own work</b>You decide what every role can see and do, down to single actions.</p><p><b>A record you can rely on</b>Every change is logged with who made it and when, and the log cannot be edited.</p></div>
-${contact('Arrange a live demo')}
-<p class="mail">Questions? Write to <a href="mailto:${esc(DEMO_CONTACT_EMAIL)}">${esc(DEMO_CONTACT_EMAIL)}</a></p>
-<small>The videos show the real application with sample data. Velmora Pharma and the people, chemists and distributors in them are fictional. Already a customer? <a href="/login">Sign in</a></small></div></section>
+<header><div class="wrap"><div class="logo"><i>${esc(APP_NAME[0])}</i>${esc(APP_NAME)}</div><div class="count" id="count"></div><a class="cta" href="${mail}">Talk to us</a></div></header>
+<main class="wrap">
+<aside aria-label="Steps"><h2>The tour, in ${n} steps</h2><p>Start with step 1 and follow the button. About ${total} minutes.</p>
+<ol id="list">${DEMO_SECTIONS.map((s, i) => `<li><button data-i="${i}"><i>${i + 1}</i><b>${esc(s.title)}</b><time>${clock(s.seconds)}</time></button></li>`).join('')}</ol></aside>
+<section class="stage" aria-label="Current step">
+<div class="step" id="step"></div><h1 id="title" tabindex="-1"></h1>
+<div class="box"><video id="v" playsinline preload="none"></video>
+<button class="play" id="play"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></i><span id="playtext"></span></button>
+<div class="end" id="end" hidden><strong id="endtitle"></strong><p id="endtext"></p><button class="main" id="endnext"></button><a class="main" id="endmail" href="${mail}" hidden>Arrange a live demo</a><button class="quiet" id="again">Watch again</button></div></div>
+<div class="nav"><button class="quiet" id="back">Back</button><button class="main" id="next"></button></div>
+<div class="info"><div><h3 id="headline"></h3><p id="text"></p></div><ul id="points"></ul><details><summary>Read the narration</summary><p id="lines"></p></details></div>
+<div class="vis" id="say" aria-live="polite"></div>
+</section>
+</main>
+<footer><div class="wrap">The videos show the real application with sample data. Velmora Pharma and the people, chemists and distributors in them are fictional. Questions? Write to <a href="${mail}">${esc(DEMO_CONTACT_EMAIL)}</a>. Already a customer? <a href="/login">Sign in</a></div></footer>
 <script>
 {
-const all = s => [...document.querySelectorAll(s)], vids = all('video');
-const part = (v, c) => v.parentNode.querySelector(c);
-const start = (slug, at) => {
-  const v = document.getElementById('v-' + slug);
-  part(v, '.play').hidden = true; part(v, '.after').hidden = true; v.controls = true;
-  const b = v.getBoundingClientRect(); if (b.top < 62 || b.bottom > innerHeight) v.scrollIntoView({ block: 'center' });
-  if (at !== undefined) { const seek = () => { v.currentTime = at; }; if (v.readyState) seek(); else v.addEventListener('loadedmetadata', seek, { once: true }); }
-  v.play().catch(() => {});
+const S = ${JSON.stringify(steps).replace(/</g, '\\u003c')};
+const $ = id => document.getElementById(id), v = $('v'), list = [...document.querySelectorAll('#list button')], last = S.length - 1;
+let seen = {}, at = 0;
+// Remembers the finished steps in this browser only, so a visitor who comes back continues where they stopped.
+try { seen = JSON.parse(localStorage.getItem('demo-seen')) || {}; } catch {}
+const nextLabel = () => at === last ? 'Back to step 1' : 'Next: step ' + (at + 2) + ', ' + S[at + 1].title;
+const marks = () => {
+  const n = S.filter(s => seen[s.slug]).length;
+  $('count').textContent = n + ' of ' + S.length + ' watched';
+  list.forEach((b, i) => {
+    const done = !!seen[S[i].slug];
+    b.className = (i === at ? 'now ' : '') + (done ? 'done' : '');
+    b.firstChild.textContent = done ? '\u2713' : i + 1;
+    b.setAttribute('aria-label', 'Step ' + (i + 1) + ', ' + S[i].title + (done ? ', watched' : ''));
+    if (i === at) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+  });
 };
-all('[data-play]').forEach(b => b.addEventListener('click', () => start(b.dataset.play, b.dataset.at ? +b.dataset.at : b.closest('.after') ? 0 : undefined)));
-vids.forEach(v => {
-  v.addEventListener('play', () => { part(v, '.after').hidden = true; vids.forEach(o => { if (o !== v) o.pause(); }); });
-  v.addEventListener('ended', () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); v.controls = false; part(v, '.after').hidden = false; });
-});
+const show = i => {
+  at = i; const s = S[i];
+  v.pause(); v.controls = false; v.poster = '/demo/' + s.slug + '.jpg'; v.src = '/demo/' + s.slug + '.mp4';
+  $('step').textContent = 'Step ' + (i + 1) + ' of ' + S.length; $('title').textContent = s.title;
+  $('playtext').textContent = i === 0 && !seen[s.slug] ? 'Start here: play step 1' : 'Play step ' + (i + 1);
+  $('play').hidden = false; $('end').hidden = true;
+  $('headline').textContent = s.headline; $('text').textContent = s.text;
+  $('points').replaceChildren(...s.points.map(t => { const l = document.createElement('li'); l.className = 'pt'; l.textContent = t; return l; }));
+  $('lines').replaceChildren(...s.lines.flatMap(([t, words]) => { const b = document.createElement('button'); b.textContent = words; b.onclick = () => play(t); return [b, ' ']; }));
+  $('next').textContent = nextLabel(); $('back').disabled = i === 0;
+  marks();
+  history.replaceState(null, '', '#' + s.slug);
+};
+const play = t => {
+  $('play').hidden = true; $('end').hidden = true; v.controls = true;
+  if (t !== undefined) { const seek = () => { v.currentTime = t; }; if (v.readyState) seek(); else v.addEventListener('loadedmetadata', seek, { once: true }); }
+  v.play().catch(() => { if (v.paused && !v.currentTime) { $('play').hidden = false; v.controls = false; } });
+};
+const top = () => { if (document.querySelector('.stage').getBoundingClientRect().top < 0 || innerWidth <= 940) document.querySelector('.stage').scrollIntoView({ block: 'start' }); };
+const step = i => { show(i); top(); $('say').textContent = 'Step ' + (i + 1) + ', ' + S[i].title; play(); };
+list.forEach((b, i) => { b.onclick = () => step(i); });
+$('play').onclick = () => play();
+$('again').onclick = () => play(0);
+$('next').onclick = $('endnext').onclick = () => step(at === last ? 0 : at + 1);
+$('back').onclick = () => step(at - 1);
+v.onended = () => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (v.webkitDisplayingFullscreen) v.webkitExitFullscreen();
+  seen[S[at].slug] = 1; try { localStorage.setItem('demo-seen', JSON.stringify(seen)); } catch {}
+  marks(); v.controls = false; $('end').hidden = false;
+  const all = S.every(s => seen[s.slug]), end = at === last;
+  $('endtitle').textContent = all ? 'You have seen the whole tour' : 'Step ' + (at + 1) + ' done';
+  $('endtext').textContent = end ? 'See it live, with your own questions.' : S[at + 1].headline + '. ' + S[at + 1].time;
+  $('endnext').textContent = nextLabel(); $('endnext').hidden = end; $('endmail').hidden = !end;
+  (end ? $('endmail') : $('endnext')).focus({ preventScroll: true });
+  $('say').textContent = $('endtitle').textContent;
+};
+const asked = S.findIndex(s => '#' + s.slug === location.hash), open = S.findIndex(s => !seen[s.slug]);
+show(asked >= 0 ? asked : open >= 0 ? open : 0);
 }
 </script>
 </body>
