@@ -31,6 +31,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     const col = isP ? 'product_id' : 'doctor_id'
     const rows = await pageAllWaves<Record<string, string | null>>((a, b) => sb.from(isP ? 'product_mrs' : 'doctor_mrs').select(`${col},mr_id,valid_from,valid_to`).eq('org_id', org.id).order('valid_from').order('id').range(a, b) as never)
     const out: LinkRow[] = rows.map(r => ({ owner_code: oc.get(String(r[col])) ?? '', mr_code: mrCode.get(String(r.mr_id)) ?? '', valid_from: String(r.valid_from), valid_to: r.valid_to }))
+    // The MR file reads MR by MR, so keep each MR's products together.
+    if (isP) out.sort((a, b) => a.mr_code.localeCompare(b.mr_code) || a.owner_code.localeCompare(b.owner_code) || a.valid_from.localeCompare(b.valid_from))
     return csvResponse(exportName(isP ? 'product-mr-links' : 'doctor-mr-links'), linkExport(kind, out))
   }
   const prods = await pageAllWaves<{ id: string; code: string }>((a, b) => sb.from('products').select('id,code').eq('org_id', org.id).order('id').range(a, b))

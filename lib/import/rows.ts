@@ -36,8 +36,8 @@ export const SPECS: Record<Kind, Spec> = {
     { key: 'left_on', label: 'Leaving date', synonyms: ['leaving date', 'left', 'left on', 'date of leaving'], example: '' },
   ] },
   productmrs: { columns: [
-    { key: 'product_code', label: 'Product code', required: true, synonyms: ['product code', 'product', 'sku', 'item code'], example: 'PR-0001' },
     { key: 'mr_code', label: 'MR code', required: true, synonyms: ['mr code', 'mr', 'representative'], example: 'MR-0001' },
+    { key: 'product_code', label: 'Product code', required: true, synonyms: ['product code', 'product', 'sku', 'item code'], example: 'PR-0001' },
     { key: 'valid_from', label: 'Valid from', required: true, synonyms: ['valid from', 'from', 'start date', 'start'], example: '2026-04-01' },
     { key: 'valid_to', label: 'Valid to (blank = no end)', synonyms: ['valid to', 'to', 'end date', 'end'], example: '' },
   ] },

@@ -10,7 +10,7 @@ export function mrExport(mrs: MrRow[], hqsOf: Map<string, string[]>): unknown[][
 
 export type LinkRow = { owner_code: string; mr_code: string; valid_from: string; valid_to: string | null }
 export function linkExport(kind: 'productmrs' | 'doctormrs', rows: LinkRow[]): unknown[][] {
-  return [head(kind), ...rows.map(r => [r.owner_code, r.mr_code, r.valid_from, r.valid_to ?? ''])]
+  return [head(kind), ...rows.map(r => [...(kind === 'productmrs' ? [r.mr_code, r.owner_code] : [r.owner_code, r.mr_code]), r.valid_from, r.valid_to ?? ''])]
 }
 
 export type TargetRow = { mr_code: string; product_code: string; month: string; target_value: number | string | null; target_qty: number | string | null }

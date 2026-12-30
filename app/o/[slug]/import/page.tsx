@@ -24,7 +24,7 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
               {allowed.includes('distributors') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=distributors`}>Distributors template</a>{' '}</>}
               {allowed.includes('territories') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=territories`}>Areas template</a>{' '}</>}
               {allowed.includes('mrtargets') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=mrtargets`}>MR targets template</a>{' '}</>}
-              {allowed.includes('productmrs') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=productmrs`}>Product to MR template</a>{' '}</>}
+              {allowed.includes('productmrs') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=productmrs`}>MR to Product template</a>{' '}</>}
               {allowed.includes('doctormrs') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=doctormrs`}>Doctor to MR template</a>{' '}</>}
               {allowed.includes('mrs') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=mrs`}>MRs template</a>{' '}</>}
               {allowed.includes('hqs') && <><a className="btn sm" href={`/o/${slug}/import/template?kind=hqs`}>HQ / Cities template</a>{' '}</>}
@@ -37,7 +37,7 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
               {allowed.includes('doctors') && <><a className="btn sm" href={`/o/${slug}/doctors/export`}>Download current doctors</a>{' '}</>}
               {allowed.includes('pharmacies') && <><a className="btn sm" href={`/o/${slug}/pharmacies/export`}>Download current chemists</a>{' '}</>}
               {allowed.includes('mrs') && <><a className="btn sm" href={`/o/${slug}/import/export?kind=mrs`}>Download current MRs</a>{' '}</>}
-              {allowed.includes('productmrs') && <><a className="btn sm" href={`/o/${slug}/import/export?kind=productmrs`}>Download Product to MR links</a>{' '}</>}
+              {allowed.includes('productmrs') && <><a className="btn sm" href={`/o/${slug}/import/export?kind=productmrs`}>Download MR to Product links</a>{' '}</>}
               {allowed.includes('doctormrs') && <><a className="btn sm" href={`/o/${slug}/import/export?kind=doctormrs`}>Download Doctor to MR links</a>{' '}</>}
               {allowed.includes('mrtargets') && <a className="btn sm" href={`/o/${slug}/import/export?kind=mrtargets`}>Download MR targets</a>}
             </p>
@@ -47,7 +47,7 @@ export default async function ImportPage({ params }: { params: Promise<{ slug: s
               <li><b>Chemist codes</b>: the distributor’s own code for a chemist (the number printed in the distributor’s statement). Import them after chemists and distributors; statement lines are then matched by this code first. In Mappings you may give Distributor + Chemist code instead of a Chemist code.</li>
               <li><b>Doctors</b>: ASM email (optional) links the doctor to that login when the email belongs to a user here; any other email is ignored and the row is still imported. Doctors are linked to MRs with the MR links file below. Old files that still have MR name or MR email columns are still accepted.</li>
               <li><b>Chemists</b>: put other spellings in Aliases, separated by semicolons. They are used to match distributor statements. A code already in the system <b>updates</b> that chemist with the filled cells (blank cells are left as they are; new aliases are added), so you can download, edit and upload again.</li>
-              <li><b>MRs, MR targets and links</b>: use the Download buttons, edit the file and upload it back. An MR code or a target (MR, product, month) already there is updated. For Product to MR and Doctor to MR links, put a date in <b>Valid to</b> on an existing row to end that link; a blank Valid to leaves it as it is. Add rows to start new links.</li>
+              <li><b>MRs, MR targets and links</b>: use the Download buttons, edit the file and upload it back. An MR code or a target (MR, product, month) already there is updated. For MR to Product and Doctor to MR links, put a date in <b>Valid to</b> on an existing row to end that link; a blank Valid to leaves it as it is. Add rows to start new links.</li>
               <li><b>Products</b>: NRV and PTR per unit. Importing the same code again with a new Valid from date adds a new price version; old prices are kept. Leave Valid from blank for “always”.</li>
               <li><b>Dates</b> as 2026-07-01 or 01/07/2026. Up to 5,000 rows per file.</li>
             </ul>
